@@ -1,0 +1,115 @@
+# Modern interface style
+
+Blenda 4D gets a second look, **Modern**, beside today's look, **Classic**. Classic stays the default.
+Modern is a **skin**: colours, roundness, outlines, switches and icons change; no button, toolbar, menu or panel moves.
+Muscle memory comes first.
+
+Reference: the two community mock-ups in `Blenda_Modern_UI/mockups/` (`modern_mockup_layout.webp`,
+`modern_mockup_material_editor.webp`). Side by side with today's Blenda:
+
+- `docs/modern/compare_layout.png`: the whole window
+- `docs/modern/compare_attributes.png`: the Attribute Manager close up
+
+## How to choose it
+
+- **Preferences > Add-ons > Blenda 4D > Interface Style**: Classic or Modern.
+- **Window > Interface Style** in Blenda's main menu: the same choice.
+- It changes at once, no restart, and is remembered for the next start.
+- Classic, Blender mode and removing the add-on all bring back the person's own Blender theme: Modern's colours go
+  through the same keep-and-put-back mechanism as Classic's (`prefs_memory.py`).
+
+## Every visual difference (what Modern copies)
+
+Colours measured from the mock-up.
+
+| Part | Classic today | Modern |
+|---|---|---|
+| Window and panel background | #2b2b2b, area borders #171717 | darker and flatter: #252525 everywhere, borders the same colour as the panels so areas meet without lines |
+| Viewport background | #363636 | #414141 (lighter, the view stands out from the frame) |
+| Viewport header | #2b2b2b | #2f2f2f |
+| Accent | blue-violet #585a94 pressed buttons, #aba8c7 lavender | brighter lavender: #b4b8ff for icons and the current tab's text, #4a4d65 for pressed and chosen fills |
+| Value fields | #1c1c1c, almost square (roundness 0.1) | #1e1e1e, fully rounded pills (roundness 1.0), no outline |
+| Buttons (e.g. Fit Box to Object) | grey boxes, small corners | lavender-grey pills #57597a, fully rounded |
+| Dropdowns (e.g. Origin) | dark field, square | lavender-grey pill #4c4d63 with the arrow at the right |
+| Page tabs (Basic / Coord / Object) | separate boxes, chosen one in orange text | one dark rounded strip #1e1e1e; the chosen page a lavender-grey pill #4a4e61 with light text |
+| Choice rows (Mode: Limited / Within Box / Unlimited) | joined boxes | the same dark strip with a lavender-grey pill for the chosen one |
+| On/off settings (Keep Length, X-Ray, Fillet...) | checkbox with the name to its right | a switch (lavender track, dark knob) with the name on the left like every other row |
+| Command bar and tool column buttons | each icon in a grey box | no boxes: plain icons on the panel; a pressed tool gets a rounded lavender-grey fill |
+| Panel and manager titles (Objects, Attributes) | boxed tab, lavender fill | plain text; the current one in lavender |
+| Workspace tabs (Layout, Modeling...) | grey boxes | plain text, the current one in lavender |
+| File tab (Untitled) | wide lavender box | rounded pill |
+| Menus and pop-ups | flat rows, grey band on hover | same, with rounded corners and a lavender-grey band |
+| Object Manager | stripes, orange selected names | same rows and colours (selected names stay orange-yellow) |
+| Keyframe dots at the right of each row | small dots | slightly larger round dots in a muted lavender |
+| Timeline | #2b2b2b, lavender current frame | #232323 ruler, a bright blue-lavender current frame |
+| Icons | Blender's icons, tinted by group | a new line-icon set from our helper (see below); until then Classic's icons |
+| Text | #d0d0d0 | same, slightly brighter (#dcdcdc) for values |
+
+Not doable with Blender's own UI elements (noted, not built): the small inset gap around the chosen pill inside a tab
+strip, the coloured round knob drawn inside the switch track as a vector shape (the switch is an icon), and
+underlines under the current manager tab.
+
+## Places where the mock-ups MOVE or REORDER things (we do NOT copy these)
+
+We keep Blenda's current placement for every one of these:
+
+1. **Undo / Redo**: the mock-up puts them at the left of the command bar; ours stay at the left of the main menu bar.
+2. **Command bar order**: the mock-up has axis locks, then selection modes (points, edges, polygons...), then snapping,
+   then render buttons, with the Blenda logo button gone. We keep our order and our first (logo) button.
+3. **Render buttons** (render view, render settings, render to picture viewer): mock-up at the right of the command
+   bar next to the selection modes; ours stay where they are.
+4. **Viewport tabs** (View / Render Settings / Render Viewer): missing in the mock-up; ours stay.
+5. **Viewport header icons**: the mock-up drops the shading buttons and keeps only move/zoom/rotate/maximise at the
+   right; ours stay as they are.
+6. **Four-view layout**: the mock-up shows four viewports. That is a layout choice, not a skin; ours stays one view
+   (the Layout menu still offers four).
+7. **Tool column**: different tools in a different order in the mock-up; ours stay.
+8. **Create column**: different order (Null at the top, then splines, text, generators...); ours stay.
+9. **Object Manager**: the mock-up adds a "Layer" tab, puts the menus as File Edit View Object Tags Bookmarks, drops our
+   hamburger icon, and puts search, filter and up-arrow icons at the right of the menu row; ours stay as they are
+   (search field, icon row below).
+10. **Size bar** between the Object Manager and the Attribute Manager: gone in the mock-up; ours stays.
+11. **Attribute Manager**: the mock-up has "Render Settings" and "Layer" tabs and lock/pin icons at the right of the menu
+    row; we keep Attributes / Variations and our menu row.
+12. **Row labels**: left-aligned in the mock-up, right-aligned beside the field in ours (Blender's split rows); kept.
+13. **Material editor**: the mock-up puts a node editor under the viewport with a node list at the left. Ours keeps the
+    Material Manager beside the viewport and its own node window.
+14. **File tabs** "Untitled / Untitled 2" with close buttons: we show the files we have, as now.
+15. **Workspace tabs** row: same row in both; kept.
+
+## Switches and segmented tabs
+
+Blender has no switch widget, so in Modern an on/off setting is drawn as a two-state icon button (an "on" switch
+picture and an "off" switch picture, in `blenda4d/icons_modern/`). In Classic nothing changes: checkboxes stay
+checkboxes. Page tabs and choice rows use Blender's own joined buttons, coloured and rounded by the theme so they read
+as one strip.
+
+## Icons for Modern: what we need from the icon designer
+
+Modern looks for each icon in `blenda4d/icons_modern/` first. **Any icon missing there falls back to the Classic icon**,
+so icons can arrive in batches and Blenda keeps working with a partial set.
+
+Format:
+
+- **SVG** (preferred, one colour or a small palette, drawn on a 16 x 16 grid, 1.5 px lines), **or PNG at 64 x 64 px or
+  larger**, square, transparent background.
+- **One file per button.** The file name is the name of the icon it replaces, in lower case:
+  - for one of Blender's icons: the Blender icon name, e.g. `mesh_cube.png`, `modifier.png`, `hide_off.png`;
+  - for one of Blenda's group-tinted icons: the same name as in `blenda4d/icons/`, e.g. `mesh_cube__polygon.png`
+    (the part after `__` is the colour group: polygon, splines, generators, deformers, fields, cloners, lights,
+    camera, null, text, volume, model, axis);
+  - for a tool icon: the tool name with dots, e.g. `ops.curve.pen.png`.
+- A list of every name Blenda uses is in `docs/modern/icon_names.txt` (made by `tools/list_icon_names.py`).
+- SVG files are converted to PNG at 64 px by `tools/modern_icons.py` (Blender's preview loader reads PNG).
+
+Rights (needed before any icon ships):
+
+- His **written OK** (an email or a signed note is enough) that Blenda 4D may ship the icons under the **GPL-3.0-or-later**
+  licence, like the rest of the add-on, with his name in `blenda4d/icons_modern/NOTICE.md`.
+- They must be **his own designs**: never traced, redrawn or adapted from Maxon's icons or any other program's icons.
+
+## Where the code is
+
+- `blenda4d/style.py`: the Classic/Modern choice, the switch drawing helper, the Modern icon lookup.
+- `blenda4d/theme.py`: Classic's colours, then Modern's on top when Modern is chosen.
+- `blenda4d/icons_modern/`: Modern's icons (empty until the designer's arrive, apart from the two switch pictures).
