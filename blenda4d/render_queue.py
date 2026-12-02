@@ -823,6 +823,9 @@ def _draw_line():
     from gpu_extras.batch import batch_for_shader
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     col = ctx.preferences.themes[0].user_interface.wcol_tool.inner_sel     # the blue of a pressed button
+    from . import style
+    if style.is_modern():
+        col = (0.706, 0.722, 1.0)                    # Modern: the lavender accent (its pressed-button colour is too dim)
     gpu.state.line_width_set(2.0)
     batch = batch_for_shader(sh, "LINES", {"pos": [(x0, y), (x1, y)]})
     sh.uniform_float("color", (col[0], col[1], col[2], 1.0))

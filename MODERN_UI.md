@@ -187,6 +187,8 @@ What still looked Classic after the first rounds, and how Modern draws it now (C
 | Render Queue menus (File, Jobs, Show/Filter) | raised buttons | plain menu words, as the other managers' menus |
 | Render Queue "Render" column, Auto Rename | checkboxes | switches |
 | Boxes (lists, hints) | Blender's box | a soft rounded card (#2A2A2A) |
+| Rename-in-place field | the theme's outline and highlight | a lavender edge; the selected letters on indigo (#57597A) so white text reads |
+| Render Queue drop line | the pressed-button blue | the lavender accent (#B4B8FF) |
 
 ## Icons for Modern: what we need from the icon designer
 
