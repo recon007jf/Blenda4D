@@ -84,11 +84,15 @@ underlines under the current manager tab.
 
 We keep Blenda's current placement for every one of these:
 
-1. **Undo / Redo**: the mock-up puts them at the left of the command bar; ours stay at the left of the main menu bar.
+1. **Undo / Redo**: the mock-up puts them at the left of the command bar. Ours stay at the left of the main menu bar,
+   and **Modern also has them first in the command bar, as in the mock-up** (Joseph, 2 December 2026: the one place
+   where Modern shifts buttons, by two buttons to the right; Classic's command bar is unchanged).
 2. **Command bar order**: the mock-up has axis locks, then selection modes (points, edges, polygons...), then snapping,
    then render buttons, with the Blenda logo button gone. We keep our order and our first (logo) button.
 3. **Render buttons** (render view, render settings, render to picture viewer): mock-up at the right of the command
    bar next to the selection modes; ours stay where they are.
+   The mock-up's **Cycles and Octane buttons** are built in Modern (see Joseph's additions below), at the right of the
+   command bar before Material Manager and Preferences, so no other button moves.
 4. **Viewport tabs** (View / Render Settings / Render Viewer): missing in the mock-up; ours stay.
 5. **Viewport header icons**: the mock-up drops the shading buttons and keeps only move/zoom/rotate/maximise at the
    right; ours stay as they are.
@@ -107,6 +111,19 @@ We keep Blenda's current placement for every one of these:
     Material Manager beside the viewport and its own node window.
 14. **File tabs** "Untitled / Untitled 2" with close buttons: we show the files we have, as now.
 15. **Workspace tabs** row: same row in both; kept.
+
+## Joseph's additions from the mock-up (2 December 2026)
+
+All four are in Modern only; Classic is unchanged. Picture: `docs/modern/review_additions.png`.
+
+| Addition | What Modern does |
+|---|---|
+| Undo and Redo in the command bar | The first two buttons of the command bar, as in the mock-up. The rest of the bar shifts right by two buttons. The ones in the main menu bar stay. |
+| Cycles and Octane buttons | Two buttons at the right of the command bar, before Material Manager and Preferences, in the Octane build only (the Octane add-on present). The pressed one is the engine the scene renders with. They show a C and an O until the designer's pictures (`engine_cycles`, `engine_octane`) arrive. |
+| A blue playhead | The current frame in the timeline is blue #3888d6 (the mock-up's), so it stands out from the lavender. Classic keeps its lavender. |
+| Tool tips under the Attribute Manager page | The page's hint lines (such as Bend's "Put it under an object to deform it") are drawn in a framed box, as in the mock-up. Blender's own pop-up tooltips are unchanged. |
+
+The top command bar keeps its height (Joseph, 2 December 2026).
 
 ## Switches and segmented tabs
 

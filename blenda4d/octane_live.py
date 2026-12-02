@@ -521,8 +521,32 @@ def _gone():
     matman.BALLS.clear()
 
 
+class BLENDA4D_OT_render_engine(bpy.types.Operator):
+    """The Cycles and Octane buttons of the command bar (Modern, with the Octane add-on)."""
+    bl_idname = "blenda4d.render_engine"
+    bl_label = "Render Engine"
+    bl_options = {"REGISTER", "UNDO"}
+    engine: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, props):
+        return "Render with Octane" if props.engine == NAME else "Render with Cycles"
+
+    def execute(self, context):
+        if self.engine == NAME and not installed():
+            return {"CANCELLED"}
+        try:
+            context.scene.render.engine = self.engine
+        except TypeError:                               # that engine is not in this Blender
+            self.report({"WARNING"}, "This Blender has no %s" % ("Octane" if self.engine == NAME else self.engine.title()))
+            return {"CANCELLED"}
+        if self.engine == NAME:
+            _ready(context.scene)
+        return {"FINISHED"}
+
+
 classes = (BLENDA4D_OT_octane_kernel, BLENDA4D_MT_octane_kernel, BLENDA4D_OT_octane_add, BLENDA4D_OT_octane_material,
-           BLENDA4D_MT_octane_materials, BLENDA4D_MT_octane_create)
+           BLENDA4D_MT_octane_materials, BLENDA4D_MT_octane_create, BLENDA4D_OT_render_engine)
 _menus = []
 
 

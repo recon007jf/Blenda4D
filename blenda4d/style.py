@@ -173,6 +173,9 @@ class Layout:
             return make
         if name in ("operator", "operator_menu_hold", "label", "menu", "prop_enum", "operator_menu_enum", "prop_menu_enum", "popover"):
             def call(*a, **kw):
+                draw = attr
+                if name == "label" and kw.get("icon") == "INFO" and _modern[0]:   # a hint line: in a framed box,
+                    draw = self._l.box().label                                     # as in the mock-up
                 if isinstance(kw.get("icon"), str):
                     iv = modern_icon(kw["icon"])
                     if iv:
@@ -181,7 +184,7 @@ class Layout:
                 if (name == "operator" and kw.get("text", None) != "" and "depress" not in kw
                         and kw.get("emboss", True)):
                     kw["depress"] = True             # a push button with a name: a lavender-grey pill, as Blender
-                return attr(*a, **kw)                # colours push buttons and toolbar icons alike (both plain)
+                return draw(*a, **kw)                # colours push buttons and toolbar icons alike (both plain)
             return call
         return attr
 

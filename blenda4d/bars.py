@@ -388,6 +388,15 @@ DROPDOWN = 1.6               # the axis-space dropdown's width in buttons
 PANEL_MARGIN = 10.0          # Blender's inset at each side of a panel
 
 
+def engines_shown():
+    """The Cycles and Octane buttons are in the command bar: Modern, with the Octane add-on."""
+    from . import octane_live, style
+    try:
+        return style.is_modern() and octane_live.installed()
+    except (AttributeError, KeyError):
+        return False
+
+
 def palette_groups(context):
     """The command bar, left to right: groups of (width in buttons, draw(row)). The last group sits at the right."""
     screen = context.window.screen
@@ -404,7 +413,12 @@ def palette_groups(context):
             iv = icons.icon("axis_" + letter.lower(), "axis")    # the letter with its axis colour under it
             g.operator("blenda4d.axis_lock", text="" if iv else letter, depress=locks[i], **({"icon_value": iv} if iv else {})).axis = i
         return draw
-    out = [
+    from . import style
+    out = []
+    if style.is_modern():           # Modern: Undo and Redo first, as in the mock-up (Joseph, 2 December 2026)
+        out.append([(1, lambda g: _palette_button(g, "ed.undo", **style.icon_kw("LOOP_BACK"))),
+                    (1, lambda g: _palette_button(g, "ed.redo", **style.icon_kw("LOOP_FORWARDS")))])
+    out += [
         [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"))],
         [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, depress=tool.startswith("builtin.select"), name="builtin.select_box"))],
         [(1, axis(i, c)) for i, c in enumerate("XYZ")] +
@@ -418,6 +432,16 @@ def palette_groups(context):
     from . import topbar
     if topbar.registered():          # Axis, Snapping, Workplane, Soft Selection, Symmetry, Solo, Render (topbar.py)
         out += topbar.groups(context)
+    if engines_shown():              # Modern with Octane: Cycles and Octane, at the right before the last group
+        from . import octane_live
+        engine = context.scene.render.engine
+        def pic(name, letter):      # the designer's picture (engine_cycles.png...), until then a C and an O
+            iv = style.modern_icon(name)
+            return {"icon_value": iv} if iv else {"icon": letter}
+        out.append([(1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == "CYCLES",
+                                                  engine="CYCLES", **pic("engine_cycles", "EVENT_C"))),
+                    (1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == octane_live.NAME,
+                                                  engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")))])
     out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS")),
                 (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES"))])
     return out
@@ -494,7 +518,8 @@ class BLENDA4D_PT_palette(roles.RolePanel, bpy.types.Panel):
         top.alignment = "LEFT"
         top.scale_y = 1.2
         top.scale_x = 1.2
-        left, right = (keep, []) if rest else (keep[:-1], keep[-1:])
+        n_right = 2 if engines_shown() else 1            # Cycles and Octane sit at the right too, before the last group
+        left, right = (keep, []) if rest else (keep[:-n_right], keep[-n_right:])
         for n, g in enumerate(left):
             if n:
                 top.separator(factor=PALETTE_GAP)
@@ -504,14 +529,17 @@ class BLENDA4D_PT_palette(roles.RolePanel, bpy.types.Panel):
         if rest:
             top.separator(factor=PALETTE_GAP)
             top.operator("blenda4d.palette_more", text="", icon="RIGHTARROW_THIN")
-        for g in right:
+        if right:
             end = whole.row(align=True)
             end.alignment = "RIGHT"
             end.scale_y = 1.2                            # the same size as the buttons on the left
             end.scale_x = 1.2
-            row = end.row(align=True)
-            for _w, draw in g:
-                draw(row)
+            for n, g in enumerate(right):
+                if n:
+                    end.separator(factor=PALETTE_GAP)
+                row = end.row(align=True)
+                for _w, draw in g:
+                    draw(row)
 
 
 MODES_TOOLS = ("builtin.select_box", "builtin.move", "builtin.rotate", "builtin.scale", None, "builtin.extrude_region",

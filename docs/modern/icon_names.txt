@@ -57,9 +57,13 @@ edgesel
 editmode_hlt
 empty_arrows
 empty_axis
+engine_cycles
+engine_octane
 error
 event_a
 event_b
+event_c
+event_o
 event_u
 event_v
 export

@@ -67,6 +67,7 @@ def names():
             text = open(os.path.join(ROOT, "blenda4d", f), encoding="utf-8").read()
             found |= {m for m in re.findall(r'"([A-Z][A-Z0-9_]+)"', text) if m in known and m != "NONE"}
             found |= set(re.findall(r'"(ops\.[a-z_.]+)"', text))
+    found |= {"ENGINE_CYCLES", "ENGINE_OCTANE"}                     # Modern's command bar engine buttons (bars.py)
     tinted = sorted(f[:-4] for f in os.listdir(os.path.join(ROOT, "blenda4d", "icons")) if f.endswith(".png"))
     dest = os.path.join(ROOT, "docs", "modern", "icon_names.txt")
     with open(dest, "w") as fh:

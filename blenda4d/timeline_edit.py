@@ -442,8 +442,8 @@ def _draw_ruler(context, g, curves_mode):
     x = to_x(g, sc.frame_current)
     if lw <= x <= g["W"]:
         w = A.text_width(str(sc.frame_current), 10 * s) + 8 * s
-        A.rect(x - 0.7 * s, g["y0"], x + 0.7 * s, ty, A.NOW)
-        A.rect(x - w / 2, ty - 5 * s, x + w / 2, ty + 12 * s, A.NOW)
+        A.rect(x - 0.7 * s, g["y0"], x + 0.7 * s, ty, A.now())
+        A.rect(x - w / 2, ty - 5 * s, x + w / 2, ty + 12 * s, A.now())
         A.text(x, ty, str(sc.frame_current), (1, 1, 1, 1), 10 * s, "CENTER")
 
 

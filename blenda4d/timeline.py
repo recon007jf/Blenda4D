@@ -393,9 +393,9 @@ def now_tag(frame, x, y0, ymid, y1, s, left, right):
     if not left - 20 * s <= x <= right + 20 * s:
         return
     w = A.text_width(str(frame), 10 * s) + 8 * s
-    A.rect(x - w / 2, ymid + 1 * s, x + w / 2, y1 - 1 * s, A.NOW)
+    A.rect(x - w / 2, ymid + 1 * s, x + w / 2, y1 - 1 * s, A.now())
     A.text(x, ymid + 6 * s, str(frame), (1, 1, 1, 1), 10 * s, "CENTER")
-    A.rect(x - 0.7 * s, y0, x + 0.7 * s, ymid + 1 * s, A.NOW)
+    A.rect(x - 0.7 * s, y0, x + 0.7 * s, ymid + 1 * s, A.now())
 
 
 def _draw_slider(context, lay, s, W, y1, y0):

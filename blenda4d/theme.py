@@ -280,7 +280,7 @@ def _modern(th, ui):
     _fit(th.statusbar.space, "header", M_BACK)
     _fit(th.dopesheet_editor.space, "back", (0.137, 0.137, 0.137))
     _fit(th.dopesheet_editor, "time_scrub_background", (0.137, 0.137, 0.137, 1.0))
-    _fit(th.dopesheet_editor, "frame_current", (0.33, 0.50, 1.0))
+    _fit(th.dopesheet_editor, "frame_current", (0.22, 0.533, 0.839))   # #3888d6, the mock-up's playhead blue
     _fit(th.dopesheet_editor, "view_sliders", M_BACK)
     _fit(th.node_editor.space, "back", M_FIELD[:3])
     _fit(th.properties, "match", M_ACCENT[:3])

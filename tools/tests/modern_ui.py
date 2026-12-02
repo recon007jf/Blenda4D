@@ -168,6 +168,50 @@ def bend():
 PLAN += [bend, lambda: None, lambda: None, lambda: shot("modern_bend")]
 
 
+def hint_on():
+    """Bend not under an object: its hint line ("Put it under an object...") shows, in a box in Modern."""
+    _keep["bend_parent"] = bpy.context.view_layer.objects.active.parent
+    bpy.context.view_layer.objects.active.parent = None
+
+
+def hint_off():
+    bpy.context.view_layer.objects.active.parent = _keep["bend_parent"]
+
+
+def octane_on():
+    """The Cycles and Octane buttons show only with the Octane add-on: stand in for it, and start from EEVEE."""
+    from blenda4d import octane_live
+    _keep["installed"] = octane_live.installed
+    octane_live.installed = lambda: True
+    bpy.context.scene.render.engine = "BLENDER_EEVEE"
+    for a in win().screen.areas:
+        a.tag_redraw()
+
+
+def engine_is(name, label):
+    return lambda: check(label + " (%s)" % bpy.context.scene.render.engine, bpy.context.scene.render.engine == name)
+
+
+def octane_off():
+    from blenda4d import octane_live
+    octane_live.installed = _keep["installed"]
+
+
+AWAY = [lambda: ev("MOUSEMOVE", "NOTHING", 600, 500)]          # no tooltip over the shot
+cx, cy = (int(v) for v in os.environ.get("B4D_CYCLES_AT", "1195,94").split(","))
+ox, oy = (int(v) for v in os.environ.get("B4D_OCTANE_AT", "1236,94").split(","))
+PLAN += [hint_on] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_hint"), hint_off]
+PLAN += [octane_on] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_engines")]
+def frame30():
+    bpy.context.scene.frame_current = 30                       # the playhead away from the start, for the picture
+
+
+PLAN += click(cx, cy) + [lambda: None, engine_is("CYCLES", "clicking Cycles in the command bar renders with Cycles"),
+                         frame30] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_cycles")]
+PLAN += click(ox, oy) + [lambda: None, engine_is("CYCLES", "Octane without the Octane add-on changes nothing")]
+PLAN += [octane_off] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_no_engines")]
+
+
 def icon_fallback():
     """A Modern picture for one icon replaces it; an icon with none keeps its Classic picture."""
     import shutil
@@ -194,4 +238,16 @@ PLAN += [lambda: ns["toggle"]("MATERIALS")] + [lambda: None] * 3
 PLAN += menu_pick(False) + [classic_back, lambda: None, lambda: shot("classic_again")]
 PLAN += menu_pick(True) + [lambda: None, blender_mode] + [lambda: None] * 6 + [lambda: shot("blender_mode"), blender_mode_check]
 PLAN += [blenda_again] + [lambda: None] * 8 + [blenda_again_check, lambda: shot("modern_again")]
+def moved():
+    cube = bpy.data.objects["Cube"]
+    _keep["x"] = cube.location.x
+    bpy.ops.ed.undo_push(message="before the move")
+    cube.location.x += 3.0
+    bpy.ops.ed.undo_push(message="Move")
+
+
+ux, uy = (int(v) for v in os.environ.get("B4D_UNDO_AT", "36,94").split(","))
+PLAN += [moved, lambda: None] + click(ux, uy) + [lambda: None, lambda: None, lambda: check(
+    "clicking Undo in the command bar undoes the move (x %.2f, was %.2f)" % (bpy.data.objects["Cube"].location.x, _keep["x"]),
+    abs(bpy.data.objects["Cube"].location.x - _keep["x"]) < 1e-4)]
 PLAN += [lambda: print("B4D MODERN END", flush=True)]
