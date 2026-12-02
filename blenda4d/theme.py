@@ -282,10 +282,35 @@ def _modern(th, ui):
     _fit(th.dopesheet_editor, "time_scrub_background", (0.137, 0.137, 0.137, 1.0))
     _fit(th.dopesheet_editor, "frame_current", (0.22, 0.533, 0.839))   # #3888d6, the mock-up's playhead blue
     _fit(th.dopesheet_editor, "view_sliders", M_BACK)
-    _fit(th.node_editor.space, "back", M_FIELD[:3])
+    _node_editor(th.node_editor)
     _fit(th.properties, "match", M_ACCENT[:3])
     _fit(th.properties, "active_modifier", M_ACCENT)
     _fit(ui, "panel_roundness", 0.4)
+
+
+def _hex(h):
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+# Node Editor, from Joseph's node mock-up (2 December 2026): a near-black canvas with no grid to speak of, nodes the panel
+# grey with no outline, and quieter header colours. The mock-up shows input, output, texture, shader and Mix nodes; the
+# other kinds take the same strength (about 60% bright, half saturated) in their own Blender hue.
+M_NODE_HEADS = {"input_node": "a8595f", "output_node": "a8595f", "texture_node": "a36938", "shader_node": "40854c",
+                "color_node": "616161", "converter_node": "467a8c", "vector_node": "5a5a99", "geometry_node": "3f8c78",
+                "attribute_node": "4a5a8c", "group_node": "6b8c46", "script_node": "468080", "filter_node": "7a5a99",
+                "matte_node": "8c5a5a", "distor_node": "4a8085", "pattern_node": "8c7a46"}
+M_NODE_CANVAS = _hex("151515")
+
+
+def _node_editor(ne):
+    _fit(ne.space, "back", M_NODE_CANVAS)
+    _fit(ne, "grid", _hex("1b1b1b"))                    # the grid barely there, as in the mock-up
+    _fit(ne, "node_backdrop", M_BACK)
+    _fit(ne, "node_outline", M_CLEAR)
+    _fit(ne, "wire", M_NODE_CANVAS + (1.0,))            # a wire's edge and an unselected node's edge melt into the canvas
+    for attr, h in M_NODE_HEADS.items():
+        if hasattr(ne, attr):
+            _fit(ne, attr, _hex(h))
 
 
 def restore():

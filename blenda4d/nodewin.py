@@ -278,6 +278,9 @@ def _draw_frames():
     from .strip import _round_rect
     th = ctx.preferences.themes[0].node_editor
     body = tuple(th.node_backdrop)
+    from . import style
+    if style.is_modern():                                # the preview sits in a lighter box, as in the mock-up
+        body = (0.192, 0.192, 0.192, 1.0)
 
     def rgba(c):
         return (*c[:3], 1.0)

@@ -7,7 +7,7 @@ The list is Blender's own Add menu, read from its menus, so it has what this Ble
 the canvas, where there is room. Shading follows the active object's material, or the one clicked in the Material Manager."""
 import bpy
 
-from . import nodewin, own_draw, roles
+from . import nodewin, own_draw, roles, style
 
 LIST = "ND_LIST"
 LIST_PX = 170
@@ -17,6 +17,15 @@ KINDS = {"SHADER": ("ShaderNodeTree", "NODE_MT_shader_node_add_all", "", 0.0),
          "GEOMETRY": ("GeometryNodeTree", "NODE_MT_geometry_node_add_all", "SPREADSHEET", 0.34),
          "COMPOSITE": ("CompositorNodeTree", "NODE_MT_compositor_node_add_all", "IMAGE_EDITOR", 0.58)}
 EMPTY = {"SHADER": "Pick an object, then New", "GEOMETRY": "Pick an object, then New", "COMPOSITE": "Press New to start"}
+# Modern: the picture before each group of the list (Blender's own icons, so Modern's icon set can replace them)
+GROUP_ICONS = {"Input": "IMPORT", "Output": "EXPORT", "Shader": "SHADING_RENDERED", "Displacement": "MOD_DISPLACE",
+               "Color": "COLOR", "Texture": "TEXTURE", "Utilities": "PREFERENCES", "Group": "NODETREE",
+               "Layout": "SEQ_STRIP_META", "Attribute": "SPREADSHEET", "Geometry": "MESH_DATA", "Curve": "CURVE_DATA",
+               "Instances": "OUTLINER_OB_GROUP_INSTANCE", "Mesh": "MESH_DATA", "Point": "POINTCLOUD_DATA",
+               "Volume": "VOLUME_DATA", "Simulation": "PHYSICS", "Material": "MATERIAL",
+               "Vector": "ORIENTATION_GLOBAL", "Filter": "FILTER", "Converter": "MODIFIER", "Keying": "KEYINGSET",
+               "Mask": "MOD_MASK", "Tracking": "TRACKING", "Transform": "ORIENTATION_GIMBAL", "Creative": "BRUSH_DATA",
+               "Hair": "CURVES_DATA", "Grease Pencil": "OUTLINER_OB_GREASEPENCIL"}
 _open = set()                # the categories that are unfolded
 _state = {}                  # node editor area -> {"tree", "ob", "mat"}: what it showed last
 _handles = []
@@ -517,6 +526,8 @@ class BLENDA4D_PT_nd_list(roles.RolePanel, bpy.types.Panel):
                 unfolded = key in _open
                 row = self._row(col, depth)
                 row.emboss = "PULLDOWN_MENU"
+                if depth == 0 and style.is_modern():           # a picture before each group, as in the mock-up
+                    row.label(text="", **style.icon_kw(GROUP_ICONS.get(title, "NODE")))
                 row.operator("blenda4d.nd_fold", text=title, icon="DOWNARROW_HLT" if unfolded else "RIGHTARROW").key = key
                 if not unfolded:
                     hidden = depth

@@ -125,6 +125,29 @@ All four are in Modern only; Classic is unchanged. Picture: `docs/modern/review_
 
 The top command bar keeps its height (Joseph, 2 December 2026).
 
+## The Node Editor (Joseph's node mock-up, 2 December 2026)
+
+Modern only; the Classic node editor is pixel-identical to before. Picture: `docs/modern/review_nodes.png` (Classic,
+Modern, and the mock-up). Colours measured from the mock-up; Modern lands within one shade of each.
+
+| Part | Mock-up | Modern |
+|---|---|---|
+| Canvas | #151515, no grid to speak of | #151515, grid #1b1b1b (barely there) |
+| Node body | #252525, no outline | #252525, no outline |
+| Header: Input and Output | #a8595f | #a8595f |
+| Header: Texture | #a36938 | #a36938 |
+| Header: Shader | #40854c | #40854c |
+| Header: Mix (Color) | #616161 | #616161 |
+| Other kinds (Converter, Vector, Geometry...) | not shown | the same strength in their own Blender hue |
+| Box behind a node's preview | #313131 | #313131 |
+| Wires | coloured by what they carry | as before (Blender's wire colours) |
+| Node list at the left | a picture before each group | a picture before each group (Blender icons until the designer's set); the names move right by one icon, nothing else moves |
+
+Auto Arrange keeps its place at the right of the node header, after Search.
+
+Not matched: the drop-downs inside nodes (Color, Mix, Linear) are dark in the mock-up and lavender pills in Modern,
+because Blender draws them with the same theme colour as the drop-downs in the Attribute Manager.
+
 ## Switches and segmented tabs
 
 Blender has no switch widget, so in Modern an on/off setting is drawn as a two-state icon button (an "on" switch
