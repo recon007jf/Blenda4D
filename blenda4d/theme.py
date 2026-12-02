@@ -253,6 +253,8 @@ def _modern(th, ui):
     _fit(ui.wcol_menu_back, "outline", (0.20, 0.20, 0.20, 1.0))
     _fit(ui.wcol_menu_back, "roundness", 0.35)
     _fit(ui.wcol_menu_item, "inner_sel", M_PILL)
+    _fit(ui.wcol_box, "inner", (0.165, 0.165, 0.165, 1.0))   # boxes (lists, hints): a soft card, rounded
+    _fit(ui.wcol_box, "roundness", 0.3)
     _fit(ui.wcol_tooltip, "inner", M_FIELD)
     _fit(ui.wcol_tooltip, "roundness", 0.35)
     _fit(ui, "widget_text_cursor", M_ACCENT[:3])

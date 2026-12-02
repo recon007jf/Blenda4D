@@ -177,6 +177,14 @@ def icon_item(x, cy, s, color, kind):
 
 def _box(x, cy, s, opened, c):
     h = 4.5 * s
+    from . import style
+    if style.is_modern():                                # Modern: a round fold mark, as in the Object Manager
+        _circle(x, cy, h * 1.1, c["back"], True)
+        _circle(x, cy, h * 1.1, c["dim"], False)
+        _rect(x - 2.5 * s, cy - 0.5 * s, x + 2.5 * s, cy + 0.5 * s, c["text"])
+        if not opened:
+            _rect(x - 0.5 * s, cy - 2.5 * s, x + 0.5 * s, cy + 2.5 * s, c["text"])
+        return
     _frame(x - h, cy - h, x + h, cy + h, c["dim"])
     _rect(x - 2.5 * s, cy - 0.5 * s, x + 2.5 * s, cy + 0.5 * s, c["text"])
     if not opened:
@@ -184,6 +192,10 @@ def _box(x, cy, s, opened, c):
 
 
 def _dots(x0, y0, x1, y1, s, color):
+    from . import style
+    if style.is_modern():                                # Modern: solid lines, as in the Object Manager
+        _rect(min(x0, x1), min(y0, y1), max(x0, x1) + 1 * s, max(y0, y1) + 1 * s, color)
+        return
     n = int(max(abs(x1 - x0), abs(y1 - y0)) / (2 * s)) + 1
     for i in range(n):
         f = i / max(1, n - 1)

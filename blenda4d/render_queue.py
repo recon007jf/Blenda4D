@@ -1052,6 +1052,9 @@ def _bar(layout, context):
     row = layout.row(align=False)
     sub = row.row(align=True)
     sub.alignment = "LEFT"
+    from . import style
+    if style.is_modern():                                # Modern: plain menu names, as in the other menu rows
+        sub.emboss = "PULLDOWN_MENU"
     for key, label in (("file", "File"), ("jobs", "Jobs"), ("showfilter", "Show/Filter")):
         sub.menu(f"BLENDA4D_MT_rq_{key}", text=label)
     row.separator_spacer()
@@ -1117,8 +1120,13 @@ def _list(layout):
         cells = _cells(body.row(align=True), [c[1] for c in COLUMNS])
         sel = j["id"] in S.selected
         cells[0].label(text=str(pos))
-        cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False,
-                          icon="CHECKBOX_HLT" if j["enabled"] else "CHECKBOX_DEHLT").jid = j["id"]
+        from . import style
+        sw = style._switch_icon(j["enabled"]) if style.is_modern() else 0     # Modern: a switch
+        if sw:
+            cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False, icon_value=sw).jid = j["id"]
+        else:
+            cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False,
+                              icon="CHECKBOX_HLT" if j["enabled"] else "CHECKBOX_DEHLT").jid = j["id"]
         name = os.path.basename(j["file"])
         cells[2].operator(BLENDA4D_OT_rq_pick.bl_idname, text=name, depress=sel, emboss=sel).jid = j["id"]
         value, icon = dot(j)                         # the mark and its word: Done, In progress, Failed, Stopped, Waiting
@@ -1228,7 +1236,12 @@ def _basic(layout, context, j):
         lab = sp.row()
         lab.alignment = "RIGHT"
         lab.label(text=title)
-        sp.prop(props, attr, text="")
+        from . import style
+        sw = style._switch_icon(bool(getattr(props, attr))) if attr == "auto_rename" and style.is_modern() else 0
+        if sw:                                       # Modern: a switch, its button the width of the cell
+            sp.prop(props, attr, text=" ", icon_value=sw, emboss=False)
+        else:
+            sp.prop(props, attr, text="")
 
 
 def _log(layout, j):

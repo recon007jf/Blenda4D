@@ -2309,7 +2309,8 @@ def _draw_swatches(context, region, rows):
         cx = sx + 1.5 * u
         if ob.b4d_enabled:                                # the check, or a red X when switched off
             pts = [(cx - 0.22 * u, cy), (cx - 0.06 * u, cy - 0.17 * u), (cx - 0.06 * u, cy - 0.17 * u), (cx + 0.24 * u, cy + 0.2 * u)]
-            lines.append((pts, CHECK_ON))
+            from . import style
+            lines.append((pts, CHECK_ON_MODERN if style.is_modern() else CHECK_ON))
         else:
             h = 0.17 * u
             lines.append(([(cx - h, cy - h), (cx + h, cy + h), (cx - h, cy + h), (cx + h, cy - h)], CHECK_OFF))
@@ -2342,6 +2343,17 @@ def _draw_swatches(context, region, rows):
 DOT_COLORS = {0: (0.42, 0.42, 0.42, 1.0), 1: (0.30, 0.82, 0.32, 1.0), 2: (0.90, 0.26, 0.20, 1.0)}   # default / on / off
 CHECK_ON = (0.96, 0.60, 0.16, 1.0)
 CHECK_OFF = (0.90, 0.26, 0.20, 1.0)
+
+
+def _ring_lines(shader, x, y, r, col):
+    import math
+    from gpu_extras.batch import batch_for_shader
+    pts = [(x + r * math.cos(a * math.pi / 12), y + r * math.sin(a * math.pi / 12)) for a in range(24)]
+    shader.uniform_float("color", col)
+    batch_for_shader(shader, "LINE_LOOP", {"pos": pts}).draw(shader)
+
+
+CHECK_ON_MODERN = (0.75, 0.77, 1.0, 1.0)                # the mock-up's lavender check
 
 
 def _disc(shader, x, y, r, col):
@@ -2418,7 +2430,7 @@ def _draw_tree(context, region, rows, drop, shader):
             if rows[j][1] == d:
                 nxt[i] = True
                 break
-    lines, boxes, names = [], [], []
+    lines, boxes, names, ends = [], [], [], []
     cont = {}                                            # level -> does the line at that level go on below
     size = context.preferences.ui_styles[0].widget.points * s * _zoom(region)
     for i, (ob, d) in enumerate(rows):
@@ -2433,6 +2445,7 @@ def _draw_tree(context, region, rows, drop, shader):
                 kx = (FOLD_CX + k * INDENT) * u
                 lines += [(kx, bottom), (kx, top)]
         lines += [(cx, top), (cx, mid), (cx, mid), ((ICON_X + d * INDENT) * u - 0.1 * u, mid)]
+        ends.append(((ICON_X + d * INDENT) * u - 0.14 * u, mid))
         if nxt[i]:
             lines += [(cx, mid), (cx, bottom)]
         if ob.children:
@@ -2453,6 +2466,19 @@ def _draw_tree(context, region, rows, drop, shader):
         batch_for_shader(shader, "LINES", {"pos": lines}).draw(shader)
     half = 0.21 * u
     bg = context.preferences.themes[0].properties.space.back
+    from . import style
+    if style.is_modern():                                # the mock-up: a dot where each branch meets its icon, and a
+        for ex, ey in ends:                              # round fold mark with a minus or plus
+            _disc(shader, ex, ey, 0.07 * u, BOX)
+        for cx, cy, closed in boxes:
+            _disc(shader, cx, cy, half * 1.12, (bg[0], bg[1], bg[2], 1.0))
+            _ring_lines(shader, cx, cy, half * 1.12, BOX)
+            mark = [(cx - half * 0.55, cy), (cx + half * 0.55, cy)]
+            if closed:
+                mark += [(cx, cy - half * 0.55), (cx, cy + half * 0.55)]
+            shader.uniform_float("color", BOX)
+            batch_for_shader(shader, "LINES", {"pos": mark}).draw(shader)
+        boxes = []
     for cx, cy, closed in boxes:
         _rect(shader, cx - half, cy - half, cx + half, cy + half, (bg[0], bg[1], bg[2], 1.0))
         box = [(cx - half, cy - half), (cx + half, cy - half), (cx + half, cy - half), (cx + half, cy + half),

@@ -176,6 +176,18 @@ picture and an "off" switch picture, in `blenda4d/icons_modern/`). In Classic no
 checkboxes. Page tabs and choice rows use Blender's own joined buttons, coloured and rounded by the theme so they read
 as one strip.
 
+## The trees and the newer windows (2 December 2026)
+
+What still looked Classic after the first rounds, and how Modern draws it now (Classic draws all of it as before):
+
+| Where | Classic | Modern |
+|---|---|---|
+| Object Manager tree | square ⊟/⊞ fold boxes, orange ticks | round ⊖/⊕ fold marks, a small dot where each branch meets its row, lavender ticks |
+| Variations tree | square fold boxes, dotted lines | round fold marks, solid thin lines |
+| Render Queue menus (File, Jobs, Show/Filter) | raised buttons | plain menu words, as the other managers' menus |
+| Render Queue "Render" column, Auto Rename | checkboxes | switches |
+| Boxes (lists, hints) | Blender's box | a soft rounded card (#2A2A2A) |
+
 ## Icons for Modern: what we need from the icon designer
 
 Modern looks for each icon in `blenda4d/icons_modern/` first. **Any icon missing there falls back to the Classic icon**,
