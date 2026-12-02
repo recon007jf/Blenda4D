@@ -122,8 +122,8 @@ Rights (needed before any icon ships):
 - In the Attribute Manager pages, in Modern only:
   - on/off settings as switches, the name on the left like every other row;
   - a choice of two or three options (Bend's Mode: Limited / Within Box / Unlimited) as one strip with all options
-    shown, instead of a dropdown. It sits where the dropdown was. **Question for Joseph: keep this, or keep
-    dropdowns?**
+    shown, instead of a dropdown. It sits where the dropdown was. Four or more options stay a dropdown
+    (Joseph, 2 December 2026: strips for two or three choices, dropdowns beyond that).
   - push buttons with a name (Fit Box to Object) as lavender-grey pills.
 - The Modern icon folder with fallback to Classic, and the switch pictures.
 - `tools/tests/modern_ui.py`: switches Classic > Modern > Classic through the Window menu with clicks and keys, clicks
