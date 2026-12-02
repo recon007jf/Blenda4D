@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Add-on preferences: whether Blenda 4D's layout is on when Blender starts, and whether it brings its key map."""
+"""Add-on preferences: whether Blenda 4D's layout is on when Blender starts, whether it brings its key map, and its
+interface style (Classic or Modern, style.py)."""
 import bpy
 
 
@@ -19,11 +20,18 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
                ("ONLY", "Show Only Materials of Selected Objects",
                 "With objects selected, the Material Manager shows only their materials; with nothing selected, all of them")],
         update=lambda self, context: _mm_redraw())
+    style: bpy.props.EnumProperty(
+        name="Interface Style", default="CLASSIC",
+        description="How Blenda 4D looks. Only colours, roundness and pictures change: every button stays where it is",
+        items=[("CLASSIC", "Classic", "Blenda 4D's look: square fields, checkboxes, tinted Blender icons"),
+               ("MODERN", "Modern", "A rounder, flatter look with a lavender accent and switches")],
+        update=lambda self, context: _style_changed())
 
     def draw(self, context):
         self.layout.prop(self, "mode")
         self.layout.prop(self, "keys")
         self.layout.prop(self, "mm_filter")
+        self.layout.row().prop(self, "style", expand=True)
         from . import updates
         updates.draw_prefs(self.layout)
 
@@ -42,6 +50,11 @@ def _mm_redraw():
         matman._tag_redraw()
     except Exception:
         pass
+
+
+def _style_changed():
+    from . import style
+    style.apply()
 
 
 def get():

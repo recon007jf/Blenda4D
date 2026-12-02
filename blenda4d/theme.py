@@ -187,6 +187,105 @@ def apply():
     # Gizmos, the floor's axis lines and the view axis all take these
     _set(ui, "axis_y", (0.157, 0.565, 1.0))
     _set(ui, "axis_z", (0.545, 0.863, 0.0))
+    from . import style
+    if style.chosen() == "MODERN":
+        _modern(th, ui)
+
+
+# --- Modern (style.py): laid over Classic's values, measured from the community mock-ups (MODERN_UI.md) -------------
+M_BACK = (0.145, 0.145, 0.145, 1.0)     # 252525: every panel, no lines between areas
+M_VIEW = (0.255, 0.255, 0.255)          # 414141: the viewport
+M_VIEW_HEAD = (0.184, 0.184, 0.184, 1.0)  # 2f2f2f
+M_FIELD = (0.118, 0.118, 0.118, 1.0)    # 1e1e1e: value fields and tab strips, fully rounded
+M_PILL = (0.290, 0.302, 0.396, 1.0)     # 4a4d65: the chosen tab or choice, a pressed tool
+M_BUTTON = (0.341, 0.349, 0.478, 1.0)   # 57597a: push buttons and dropdowns
+M_ACCENT = (0.706, 0.722, 1.0, 1.0)     # b4b8ff: the lavender of the current tab's name, the text cursor
+M_TEXT = (0.86, 0.86, 0.86, 1.0)        # dcdcdc
+M_CLEAR = (0.0, 0.0, 0.0, 0.0)
+
+
+def _fit(owner, attr, value):
+    """_set, with a colour cut to the length the theme keeps (some colours have no alpha)."""
+    try:
+        n = len(getattr(owner, attr))
+    except (AttributeError, TypeError):
+        n = None
+    if n is not None and isinstance(value, tuple) and len(value) != n:
+        value = (value + (1.0,))[:n]
+    _set(owner, attr, value)
+
+
+def _modern(th, ui):
+    for name in ("wcol_regular", "wcol_tool", "wcol_toolbar_item", "wcol_text", "wcol_num", "wcol_numslider",
+                 "wcol_option", "wcol_toggle", "wcol_box", "wcol_menu", "wcol_pulldown", "wcol_tab", "wcol_radio",
+                 "wcol_progress", "wcol_scroll", "wcol_list_item", "wcol_menu_item", "wcol_pie_menu"):
+        w = getattr(ui, name, None)
+        if w is None:
+            continue
+        _fit(w, "roundness", 1.0)                       # pills
+        _fit(w, "outline", M_CLEAR)                     # no outlines: shapes are told apart by their fill
+        _fit(w, "outline_sel", M_CLEAR)
+    for name in ("wcol_text", "wcol_num", "wcol_numslider"):        # value fields: dark pills, centred light text
+        w = getattr(ui, name)
+        _fit(w, "inner", M_FIELD)
+        _fit(w, "inner_sel", (0.16, 0.16, 0.16, 1.0))
+        _fit(w, "text", M_TEXT)
+    _fit(ui.wcol_numslider, "item", M_PILL)
+    _fit(ui.wcol_radio, "inner", M_FIELD)               # page tabs and choice rows: one dark strip, a pill for the chosen
+    _fit(ui.wcol_radio, "inner_sel", M_PILL)
+    _fit(ui.wcol_radio, "text", (0.78, 0.78, 0.78))
+    _fit(ui.wcol_radio, "text_sel", (1.0, 1.0, 1.0))
+    for name in ("wcol_tool", "wcol_toolbar_item", "wcol_toggle"):    # bars: plain icons, a pill on the pressed one.
+        w = getattr(ui, name)                     # Blender colours push buttons (Fit Box to Object) the same as
+        _fit(w, "inner", M_CLEAR)                 # toolbar icons, so they are plain too
+        _fit(w, "inner_sel", M_PILL)
+    _fit(ui.wcol_regular, "inner", M_BUTTON)            # push buttons: lavender-grey pills
+    _fit(ui.wcol_regular, "inner_sel", M_PILL)
+    _fit(ui.wcol_menu, "inner", M_BUTTON)               # dropdowns
+    _fit(ui.wcol_menu, "text", M_TEXT)
+    _fit(ui.wcol_option, "inner", M_FIELD)              # any checkbox left: round, lavender when on
+    _fit(ui.wcol_option, "inner_sel", M_PILL)
+    _fit(ui.wcol_option, "item", M_ACCENT)
+    _fit(ui.wcol_tab, "inner", M_CLEAR)                 # workspace tabs: plain names, the current one in lavender
+    _fit(ui.wcol_tab, "inner_sel", M_CLEAR)
+    _fit(ui.wcol_tab, "text_sel", M_ACCENT[:3])
+    _fit(ui.wcol_menu_back, "inner", M_FIELD)           # menus and pop-ups: rounded, a pill on the hovered row
+    _fit(ui.wcol_menu_back, "outline", (0.20, 0.20, 0.20, 1.0))
+    _fit(ui.wcol_menu_back, "roundness", 0.35)
+    _fit(ui.wcol_menu_item, "inner_sel", M_PILL)
+    _fit(ui.wcol_tooltip, "inner", M_FIELD)
+    _fit(ui.wcol_tooltip, "roundness", 0.35)
+    _fit(ui, "widget_text_cursor", M_ACCENT[:3])
+    _fit(ui, "menu_shadow_fac", 0.35)
+    for v in ("editor_border", "editor_outline", "editor_outline_active"):
+        _fit(ui, v, M_BACK[:3])
+    for sp_name in ("view_3d", "properties", "dopesheet_editor", "outliner", "image_editor", "node_editor",
+                    "text_editor", "spreadsheet", "preferences", "info", "file_browser", "topbar", "statusbar"):
+        sp = getattr(th, sp_name, None)
+        if sp is None:
+            continue
+        s = sp.space
+        _fit(s, "header", M_BACK)
+        _fit(s, "back", M_BACK)
+        _fit(s, "button", M_BACK)
+        _fit(s, "navigation_bar", M_BACK)
+        _fit(s, "execution_buts", M_BACK)
+        if hasattr(s, "tab_back"):
+            _fit(s, "tab_back", M_BACK)
+            _fit(s, "tab_inactive", M_BACK[:3])
+            _fit(s, "tab_active", M_PILL[:3])
+            _fit(s, "tab_outline", M_BACK[:3])
+    _fit(th.view_3d.space, "header", M_VIEW_HEAD)
+    _fit(th.view_3d.space.gradients, "high_gradient", M_VIEW)
+    _fit(th.statusbar.space, "header", M_BACK)
+    _fit(th.dopesheet_editor.space, "back", (0.137, 0.137, 0.137))
+    _fit(th.dopesheet_editor, "time_scrub_background", (0.137, 0.137, 0.137, 1.0))
+    _fit(th.dopesheet_editor, "frame_current", (0.33, 0.50, 1.0))
+    _fit(th.dopesheet_editor, "view_sliders", M_BACK)
+    _fit(th.node_editor.space, "back", M_FIELD[:3])
+    _fit(th.properties, "match", M_ACCENT[:3])
+    _fit(th.properties, "active_modifier", M_ACCENT)
+    _fit(ui, "panel_roundness", 0.4)
 
 
 def restore():

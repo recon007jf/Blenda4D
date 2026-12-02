@@ -1555,7 +1555,8 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         col = layout.column()
         col.use_property_split = True
         col.use_property_decorate = True
-        (page or PAGES.get(tab, lambda c, o: None))(col, ob)
+        from . import style
+        (page or PAGES.get(tab, lambda c, o: None))(style.wrap(col), ob)    # Modern: switches for on/off settings
 
 
 def draw_variations(layout, context):

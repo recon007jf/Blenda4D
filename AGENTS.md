@@ -11,7 +11,10 @@ changing anything, then pick an item from `ROADMAP.md`.
 - Use only Blender's UI elements and icons (rows, fields, buttons, menus, lists). Never draw custom widgets or new icon
   artwork. Blender's own icons recoloured by group (`blenda4d/icons/`, made by `tools/tint_icons.py`, see its NOTICE.md)
   are the one exception: cyan shapes and splines, green generators, violet deformers, pink cloners, pale lavender scene
-  objects.
+  objects. The Modern interface style's pictures in `blenda4d/icons_modern/` (the switch, the designer's icon set; see
+  `MODERN_UI.md`) are the other.
+- The interface style (`style.py`): Classic is the default; Modern is a skin over the same layout. Never move,
+  reorder, add or remove a button for Modern; Classic must look exactly as before (compare screenshots).
 - None of Blender's own editor layout shows while Blenda mode is on; everything is a Blenda panel in a role area
   (`roles.py`).
 - The Blenda 4D | Blender switch must restore everything it changes (tool settings, theme, keymap, layout).

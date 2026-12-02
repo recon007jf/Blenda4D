@@ -221,7 +221,8 @@ MAIN = {
                item("Asset Browser", "blenda4d.toggle_column", "ASSET_MANAGER", name="ASSETS"), SEP,
                item("Timeline (Dope Sheet)", "blenda4d.tl_dock", "ACTION", mode="KEYS"), item("Timeline (F-Curves)", "blenda4d.tl_dock", "FCURVE", mode="CURVES"), SEP,
                sub("Layouts", "BLENDA4D_MT_layouts", "WORKSPACE"), SEP,
-               item("New Window", "wm.window_new"), item("Toggle Full Screen", "wm.window_fullscreen_toggle")],
+               item("New Window", "wm.window_new"), item("Toggle Full Screen", "wm.window_fullscreen_toggle"), SEP,
+               sub("Interface Style", "BLENDA4D_MT_interface_style", "COLOR")],
     "Help": [item("Blender Manual", "wm.url_open_preset", "HELP", type="MANUAL"), item("About Blender", "wm.splash_about", "BLENDER")],
 }
 

@@ -2,7 +2,7 @@
 """Blenda 4D: a motion-design layout, managers and workflows for Blender, built from Blender's own UI elements."""
 import bpy
 
-from . import settings, switch
+from . import settings, style, switch
 
 
 def _start():
@@ -33,6 +33,7 @@ def register():
     from . import keymap
     keymap.add_preset_path()
     settings.register()
+    style.register()
     switch.register()
     try:                                                  # before Blender first draws its splash
         on = settings.get().mode
@@ -51,6 +52,7 @@ def unregister():
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
     switch.unregister()
+    style.unregister()
     settings.unregister()
     from . import keymap
     keymap.remove_preset_path()

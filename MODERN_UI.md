@@ -95,12 +95,14 @@ Format:
   larger**, square, transparent background.
 - **One file per button.** The file name is the name of the icon it replaces, in lower case:
   - for one of Blender's icons: the Blender icon name, e.g. `mesh_cube.png`, `modifier.png`, `hide_off.png`;
-  - for one of Blenda's group-tinted icons: the same name as in `blenda4d/icons/`, e.g. `mesh_cube__polygon.png`
-    (the part after `__` is the colour group: polygon, splines, generators, deformers, fields, cloners, lights,
-    camera, null, text, volume, model, axis);
+  - for one of Blenda's group-tinted icons: the same name as in `blenda4d/icons/`, e.g. `mesh_cube__shapes.png`
+    (the part after `__` is the colour group: shapes, splines, text, generators, deformers, effectors, fields,
+    moclone, lights, camera, environment, null, polygon, volume, model, palette, om, axis);
   - for a tool icon: the tool name with dots, e.g. `ops.curve.pen.png`.
-- A list of every name Blenda uses is in `docs/modern/icon_names.txt` (made by `tools/list_icon_names.py`).
-- SVG files are converted to PNG at 64 px by `tools/modern_icons.py` (Blender's preview loader reads PNG).
+- A list of every name Blenda uses is in `docs/modern/icon_names.txt`
+  (`Blender -b --factory-startup --python tools/modern_icons.py -- names`).
+- SVG files are converted to 64 px PNGs by `Blender -b --python tools/modern_icons.py -- svg <folder>` (Blender's
+  icon loader reads PNG; needs `rsvg-convert`).
 
 Rights (needed before any icon ships):
 
@@ -108,8 +110,40 @@ Rights (needed before any icon ships):
   licence, like the rest of the add-on, with his name in `blenda4d/icons_modern/NOTICE.md`.
 - They must be **his own designs**: never traced, redrawn or adapted from Maxon's icons or any other program's icons.
 
+## What is built (first round)
+
+- The Classic / Modern choice: add-on preferences and Window > Interface Style (the last item, after a separator,
+  so nothing in the menu moved). It switches at once and is remembered with the add-on preferences.
+- Modern's colours, roundness and flat panels through Blender's theme, kept and put back like Classic's.
+- The create column and the tool column (painted by Blenda itself) in Modern's colours: no cell boxes, a rounded
+  lavender-grey fill on the pressed one.
+- In the Attribute Manager pages, in Modern only:
+  - on/off settings as switches, the name on the left like every other row;
+  - a choice of two or three options (Bend's Mode: Limited / Within Box / Unlimited) as one strip with all options
+    shown, instead of a dropdown. It sits where the dropdown was. **Question for Joseph: keep this, or keep
+    dropdowns?**
+  - push buttons with a name (Fit Box to Object) as lavender-grey pills.
+- The Modern icon folder with fallback to Classic, and the switch pictures.
+- `tools/tests/modern_ui.py`: switches Classic > Modern > Classic through the Window menu with clicks and keys, clicks
+  a switch, checks Classic's theme is exactly as before, Blender mode puts the person's own theme back, Modern is
+  remembered, and the icon fallback. Classic screenshots before and after this branch are pixel-identical.
+
+Known limits, for the next rounds:
+
+- The switch is drawn at Blender's icon size (16 px), smaller than in the mock-up. Blender does not draw a clickable
+  icon larger.
+- Blender gives push buttons and toolbar icons one colour, so toolbar icons are plain and push buttons get their
+  pill only in the Attribute Manager pages (drawn as "pressed").
+- Manager titles (Objects, Attributes) and the file tab are pills, not plain lavender text with an underline.
+- Pages drawn outside the Attribute Manager (Material Manager settings, render settings, pop-ups) still show
+  checkboxes; they can be wrapped the same way (`style.wrap(layout)`).
+- Blender's own icons drawn with `icon="NAME"` take a Modern picture only inside wrapped layouts; when the designer's
+  icons arrive, the remaining places call `style.icon_kw(name)`.
+
 ## Where the code is
 
-- `blenda4d/style.py`: the Classic/Modern choice, the switch drawing helper, the Modern icon lookup.
-- `blenda4d/theme.py`: Classic's colours, then Modern's on top when Modern is chosen.
-- `blenda4d/icons_modern/`: Modern's icons (empty until the designer's arrive, apart from the two switch pictures).
+- `blenda4d/style.py`: the Classic/Modern choice, the switch drawing, the page wrapper, the Modern icon lookup.
+- `blenda4d/theme.py`: Classic's colours, then Modern's on top when Modern is chosen (`_modern`).
+- `blenda4d/strip.py`: the colours of the create and tool columns for each style (`palette`).
+- `blenda4d/icons_modern/`: Modern's icons (the two switch pictures until the designer's arrive).
+- `tools/modern_icons.py`: makes the switch pictures, the icon name list, and converts the designer's SVGs.

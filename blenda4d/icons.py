@@ -49,6 +49,10 @@ def icon(name, group):
     `group` (a create-column group name), or None when there is none."""
     if not name or not group:
         return None
+    from . import style
+    m = style.modern_icon(f"{name}__{group}") or style.modern_icon(name)     # Modern's picture first, when it has one
+    if m:
+        return m
     pc = _load()
     p = pc.get(f"{name.lower()}__{group}")
     return p.icon_id if p is not None else None
@@ -56,6 +60,10 @@ def icon(name, group):
 
 def any_icon(name):
     """icon_value of a tinted copy of `name` in whichever group it was made for (tool icons have one), or None."""
+    from . import style
+    m = style.modern_icon(name)
+    if m:
+        return m
     pc = _load()
     if name in _tools:
         return _tools[name]
@@ -69,6 +77,10 @@ def any_icon(name):
 def tool_shape(name):
     """icon_value of a tinted tool shape (vector, drawn at the size of Blender's tool icons), or None. Unlike any_icon
     it never answers with a picture icon, which draws smaller beside the tool shapes."""
+    from . import style
+    m = style.modern_icon(name)
+    if m:
+        return m
     _load()
     return _tools.get(name)
 

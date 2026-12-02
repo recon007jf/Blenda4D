@@ -183,6 +183,8 @@ def set_mode(on, forget=False):
             prefs_memory.finish()                          # Blenda's values: the file keeps the originals for next time
         _unregister_mode()
         _on[0] = False
+    from . import style
+    style.refresh_flag()
     try:
         from . import settings
         settings.get().mode = on

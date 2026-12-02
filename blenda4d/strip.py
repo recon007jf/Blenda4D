@@ -40,6 +40,19 @@ TIP_BG = (0.11, 0.11, 0.11, 0.97)
 TIP_BORDER = (0.30, 0.30, 0.30, 1.0)
 TIP_COLOR = (0.88, 0.88, 0.88, 1.0)
 
+CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
+           "RADIUS": RADIUS}
+MODERN = {"BG": (0.145, 0.145, 0.145, 1.0),          # the Modern style (style.py): plain icons on the panel, no cell
+          "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # boxes, a rounded lavender-grey fill on the pressed one
+          "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.22, 0.22, 0.25, 1.0), "PRESSED": (0.290, 0.302, 0.396, 1.0),
+          "MARK": (0.55, 0.56, 0.68, 1.0), "RADIUS": 7}
+
+
+def palette(modern):
+    """The colours the strips (this column, the tools column) are painted in, for the interface style."""
+    globals().update(MODERN if modern else CLASSIC)
+
+
 _state = {"hover": None, "pressed": None, "boxes": [], "region": None}
 _tip = {}
 _tex = {}
