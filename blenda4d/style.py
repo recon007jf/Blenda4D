@@ -48,6 +48,8 @@ def refresh_flag():
     from . import strip, switch
     _modern[0] = switch.is_on() and chosen() == "MODERN"
     strip.palette(_modern[0])
+    from . import toolcol
+    toolcol.palette(_modern[0])
 
 
 # --- Modern icons --------------------------------------------------------------------------------------------------

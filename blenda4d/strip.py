@@ -40,12 +40,17 @@ TIP_BG = (0.11, 0.11, 0.11, 0.97)
 TIP_BORDER = (0.30, 0.30, 0.30, 1.0)
 TIP_COLOR = (0.88, 0.88, 0.88, 1.0)
 
+BAND = 0               # px: the width of the dark column inside the strip (0: the whole strip). The rest is painted
+PANEL = BG             # in the panel colour, as the strip's own width is Blender's to set
 CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
-           "RADIUS": RADIUS}
+           "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL}
 MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.py): 151515, darker than the panels
           "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
           "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.19, 0.22, 1.0),   # boxes, a lavender-grey pill when pressed "PRESSED": (0.290, 0.302, 0.396, 1.0),
-          "MARK": (0.55, 0.56, 0.68, 1.0), "RADIUS": 7}
+          "MARK": (0.55, 0.56, 0.68, 1.0), "RADIUS": 6,
+          # sizes measured on the mock-ups (MODERN_UI.md, drawn at 1.25x ours): a 32 px column of 30 px cells, 16 px
+          # icons, 6 px between groups
+          "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0)}
 
 
 def palette(modern):
@@ -140,12 +145,13 @@ def _layout(region):
     items = _items()
     n = sum(1 for it in items if it)
     gaps = sum(1 for it in items if it is None)
-    cell = min(CELL * s, region.width - 2 * SIDE * s)    # as big as the tools column's, at every scale; when the
+    band = min(region.width, BAND * s) if BAND else region.width
+    cell = min(CELL * s, band - 2 * SIDE * s)             # as big as the tools column's, at every scale; when the
     total = n * cell + gaps * GAP * s + 2 * TOP * s       # strip is shorter it scrolls, as that column does
     high = region.height - _inset()
     _state["max_scroll"] = max(0.0, total - high)
     _state["scroll"] = min(max(_state.get("scroll", 0.0), 0.0), _state["max_scroll"])
-    x0 = (region.width - cell) / 2
+    x0 = (band - cell) / 2
     y = high - TOP * s + _state["scroll"]
     boxes = []
     for it in items:
@@ -186,7 +192,10 @@ def _draw():
     s = context.preferences.system.ui_scale
     boxes = _layout(region)
     _state["boxes"], _state["region"] = boxes, region.as_pointer()
-    _rect(0, 0, region.width, region.height, BG)
+    band = min(region.width, BAND * s) if BAND else region.width
+    _rect(0, 0, band, region.height, BG)                  # the column, against the viewport
+    if band < region.width:
+        _rect(band, 0, region.width, region.height, PANEL)
     runs = []
     for b in boxes:                                       # touching cells share one rounded button
         if runs and abs(runs[-1][-1][1] - b[3]) < 0.5:
@@ -214,7 +223,7 @@ def _draw():
             batch.draw(sh)
             gpu.state.blend_set("NONE")
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
-        _rect(0, region.height - _inset(), region.width, region.height, BG)
+        _rect(0, region.height - _inset(), band, region.height, BG)
 
 
 def _hit(region, x, y):

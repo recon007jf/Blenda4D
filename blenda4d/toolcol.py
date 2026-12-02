@@ -24,6 +24,22 @@ TOP = 6
 GAP = 10
 ICON = 0.62            # the icon's share of the cell
 TIP_GAP = 6
+VIEW_BG = None                               # the column's colour inside a viewport; None: strip.BG, as elsewhere
+CLASSIC = {"WIDTH": WIDTH, "CELL": CELL, "LEAST": LEAST, "TOP": TOP, "GAP": GAP, "ICON": ICON, "VIEW_BG": None}
+MODERN = {"WIDTH": 32, "CELL": 30, "LEAST": 24, "TOP": 4, "GAP": 6, "ICON": 0.68,   # measured on the mock-ups
+          # the viewport lays a faint light veil over what is drawn in it (on screen 0.88 x colour + 8 of 255), so
+          # inside one the column is painted darker to come out as dark as the create column (Joseph: the same
+          # darkness left and right)
+          "VIEW_BG": (0.052, 0.052, 0.052, 1.0)}
+
+
+def palette(modern):
+    """The column's sizes for the interface style (style.py): Modern's are the mock-ups' (MODERN_UI.md)."""
+    globals().update(MODERN if modern else CLASSIC)
+
+
+def _bg(area):
+    return VIEW_BG if VIEW_BG is not None and area.type == "VIEW_3D" else strip.BG
 HOSTS = ("ASSETS", "AB_BAR", "MODES")       # the Asset Browser and its bottom strip; the column's own area
 
 _state = {"hover": None, "running": False, "scroll": 0.0, "max_scroll": 0.0, "hosts": 0}
@@ -297,7 +313,8 @@ def _draw():
         return
     s, width, top = _scale(), mine[2], mine[3]
     boxes = _layout(context.window).get(area.as_pointer(), [])
-    strip._rect(0, 0, width, region.height, strip.BG)
+    bg = _bg(area)
+    strip._rect(0, 0, width, region.height, bg)
     active = bars.active_tool(context)
     runs = []
     for b in boxes:                                       # touching cells share one rounded button
@@ -320,14 +337,14 @@ def _draw():
             m = 5 * s
             _tri_fill([(x1 - m - 2, y0 + 2), (x1 - 2, y0 + 2), (x1 - 2, y0 + m + 2)], strip.MARK)
     if _state["scroll"] > 0:                              # scrolled cells do not show through above the column
-        strip._rect(0, top, width, region.height, strip.BG)
+        strip._rect(0, top, width, region.height, bg)
     if boxes and any("entry" in b[4] for b in boxes):      # more tools above or below: an arrow says so
         mid, w = width / 2, 7 * s
         if _state["scroll"] > 1:
-            strip._rect(0, top - 11 * s, width, top, strip.BG)
+            strip._rect(0, top - 11 * s, width, top, bg)
             _tri_fill([(mid - w, top - 9 * s), (mid + w, top - 9 * s), (mid, top - 3 * s)], strip.MARK)
         if _state["scroll"] < _state["max_scroll"] - 1:
-            strip._rect(0, 0, width, 11 * s, strip.BG)
+            strip._rect(0, 0, width, 11 * s, bg)
             _tri_fill([(mid - w, 9 * s), (mid + w, 9 * s), (mid, 3 * s)], strip.MARK)
 
 

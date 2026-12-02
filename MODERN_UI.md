@@ -47,6 +47,35 @@ Colours measured from the mock-up.
 | Icons | Blender's icons, tinted by group | a new line-icon set from our helper (see below); until then Classic's icons |
 | Text | #d0d0d0 | same, slightly brighter (#dcdcdc) for values |
 
+## Sizes: mock-up against today's Blenda
+
+Joseph (2 December 2026): "when icons are too large, it feels dated." Measured in pixels on the mock-up and on a Blenda
+screenshot. The mock-up is drawn 1.25 times larger than our screenshots (its menu letters are 10 px tall, ours 8 px),
+so its numbers are divided by 1.25 to compare at the same scale.
+
+| Part | Mock-up (px) | Mock-up at our scale | Classic (ours) | Modern now |
+|---|---|---|---|---|
+| Left tool column width | ~39 | ~31 | 70 | **32** |
+| Right create column width | ~38 | ~30 | ~54 (the area is 57) | **32** dark band (the rest of the area panel grey) |
+| Icon picture in the columns | ~20 | ~16 | 24 to 27 | **~20** (0.68 of the button) |
+| Button pitch in the columns (one button to the next) | ~38.5 | ~31 | 48 | **30 + 6 gap between groups** |
+| Pressed tool pill | 34 | 27 | 48 | **30** |
+| Command bar (top) button pill | 25 | 20 | 39 | unchanged, see below |
+| Command bar row height | ~31 | ~25 | 62 | unchanged, see below |
+| Object Manager row height | ~22.7 | ~18 | 20 | unchanged (already close) |
+| Attribute Manager field height / row pitch | 31 / 36.5 | 25 / 29 | 18 / 20 | unchanged |
+
+Column colour: both columns are the same dark #141414 on screen in Modern. The tool column is drawn inside the
+viewport when there is one view, and the viewport lays a faint light veil over it, so it is painted a little darker
+there (`toolcol.VIEW_BG`) to come out the same as the create column.
+
+Not changed yet, waiting for Joseph:
+
+- **Command bar height.** Making the top bar as low as the mock-up's (25 px instead of 62) moves everything under it
+  up by about 37 px. The buttons keep their order, but the viewport and the managers start higher.
+- **Attribute Manager fields** are smaller than the mock-up's (18 against 25 px). Larger fields would push the rows
+  down; Blender sets this size for every field at once.
+
 Not doable with Blender's own UI elements (noted, not built): the small inset gap around the chosen pill inside a tab
 strip, the coloured round knob drawn inside the switch track as a vector shape (the switch is an icon), and
 underlines under the current manager tab.
@@ -119,7 +148,8 @@ Rights (needed before any icon ships):
 - Modern's colours, roundness and flat panels through Blender's theme, kept and put back like Classic's.
 - The create column and the tool column (painted by Blenda itself) in Modern's colours: no cell boxes, a rounded
   lavender-grey fill on the pressed one, and a darker background (#151515) than the panels around them (#252525),
-  as in the mock-up, so the two columns stand out (Joseph, 2 December 2026). The command bar along the top stays the
+  as in the mock-up, so the two columns stand out (Joseph, 2 December 2026). Both are the same darkness, and both are
+  as narrow as the mock-up's with smaller icons (see Sizes above; `docs/modern/review_sizes.png`). The command bar along the top stays the
   panel colour, as in the mock-up.
 - In the Attribute Manager pages, in Modern only:
   - on/off settings as switches, the name on the left like every other row;
