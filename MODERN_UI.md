@@ -9,6 +9,8 @@ Reference: the two community mock-ups in `Blenda_Modern_UI/mockups/` (`modern_mo
 
 - `docs/modern/compare_layout.png`: the whole window
 - `docs/modern/compare_attributes.png`: the Attribute Manager close up
+- `docs/modern/review_classic_vs_modern.png`, `docs/modern/review_attributes.png`: the first round built (Classic,
+  Modern, and the mock-up)
 
 ## How to choose it
 
