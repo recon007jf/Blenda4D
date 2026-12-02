@@ -45,8 +45,8 @@ def type_icon_kw(ob):
 # --- manager menus ------------------------------------------------------------------------------------------------
 I = menus.item
 OM_MENUS = [menus.simple_menu("File", [I("Merge Objects...", "wm.append", "APPEND_BLEND"), I("Save Selected Objects As...")], "om"),
-            menus.simple_menu("Edit", [I("Undo", "ed.undo"), I("Redo", "ed.redo"), menus.SEP, I("Rename...", "blenda4d.om_rename"), I("Copy", "view3d.copybuffer"),
-                                        I("Paste", "view3d.pastebuffer"), I("Delete", "object.delete"), menus.SEP,
+            menus.simple_menu("Edit", [I("Undo", "ed.undo"), I("Redo", "ed.redo"), menus.SEP, I("Rename...", "blenda4d.om_rename"), I("Copy", "blenda4d.copy"),
+                                        I("Paste", "blenda4d.paste"), I("Delete", "blenda4d.delete"), menus.SEP,
                                         I("Select All", "object.select_all", action="SELECT"), I("Deselect All", "object.select_all", action="DESELECT")], "om"),
             menus.simple_menu("View", [I("Expand All", "blenda4d.om_expand", open=True), I("Collapse All", "blenda4d.om_expand", open=False)], "om"),
             menus.simple_menu("Object", [I("Group Objects", "blenda4d.group", "OUTLINER_OB_EMPTY"),
@@ -213,10 +213,13 @@ class BLENDA4D_OT_om_delete(bpy.types.Operator):
             for a in context.screen.areas:
                 a.tag_redraw()
             return {"FINISHED"}
-        if context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
         context.window_manager.b4d_am_subject = ""
-        return bpy.ops.object.delete(confirm=False)
+        from . import editable                            # the objects and everything under them (C4D)
+        if not editable.delete_branches(context, [o for o in context.view_layer.objects if o.select_get()]):
+            return {"CANCELLED"}
+        for a in context.screen.areas:
+            a.tag_redraw()
+        return {"FINISHED"}
 
 
 class BLENDA4D_OT_om_fold(bpy.types.Operator):
@@ -822,9 +825,10 @@ def _tags(ob):
     for i, slot in enumerate(getattr(ob, "material_slots", [])):
         if slot.material:
             out.append(("MATERIAL", slot.material, i))
-    if ob.type == "MESH" and any(m.type == "SMOOTH_BY_ANGLE" or m.name.startswith("Smooth") for m in ob.modifiers):
-        out.append(("SHADING_SMOOTH", None, -1))
     from . import om_menu
+    if om_menu.has(ob, "PHONG"):                     # a primitive's own Phong, or a Smooth by Angle: a Phong tag (C4D)
+        from . import icons as _icons
+        out.append((_icons.icon("phong", "om") or om_menu.icon(om_menu.TAGS["PHONG"][2]), None, "PHONG"))
     out += [(icon, None, key) for icon, key in om_menu.tags(ob)]     # the slot is the tag's key
     return out
 
@@ -1126,8 +1130,8 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
     def _row(self, col, ob, depth, tag_room=0, split=0.6):
         sp = col.split(factor=split, align=True)          # name side | a fixed-width status side: a long name or a
         row = sp.row(align=True)                          # larger Size never squeezes the dots and checks together
-        if depth:
-            row.separator(factor=1.6 * depth)
+        for _ in range(depth):                            # one spacer per level: a single wide one made Blender
+            row.separator(factor=1.6)                     # add height to deep rows, pushing icons out of them (GH #50)
         if ob.children:                                   # the fold box is drawn over this button (_draw_rows)
             row.operator("blenda4d.om_fold", text="", icon="BLANK1", emboss=False).name = ob.name
         else:
@@ -1150,6 +1154,8 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
                 right.label(text="", icon_value=right.icon(mat))
             elif isinstance(slot, str) and OM_TAG_PICK:
                 OM_TAG_PICK[0](right, ob, slot, icon)
+            elif isinstance(icon, int):
+                right.label(text="", icon_value=icon)
             else:
                 right.label(text="", icon=icon)
         for _ in range(tag_room - len(_tags(ob)) - (ob.type == "CAMERA")):
@@ -1180,6 +1186,25 @@ def looking_through(context, ob):
     area = _big_view(context)
     r3 = _region_3d(area)
     return r3 is not None and r3.view_perspective == "CAMERA" and not magnify.on(area.spaces.active)
+
+
+class BLENDA4D_OT_om_tool(bpy.types.Operator):
+    """Pick a viewport tool from a manager (E, R, T as in C4D); the viewports redraw so its handles show at once"""
+    bl_idname = "blenda4d.om_tool"
+    bl_label = "Set Tool"
+    bl_options = {"INTERNAL"}
+    name: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        area = _big_view(context)
+        if area is None:
+            return {"CANCELLED"}
+        region = next((r for r in area.regions if r.type == "WINDOW"), None)
+        with context.temp_override(area=area, region=region):
+            bpy.ops.wm.tool_set_by_id(name=self.name, space_type="VIEW_3D")
+        for a in context.screen.areas:
+            a.tag_redraw()
+        return {"FINISHED"}
 
 
 class BLENDA4D_OT_om_look_through(bpy.types.Operator):
@@ -1444,17 +1469,9 @@ def page_object(col, ob):
         col.label(text="No settings for this object type yet")
 
 
-def page_phong(col, ob):
+def page_phong(col, ob, buttons=True):
     from . import primitives
-    mod = _generator(ob) if prim_kind(ob) else None
-    items = mod.node_group.interface.items_tree if mod is not None and mod.node_group else {}
-    slots = {}
-    for name in (primitives.PHONG_LIMIT, primitives.PHONG_ANGLE):
-        if name in items:
-            try:
-                slots[name] = primitives.input_slot(mod, items[name].identifier)
-            except KeyError:
-                pass
+    slots = primitives.phong_slots(ob)
     if slots:
         if primitives.PHONG_LIMIT in slots:
             col.prop(*slots[primitives.PHONG_LIMIT], text="Angle Limit")
@@ -1464,6 +1481,8 @@ def page_phong(col, ob):
                 row.active = bool(getattr(*slots[primitives.PHONG_LIMIT]))
             row.prop(*slots[primitives.PHONG_ANGLE], text="Phong Angle")
         col.separator()
+    if not buttons:                                  # the Phong tag's own page: only its settings, as in C4D
+        return
     col.operator("object.shade_smooth", text="Smooth")
     col.operator("object.shade_flat", text="Flat")
     col.operator("object.shade_auto_smooth", text="Smooth by Angle")
@@ -1690,7 +1709,7 @@ class BLENDA4D_PT_assets(roles.RolePanel, bpy.types.Panel):
             b.prop_enum(wm, "b4d_ab_tab", tab, text=label, icon=icon)
 
 
-classes = (BLENDA4D_OT_om_look_through, BLENDA4D_OT_size_step, BLENDA4D_OT_om_delete, BLENDA4D_OT_om_solo, BLENDA4D_OT_om_scroll_active, BLENDA4D_OT_om_select, BLENDA4D_OT_om_box, BLENDA4D_OT_om_divider, BLENDA4D_OT_om_drag, BLENDA4D_OT_om_rename, BLENDA4D_OT_om_fold, BLENDA4D_OT_om_expand, BLENDA4D_OT_group, BLENDA4D_OT_new_material,
+classes = (BLENDA4D_OT_om_look_through, BLENDA4D_OT_om_tool, BLENDA4D_OT_size_step, BLENDA4D_OT_om_delete, BLENDA4D_OT_om_solo, BLENDA4D_OT_om_scroll_active, BLENDA4D_OT_om_select, BLENDA4D_OT_om_box, BLENDA4D_OT_om_divider, BLENDA4D_OT_om_drag, BLENDA4D_OT_om_rename, BLENDA4D_OT_om_fold, BLENDA4D_OT_om_expand, BLENDA4D_OT_group, BLENDA4D_OT_new_material,
            BLENDA4D_OT_mat_pick, BLENDA4D_OT_mat_tag, *OM_MENUS, *AM_MENUS, *MM_MENUS, *AB_MENUS,
            *(menus.make_more(m) for m in (OM_MENUS, AM_MENUS, MM_MENUS)),
            BLENDA4D_PT_objects, BLENDA4D_PT_om_bar, BLENDA4D_PT_om_head, BLENDA4D_PT_attributes, BLENDA4D_PT_materials, BLENDA4D_PT_assets)
@@ -2197,6 +2216,32 @@ def _swatch(mat):
     return tex
 
 
+_preview_wait = {}           # material name -> give up time, while Blender renders its preview
+
+
+def _wait_preview(mat):
+    """No picture yet: Blender renders the material's preview in the background (the Object Manager's row asked for it
+    with layout.icon). Redraw the Object Manager every half second until every waited-for picture is there, giving up
+    on one after 20 seconds (a renderer Blender cannot preview keeps its colour square)."""
+    _preview_wait.setdefault(mat.name, time.monotonic() + 20.0)
+    if not bpy.app.timers.is_registered(_redraw_om):
+        bpy.app.timers.register(_redraw_om, first_interval=0.5)
+
+
+def _redraw_om():
+    now = time.monotonic()
+    for name, until in list(_preview_wait.items()):
+        mat = bpy.data.materials.get(name)
+        if mat is None or until < now or _swatch_pixels(mat) is not None:
+            if mat is None or until >= now:
+                _preview_wait.pop(name)
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            if roles.role(a) == "OBJECTS":
+                a.tag_redraw()
+    return 0.5 if any(t >= now for t in _preview_wait.values()) else None
+
+
 def _draw_swatches(context, region, rows):
     """The material tags after each row, painted here (a picture in the panel would be a Blender drag source and take
     the mouse away from the Object Manager's own click and drag)."""
@@ -2232,6 +2277,8 @@ def _draw_swatches(context, region, rows):
             cx, cy = (x0 + x1) / 2, (b + t) / 2
             q = [(cx - s / 2, cy - s / 2), (cx + s / 2, cy - s / 2), (cx + s / 2, cy + s / 2), (cx - s / 2, cy + s / 2)]
             tex = _swatch(mat)
+            if tex is None:
+                _wait_preview(mat)
             if tex is not None:
                 img.bind()
                 img.uniform_sampler("image", tex)
@@ -2477,6 +2524,13 @@ def _add_keymap():
         _keymaps.append((vkm, vkm.keymap_items.new("blenda4d.drag_copy", key, "PRESS", any=True)))
     for key in ("DEL", "BACK_SPACE"):                      # Delete and Backspace delete the selection (issue #2)
         _keymaps.append((km, km.keymap_items.new("blenda4d.om_delete", key, "PRESS")))
+    for key, tool in (("E", "builtin.move"), ("R", "builtin.rotate"), ("T", "builtin.scale")):   # C4D: anywhere, the
+        it = km.keymap_items.new("blenda4d.om_tool", key, "PRESS")                               # managers too (Discord)
+        it.properties.name = tool
+        _keymaps.append((km, it))
+    for mod in ("ctrl", "oskey"):                          # Cmd/Ctrl+C and V copy and paste objects (GH #41)
+        _keymaps.append((km, km.keymap_items.new("blenda4d.copy", "C", "PRESS", **{mod: True})))
+        _keymaps.append((km, km.keymap_items.new("blenda4d.paste", "V", "PRESS", **{mod: True})))
 
 
 def unregister():
