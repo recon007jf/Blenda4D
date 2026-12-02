@@ -100,6 +100,17 @@ def changed():
 _keep = {}
 
 
+def settled(tries=[60]):
+    """Wait (up to 60 steps) until no ball is being rendered, then check."""
+    from blenda4d import node_previews as np_
+    tries[0] -= 1
+    behind = any(np_._balls.get(k, (None,))[0] != np_._ver.get(k[0], 0) for k in np_._want)
+    if (np_._pending or behind) and tries[0] > 0:
+        PLAN.insert(ns["_i"][0] + 1, settled)
+        return
+    changed_check()
+
+
 def changed_check():
     from blenda4d import node_previews as np_
     check("a change makes the ball again", np_._balls[("Checker", "Emission")][0] > _keep["ver"])
@@ -115,6 +126,6 @@ AWAY = [lambda: win().event_simulate("MOUSEMOVE", "NOTHING", x=600, y=500)]
 WAIT = [lambda: None] * 12
 PLAN += [material, lambda: choose("MODERN")] + [lambda: None] * 4 + [tab] + [lambda: None] * 30 + [frame] + WAIT * 2
 PLAN += AWAY + [lambda: None, lambda: shot("modern_nodes"), modern_check]
-PLAN += [changed] + WAIT + AWAY + [lambda: None, changed_check, lambda: shot("modern_nodes_changed")]
+PLAN += [changed] + WAIT + AWAY + [lambda: None, settled, lambda: shot("modern_nodes_changed")]
 PLAN += [lambda: choose("CLASSIC")] + WAIT + AWAY + [lambda: None, classic_check, lambda: shot("classic_nodes")]
 PLAN += [lambda: print("B4D NODES END", flush=True), lambda: bpy.ops.wm.quit_blender()]
