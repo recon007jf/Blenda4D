@@ -219,6 +219,11 @@ def apply():
     prefs_memory.begin()
     theme.apply()
     prefs_memory.commit()
+    try:
+        from . import node_previews
+        node_previews.restyle()                         # flat previews under Modern's cards, Blender's balls in Classic
+    except (ImportError, AttributeError, ReferenceError):
+        pass
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             area.tag_redraw()

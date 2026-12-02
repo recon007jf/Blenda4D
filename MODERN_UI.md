@@ -145,6 +145,27 @@ Modern, and the mock-up). Colours measured from the mock-up; Modern lands within
 
 Auto Arrange keeps its place at the right of the node header, after Search.
 
+### Node previews (node_previews.py)
+
+The mock-ups are by **mododo2026** (GitHub issue #65, "My vision for the BLENDA UI"; also #38). Their issue asks for
+exactly this: "spheres to render previews for shader-type nodes, and flat planes for all other node types", and previews
+that keep a fixed size, so "if the node panel is widened, the preview spheres should not scale up". Picture:
+`docs/modern/review_node_previews.png` (Classic, Modern, the mock-up).
+
+| Part | Mock-up (measured) | Modern |
+|---|---|---|
+| Card above each previewed node | #313131, rounded, as wide as the node, 2 px of canvas above the header | the same (gap 1.5% of the node's width) |
+| 2D nodes (textures, colours, inputs, Mix) | the result flat, a picture with rounded corners, inset about 9% of the width | the same: Blender's flat preview, framed by the card |
+| Shader nodes and the Material Output | a 3D ball on a darker square (#252525) in the middle of the card; the card as tall as a standard node is wide, however wide the node | the same: a wide Principled BSDF keeps a standard-height card and ball |
+| Which ball | each shader node its own | each shader node its own: Blender's material preview render of a hidden copy of the material with that node wired to the output. The node feeding the output and the Material Output share the material's ball. A ball is made again 0.35 s after the material stops changing |
+| Selected node | (not shown) | a thin frame in the selection colour around its card |
+
+How: Blender draws node previews with one shape for the whole editor, so Modern sets it to flat (the 2D pictures) and
+draws the cards over it; Classic keeps Blender's 3D previews, unchanged. The hidden copies are named `.b4d_ball...`
+(the Material Manager does not list names starting with a dot), have no users, and are removed as soon as their ball
+is rendered. Inside a node group, and for World shaders, every preview gets the flat card (no balls).
+Test: `tools/tests/modern_nodes.py`.
+
 Not matched: the drop-downs inside nodes (Color, Mix, Linear) are dark in the mock-up and lavender pills in Modern,
 because Blender draws them with the same theme colour as the drop-downs in the Attribute Manager.
 

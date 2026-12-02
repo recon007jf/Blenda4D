@@ -106,7 +106,8 @@ def open_window(context, mat):
     sp.show_region_toolbar = False
     sp.overlay.show_previews = True
     if hasattr(sp.overlay, "preview_shape"):
-        sp.overlay.preview_shape = "3D"                   # a ball above each node
+        from . import node_previews
+        sp.overlay.preview_shape = node_previews.shape()  # a ball above each node (Modern: cards, node_previews.py)
     if hasattr(sp.overlay, "show_context_path"):
         sp.overlay.show_context_path = False             # no "Shader Nodetree" path in the corner
     _previews_on(mat.node_tree)
@@ -266,7 +267,9 @@ def _node_rect(node, s):
 
 def _draw_frames():
     ctx = bpy.context
-    from . import nodetabs
+    from . import nodetabs, style
+    if style.is_modern():                                # Modern draws its own cards (node_previews.py)
+        return
     if material_of(ctx.screen) is None and nodetabs.material_of(ctx.screen) is None:
         return
     sp, reg = ctx.space_data, ctx.region
@@ -278,9 +281,6 @@ def _draw_frames():
     from .strip import _round_rect
     th = ctx.preferences.themes[0].node_editor
     body = tuple(th.node_backdrop)
-    from . import style
-    if style.is_modern():                                # the preview sits in a lighter box, as in the mock-up
-        body = (0.192, 0.192, 0.192, 1.0)
 
     def rgba(c):
         return (*c[:3], 1.0)

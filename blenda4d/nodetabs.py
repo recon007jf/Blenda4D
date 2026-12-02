@@ -85,7 +85,8 @@ def _dress(window, area, kind):
             sp.shader_type = "OBJECT"
         sp.overlay.show_previews = True
         if hasattr(sp.overlay, "preview_shape"):
-            sp.overlay.preview_shape = "3D"
+            from . import node_previews
+            sp.overlay.preview_shape = node_previews.shape()
         if hasattr(sp.overlay, "show_context_path"):
             sp.overlay.show_context_path = False
         try:                                               # the list has the nodes; Blender's shelf would repeat them
