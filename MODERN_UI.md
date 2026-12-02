@@ -118,7 +118,9 @@ Rights (needed before any icon ships):
   so nothing in the menu moved). It switches at once and is remembered with the add-on preferences.
 - Modern's colours, roundness and flat panels through Blender's theme, kept and put back like Classic's.
 - The create column and the tool column (painted by Blenda itself) in Modern's colours: no cell boxes, a rounded
-  lavender-grey fill on the pressed one.
+  lavender-grey fill on the pressed one, and a darker background (#151515) than the panels around them (#252525),
+  as in the mock-up, so the two columns stand out (Joseph, 2 December 2026). The command bar along the top stays the
+  panel colour, as in the mock-up.
 - In the Attribute Manager pages, in Modern only:
   - on/off settings as switches, the name on the left like every other row;
   - a choice of two or three options (Bend's Mode: Limited / Within Box / Unlimited) as one strip with all options
