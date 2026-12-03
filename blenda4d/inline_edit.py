@@ -246,8 +246,8 @@ def editing(key):
 
 def _marker_id():
     if "id" not in _marker:
-        import bpy.utils.previews
-        pc = bpy.utils.previews.new()
+        from bpy.utils import previews               # not "import bpy.utils.previews": that hides the module's bpy
+        pc = previews.new()
         pv = pc.new("b4d_inline_marker")
         pv.image_size = (16, 16)
         green, magenta = [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 1.0]
@@ -390,8 +390,8 @@ def unregister():
         bpy.types.SpaceProperties.draw_handler_remove(h, "WINDOW")
     _handlers.clear()
     if "pcoll" in _marker:
-        import bpy.utils.previews
-        bpy.utils.previews.remove(_marker["pcoll"])
+        from bpy.utils import previews
+        previews.remove(_marker["pcoll"])
     _marker.clear()
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

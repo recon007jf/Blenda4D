@@ -425,6 +425,8 @@ def view_header(self, context):
 def view_row(self, context):
     """The viewport's first row: the tabs. Four views have one row of tabs above them all, and each its menu bar here."""
     if roles.areas(context.screen, "VIEW_TABS"):
+        from . import viewtabs                             # the view that had the one viewport's tabs no longer does:
+        viewtabs.forget(context.region)                    # else they were painted over its icons (Joseph)
         return view_header(self, context)
     return view_tabs(self, context)
 
