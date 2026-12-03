@@ -76,8 +76,8 @@ POLE_DRAW = [("SELECTED", "When Selected", ""), ("ALWAYS", "Always", ""), ("OFF"
 TEAR_DIR = [("STRETCH", "Stretch", ""), ("COMPRESS", "Compress", ""), ("BOTH", "Both", "")]
 OPEN_GEO = [("OFF", "Off", "Open surfaces stay as thin as they are"),
             ("THICKEN", "Thickness", "Open surfaces get a wall as thick as Thickness (Outer/Inner Thickness in "
-                                     "Blender)"),
-            ("CLOSE", "Close Holes", "Holes are capped before it collides" + NA)]
+                                     "Blender)")]
+# hidden (Blender can't do it): ("CLOSE", "Close Holes"), holes capped before it collides
 
 # Each row: (name, label, kind, default, options, ok, description[, extra]).  kind: B bool, F float, P percent,
 # L length, A angle, I int, E enum, V vector, S vertex group, O object.  ok False: Blender can't do it (greyed).
@@ -1118,26 +1118,27 @@ def _keep_page(context, ob):
 # --- the tag's pages -------------------------------------------------------------------------------------------------
 RIGID_TABS = [("BASIC", "Basic", ""), ("DYNAMICS", "Dynamics", ""), ("COLLIDER", "Collider", ""),
               ("MASS", "Mass", ""), ("FORCES", "Forces", ""), ("CACHE", "Cache", "")]
+# Plastic Deformation is hidden: Blender can do none of its rows (they stay in SPEC, and _cloth_page draws them, for
+# the day it can: put the tab back here)
 CLOTH_TABS = [("BASIC", "Basic", ""), ("SURFACE", "Surface", ""), ("SOFT", "Soft Body", ""), ("FORCES", "Forces", ""),
-              ("MIX", "Mix Animation", ""), ("PLASTIC", "Plastic Deformation", ""), ("BALLOON", "Balloon", ""),
-              ("CACHE", "Cache", "")]
+              ("MIX", "Mix Animation", ""), ("BALLOON", "Balloon", ""), ("CACHE", "Cache", "")]
 COLLIDER_TABS = [("BASIC", "Basic", ""), ("TAG", "Tag", "")]
 TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS)]
 
 
 def _row(col, b, name, show=True, active=True, indent=False, **kw):
-    """One row as its spec says; a row Blender can't do is greyed out (its tooltip says why)."""
-    if not show:
+    """One row as its spec says; a row Blender can't do is hidden (every row on the page does something; the hidden
+    ones are listed in the mapping notes, and come back by setting ok on their spec)."""
+    spec = SPEC[name]
+    if not show or not spec[5]:
         return None
     r = col.row()
     if indent:
         r = r.split(factor=0.06)
         r.label(text="")
         r = r.row()
-    spec = SPEC[name]
-    r.enabled = spec[5]
     r.active = active
-    if spec[2] == "S" and name.endswith("map") and b.id_data.vertex_groups and spec[5]:
+    if spec[2] == "S" and name.endswith("map") and b.id_data.vertex_groups:
         r.prop_search(b, name, b.id_data, "vertex_groups", text=spec[1])
     else:
         kw.setdefault("text", spec[1])
@@ -1145,15 +1146,16 @@ def _row(col, b, name, show=True, active=True, indent=False, **kw):
     return r
 
 
-def _heading(col, text):
+def _heading(col, text, *names):
+    """A section heading; given the section's rows, only when one of them is shown."""
+    if names and not any((SPEC.get(n) or SCENE_SPEC[n])[5] for n in names):
+        return
     col.separator()
     col.label(text=text)
 
 
 def _greyed_button(col, text, icon="NONE"):
-    r = col.row()
-    r.enabled = False
-    r.operator("blenda4d.dyn_unavailable", text=text, icon=icon)
+    """A button Blender can't do: hidden, like such rows (Remapping Curve, Convert to Alembic, Direction (Fields))."""
 
 
 def _forces_rows(col, ob, b, mode_prop):
@@ -1170,13 +1172,10 @@ def _forces_rows(col, ob, b, mode_prop):
 def _cache_rows(col, ob, b, rigid):
     _heading(col, "Cache")
     baked = _baked(ob, bpy.context.scene)
-    r = col.row()
-    r.enabled = False
+    r = col.row()                            # a read-out, shown at full strength
     r.label(text="Cache Mode: on, plays the kept frames" if baked else "Cache Mode: off, worked out as it plays",
             icon="CHECKBOX_HLT" if baked else "CHECKBOX_DEHLT")
-    _row(col, b, "cache_location", active=not rigid)
-    if rigid and b.cache_location == "EXTERNAL":
-        col.label(text="Rigid bodies keep their frames in the scene file", icon="INFO")
+    _row(col, b, "cache_location", show=not rigid)           # rigid bodies keep their frames in the scene file
     _row(col, b, "cache_path")
     _row(col, b, "cache_scale")
     r = col.row(align=True)
@@ -1185,7 +1184,7 @@ def _cache_rows(col, ob, b, rigid):
     r = col.row(align=True)
     r.operator("blenda4d.dyn_bake", text="Clear Object Cache").what = "CLEAR_OBJECT"
     r.operator("blenda4d.dyn_bake", text="Clear Scene Cache").what = "CLEAR_ALL"
-    _heading(col, "Playback")
+    _heading(col, "Playback", "cache_use_anim", "cache_offset", "cache_speed", "cache_mode")
     _row(col, b, "cache_use_anim")
     _row(col, b, "cache_frame", show=b.cache_use_anim)
     _row(col, b, "cache_offset")
@@ -1197,8 +1196,7 @@ def _cache_rows(col, ob, b, rigid):
 
 
 def _basic_rows(col, ob, b, key):
-    r = col.row()
-    r.enabled = False
+    r = col.row()                            # a read-out, shown at full strength
     r.label(text=f"Name: {NEW_TAGS[key][1]}")
     _row(col, b, "expose")
     _row(col, b, "priority")
@@ -1240,11 +1238,7 @@ def page(col, ob, key):
         _row(col, b, "k_thickness", show=b.k_shape == "MESH", active=b.k_open != "OFF")
         _row(col, b, "k_position", show=b.k_shape == "MESH", active=b.k_open != "OFF")
         _row(col, b, "k_liquid_only", show=b.k_shape == "MESH")
-        _heading(col, "Exclude Polygons")
-        r = col.row(align=True)
-        r.enabled = False
-        for t in ("Set", "Clear", "Show"):
-            r.operator("blenda4d.dyn_unavailable", text=t)
+        _heading(col, "Exclude Polygons", "k_draw_exclude")        # its Set / Clear / Show buttons: hidden too
         _row(col, b, "k_draw_exclude")
     elif b.role == "RIGID":
         _rigid_page(col, ob, b, sc, tab)
@@ -1294,8 +1288,7 @@ def _rigid_page(col, ob, b, sc, tab):
         _row(col, b, "hollow")
         _row(col, b, "custom_center")
         _row(col, b, "center", indent=True, show=b.custom_center)
-        r = col.row()
-        r.enabled = False
+        r = col.row()                            # a read-out, shown at full strength
         r.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
     elif tab == "FORCES":
         _row(col, b, "follow_pos")
@@ -1324,7 +1317,7 @@ def _cloth_page(col, ob, b, sc, tab):
         _row(col, b, "c_damp_override")
         for n in ("c_damp", "c_damp_map", "c_damp_min"):
             _row(col, b, n, indent=n.endswith("map"), active=b.c_damp_override)
-        _heading(col, "Tearing")
+        _heading(col, "Tearing", "tear")
         _row(col, b, "tear")
         for n in ("tear_past", "tear_map", "tear_min", "tear_guide"):
             _row(col, b, n, indent=n.endswith("map"), active=b.tear)
@@ -1333,7 +1326,7 @@ def _cloth_page(col, ob, b, sc, tab):
         on = b.soft_body
         for n in ("pole_draw", "softness", "soft_map", "pole_target", "pole_target_map", "pole_target_min"):
             _row(col, b, n, indent=n.endswith("map"), active=on)
-        _heading(col, "Tearing")
+        _heading(col, "Tearing", "pole_tear")
         _row(col, b, "pole_tear", active=on)
         for n in ("pole_tear_dir", "pole_tear_past", "pole_tear_map", "pole_tear_min"):
             _row(col, b, n, indent=n.endswith("map"), active=on and b.pole_tear)
@@ -1365,7 +1358,7 @@ def _cloth_page(col, ob, b, sc, tab):
             for n in (f"{grp}_past", f"{grp}_past_map", f"{grp}_strength", f"{grp}_strength_map", f"{grp}_hard",
                       f"{grp}_hard_map"):
                 _row(col, b, n, indent=True)
-        _heading(col, "Soft Body Pole Deformation")
+        _heading(col, "Soft Body Pole Deformation", "pole_deform")
         _row(col, b, "pole_deform")
         for n in ("pole_deform_dir", "pole_past", "pole_past_map", "pole_strength", "pole_strength_map",
                   "pole_hard", "pole_hard_map"):
@@ -1450,7 +1443,7 @@ _SCENE = [
      "Draw each body's collision shape (Bounds in Blender)"),
 ]
 SCENE_SPEC = {r[0]: r for r in _SCENE}
-SIM_TABS = [("SCENE", "Scene", ""), ("SIMULATION", "Simulation", "")]
+SIM_TABS = [("SCENE", "Scene", ""), ("SIMULATION", "Simulation", ""), ("PARTICLES", "Particles", "")]
 
 
 def _scene_prop(r):
@@ -1472,14 +1465,13 @@ def _scene_prop(r):
 
 
 def _srow(col, sc, name, show=True, active=True, indent=False):
-    if not show:
+    if not show or not SCENE_SPEC[name][5]:                # Blender can't do it: hidden, as on the tags
         return
     r = col.row()
     if indent:
         r = r.split(factor=0.06)
         r.label(text="")
         r = r.row()
-    r.enabled = SCENE_SPEC[name][5]
     r.active = active
     r.prop(sc, name)
 
@@ -1502,8 +1494,7 @@ def page_project(layout, context):
         _srow(c, sc, "b4d_dyn_device")
         _srow(c, sc, "b4d_dyn_gravity")
         n = len(gravities(sc))
-        r = c.row()
-        r.enabled = False
+        r = c.row()                            # a read-out, shown at full strength
         r.label(text=f"Plus {n} Gravity object{'s' if n != 1 else ''}" if n else
                 "No Gravity object (Create > Particles > Gravity)", icon="FORCE_FORCE")
         for n in ("b4d_dyn_air", "b4d_dyn_time_scale", "b4d_dyn_scale", "b4d_dyn_before_gen",
@@ -1530,11 +1521,14 @@ def page_project(layout, context):
         r = c.row(align=True)
         r.operator("blenda4d.dyn_bake", text="Cache Scene").what = "ALL"
         r.operator("blenda4d.dyn_bake", text="Clear Scene Cache").what = "CLEAR_ALL"
+    elif wm.b4d_sim_tab == "PARTICLES":                # the particles' rows, drawn by Particles
+        from . import particles
+        particles.draw_sim_tab(c, context)
     else:
         for n in ("b4d_dyn_steps", "b4d_dyn_iterations", "b4d_dyn_smoothing", "b4d_dyn_damping", "b4d_dyn_vclamp",
                   "b4d_dyn_aclamp"):
             _srow(c, sc, n)
-        _heading(c, "Collisions")
+        _heading(c, "Collisions", "b4d_dyn_passes", "b4d_dyn_noise")
         for n in ("b4d_dyn_passes", "b4d_dyn_extra", "b4d_dyn_end_pass", "b4d_dyn_restrict", "b4d_dyn_priority",
                   "b4d_dyn_noise"):
             _srow(c, sc, n)

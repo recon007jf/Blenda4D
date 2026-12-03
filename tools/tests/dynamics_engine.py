@@ -1,6 +1,6 @@
 # Headless test of the simulation tags (dynamics.py): every row Blender can do on the Rigid Body, Collider and Cloth
 # (Soft Body, Balloon) pages and on the project's Simulation settings changes the simulated result (or the Blender
-# setting it drives); every row it can't do is on the page, greyed out.
+# setting it drives); every row it can't do is hidden.
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/dynamics_engine.py
 import math
 import os
@@ -609,7 +609,7 @@ def test_project():
 
 # --- the pages ------------------------------------------------------------------------------------------------------
 def test_pages():
-    """Every row in the help's order is drawn on its tab (greyed when Blender can't do it), without errors."""
+    """Every row Blender can do is drawn on its tab in the help's order; the rest are hidden."""
     clean()
     floor()
     ob = cube((0, 0, 3), subdiv=1)
@@ -643,18 +643,28 @@ def test_pages():
             r = Rec()
             dynamics.page(r, o, dynamics.key_of(o))
             seen.update({n: e for n, e in r.props if n in dynamics.SPEC})
-    missing = [n for n in dynamics.SPEC if n not in seen and n not in (
-        "trigger_speed", "mesh_margin", "side", "mass", "center", "cache_frame", "k_accuracy")]
-    check(not missing, f"every row is on a page ({missing})")
-    wrong = [n for n, e in seen.items() if e != dynamics.SPEC[n][5]]
-    check(not wrong, f"rows Blender can't do are greyed, the rest are not ({wrong})")
+    missing = [n for n in dynamics.SPEC if dynamics.SPEC[n][5] and n not in seen and n not in (
+        "mesh_margin", "mass")]
+    check(not missing, f"every row Blender can do is on a page ({missing})")
+    shown = [n for n in seen if not dynamics.SPEC[n][5]]
+    check(not shown, f"rows Blender can't do are hidden ({shown})")
+    greyed = [n for n, e in seen.items() if not e]
+    check(not greyed, f"no row is greyed out ({greyed})")
+    check("PLASTIC" not in [t[0] for t in dynamics.CLOTH_TABS], "the Plastic Deformation tab (nothing Blender can do) is hidden")
+    seen = {}
     for t, _l, _d in dynamics.SIM_TABS:
         wm.b4d_sim_tab = t
         r = Rec()
         dynamics.page_project(r, bpy.context)
         seen.update({n: e for n, e in r.props})
-    gone = [n for n in dynamics.SCENE_SPEC if n not in seen]
-    check(not gone, f"every project Simulation row is on its tab ({gone})")
+    gone = [n for n in dynamics.SCENE_SPEC if dynamics.SCENE_SPEC[n][5] and n not in seen]
+    check(not gone, f"every project Simulation row Blender can do is on its tab ({gone})")
+    shown = [n for n in seen if n in dynamics.SCENE_SPEC and not dynamics.SCENE_SPEC[n][5]]
+    check(not shown, f"project rows Blender can't do are hidden ({shown})")
+    check("b4d_sim_substeps" in seen, "the Particles tab shows the particles' Substeps")
+    r = Rec()
+    check(not particles.page_project(r, bpy.context) and not r.props,
+          "the particles' own Simulation block steps aside for the Particles tab")
 
 
 # --- presets --------------------------------------------------------------------------------------------------------

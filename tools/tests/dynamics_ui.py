@@ -157,7 +157,7 @@ N = lambda k=2: [lambda: None] * k                      # noqa: E731
 TABS = ("BASIC", "DYNAMICS", "COLLIDER", "MASS", "FORCES", "CACHE")
 # the second shot after a tag click comes out as the first again (the screenshot reads the window before it redraws),
 # so Cache goes second (and is shot again at the end)
-CLOTH = ("SURFACE", "CACHE", "SOFT", "FORCES", "MIX", "PLASTIC", "BALLOON", "CACHE")
+CLOTH = ("SURFACE", "CACHE", "SOFT", "FORCES", "MIX", "BALLOON", "CACHE")
 steps = [lambda: tag("Floor", "COLLIDER"), lambda: tag("Cube", "RIGID"), lambda: tag("Sphere", "SOFT"),
          lambda: tag("Torus", "BALLOON"), *N(),
          lambda: ui.select("Cube"), *N(), *click_steps("Cube", "RIGID"), *N(), lambda: subject("Cube", "RIGID")]
@@ -170,6 +170,7 @@ steps += [lambda: ui.select("Floor"), *N(12), *click_steps("Floor", "COLLIDER"),
           lambda: subject("Floor", "COLLIDER"), lambda: tab("TAG"), *N(), lambda: ui.shot("dyn_collider"),
           nothing, lambda: sim_tab("SCENE"), *N(), lambda: ui.shot("dyn_project_scene"),
           lambda: sim_tab("SIMULATION"), *N(), lambda: ui.shot("dyn_project_simulation"),
+          lambda: sim_tab("PARTICLES"), *N(), lambda: ui.shot("dyn_project_particles"),
           start_play] + [step] * 60 + [*N(), played, lambda: ui.shot("dyn_played"),
           lambda: bpy.context.scene.frame_set(bpy.context.scene.frame_start),
           lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLIDER"), *N(),
