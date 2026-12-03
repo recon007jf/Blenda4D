@@ -18,7 +18,7 @@ import bpy
 from . import build, roles
 
 #          strip: (its height, the edge that moves): the one towards the panel that may grow
-STRIPS = (("DOC_TABS", build.DOC_TABS_PX, "BOTTOM"), ("PALETTE", build.PALETTE_PX, "BOTTOM"), ("VIEW_TABS", build.VIEW_TABS_PX, "BOTTOM"),
+STRIPS = (("DOC_TABS", build.DOC_TABS_PX, "BOTTOM"), ("PALETTE", None, "BOTTOM"), ("VIEW_TABS", build.VIEW_TABS_PX, "BOTTOM"),
           ("PV_TOP", None, "BOTTOM"), ("TIMELINE", build.TIMELINE_PX, "TOP"), ("PV_BOTTOM", None, "TOP"), ("TL_BAR", None, "BOTTOM"),
           ("OM_HEAD", build.OM_HEAD_PX, "BOTTOM"), ("OM_BAR", build.MM_BAR_PX, "TOP"), ("MM_BAR", build.MM_BAR_PX, "TOP"), ("AB_BAR", build.MM_BAR_PX, "TOP"), ("UV_BAR", build.UV_BAR_PX, "TOP"))
 #          column: (its width when fixed, the edge that moves), from the window's edges inwards
@@ -57,7 +57,7 @@ def _height(name, px):
     if px is not None:
         return px
     from . import timeline_edit, viewer
-    return {"PV_TOP": viewer.top_px(), "PV_BOTTOM": viewer.BOTTOM_PX, "TL_BAR": timeline_edit.BAR_PX}[name]
+    return {"PALETTE": build.palette_px(), "PV_TOP": viewer.top_px(), "PV_BOTTOM": viewer.BOTTOM_PX, "TL_BAR": timeline_edit.BAR_PX}[name]
 
 
 def _one(screen, name):

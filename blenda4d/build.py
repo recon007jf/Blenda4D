@@ -16,6 +16,13 @@ from . import roles
 
 DOC_TABS_PX = 30
 PALETTE_PX = 62
+MODERN_BAR = 0.82            # Modern's command bar is drawn 18 % smaller than Classic's (Joseph), its strip as much lower
+
+
+def palette_px():
+    """The command bar's height at scale 1 in the style showing now."""
+    from . import style
+    return int(round(PALETTE_PX * MODERN_BAR)) if style.is_modern() else PALETTE_PX
 TIMELINE_PX = 97              # three rows (timeline.py)
 TOOL_ZOOM = {"PALETTE": 7}   # zoom steps (as Ctrl+scroll): larger icons, boxes stay square
 CREATE_PX = 57                # as wide as the viewport's own strip: the column stays put when it becomes an area
@@ -553,7 +560,7 @@ def drifted(screen, sizes):
     def one(role):
         return next(iter(roles.areas(screen, role)), None)
     attr, palette = one("ATTRIBUTES"), one("PALETTE")
-    if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(PALETTE_PX)) > 6:
+    if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(palette_px())) > 6:
         return True
     whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES") if one(r) is not None)
     if abs(attr.height / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
@@ -663,7 +670,7 @@ def steps(window, materials=False, assets=False, spec=None):
     yield from make_role(window, tabs, "DOC_TABS")
     managers = yield from split(window, biggest_view(screen), "VERTICAL", px(sizes.get("managers", MANAGERS_PX)) + EDGE, "RIGHT")
     yield from make_role(window, managers, "OBJECTS")
-    palette = yield from split(window, biggest_view(screen), "HORIZONTAL", px(PALETTE_PX) + EDGE, "TOP")
+    palette = yield from split(window, biggest_view(screen), "HORIZONTAL", px(palette_px()) + EDGE, "TOP")
     yield from make_role(window, palette, "PALETTE")
     # the create column is drawn in the viewport's own toolbar strip (bars.BLENDA4D_PT_view_tools), moved to the
     # viewport's right edge: the strip keeps its width when the window is resized; a separate area would stretch

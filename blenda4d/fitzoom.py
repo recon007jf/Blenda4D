@@ -25,6 +25,9 @@ def zoom_of(region):
 def wanted(area, role):
     from . import build
     height, zoom, smallest = STRIPS[role]
+    if role == "PALETTE":                                 # Modern: the whole bar 18 % smaller (build.MODERN_BAR)
+        height = build.palette_px()
+        zoom *= height / build.PALETTE_PX
     share = area.height / max(1.0, build.px(height))
     return zoom * min(1.0, max(smallest, share))
 

@@ -244,6 +244,25 @@ def wrap(layout):
 
 
 # --- choosing ------------------------------------------------------------------------------------------------------
+_bar_tries = [0]
+
+
+def _fit_bar():
+    """The command bar's strip to the style's height (build.palette_px: Modern's is lower), once the layout is not
+    being changed by something else (a style switch can start other layout steps, footers.restyle)."""
+    from . import build, keepsize
+    if build.busy():
+        _bar_tries[0] -= 1
+        return 0.25 if _bar_tries[0] > 0 else None
+    try:
+        for window in bpy.context.window_manager.windows:
+            if keepsize._ours(window):
+                build.run_steps(keepsize.steps(window, keepsize._widths(window)))
+    except (AttributeError, ReferenceError, RuntimeError):
+        pass
+    return None
+
+
 def apply():
     """The chosen style onto the interface now (Blenda mode on): the theme is put back to the person's own and made
     again in the chosen style, then everything is redrawn."""
@@ -271,6 +290,9 @@ def apply():
         footers.restyle()                               # the managers' size strips: areas in Classic, headers in Modern
     except (ImportError, AttributeError, ReferenceError):
         pass
+    _bar_tries[0] = 40
+    if not bpy.app.timers.is_registered(_fit_bar):
+        bpy.app.timers.register(_fit_bar, first_interval=0.1)
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             area.tag_redraw()
@@ -313,6 +335,8 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_fit_bar):
+        bpy.app.timers.unregister(_fit_bar)
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
     if _pcoll[0] is not None:
