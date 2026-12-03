@@ -192,7 +192,7 @@ _rows = {}                                            # region -> (host, [names]
 TAB_TEXT = 12
 STRIP = (0.105, 0.105, 0.11, 1.0)                     # the strip behind the tabs; the shown tab is the page's colour
 GRIP = (0.62, 0.62, 0.66, 1.0)
-TEXT_ON = (0.95, 0.95, 0.95, 1.0)
+TEXT_ON = (0.96, 0.78, 0.30, 1.0)                     # the shown tab's name: Classic's orange (theme.M_CHOSEN)
 TEXT_OFF = (0.62, 0.62, 0.64, 1.0)
 
 

@@ -197,10 +197,11 @@ M_BACK = (0.145, 0.145, 0.145, 1.0)     # 252525: every panel, no lines between 
 M_VIEW = (0.255, 0.255, 0.255)          # 414141: the viewport
 M_VIEW_HEAD = (0.184, 0.184, 0.184, 1.0)  # 2f2f2f
 M_FIELD = (0.118, 0.118, 0.118, 1.0)    # 1e1e1e: value fields and tab strips, fully rounded
-M_PILL = (0.290, 0.302, 0.396, 1.0)     # 4a4d65: the chosen tab or choice, a pressed tool
-M_BUTTON = (0.341, 0.349, 0.478, 1.0)   # 57597a: push buttons and dropdowns
+M_PILL = (0.286, 0.336, 0.394, 1.0)     # 495665: steel blue, a pressed tool or toggle
 M_PUSH = (0.239, 0.239, 0.251, 1.0)     # 3d3d40: a plain push button's fill (dialogs, Attribute Manager buttons)
-M_ACCENT = (0.706, 0.722, 1.0, 1.0)     # b4b8ff: the lavender of the current tab's name, the text cursor
+M_ACCENT = (0.659, 0.753, 0.861, 1.0)   # a8c0dc: steel blue, for what is on: a ticked box, a switch, the text cursor
+M_CHOSEN = OM_ACTIVE + (1.0,)           # f5c74d: Classic's orange, for what is chosen: the shown tab, the picked choice
+M_RAISED = (0.235, 0.235, 0.247, 1.0)   # 3c3c3f: the chosen choice's pill, a little lighter than its strip
 M_TEXT = (0.86, 0.86, 0.86, 1.0)        # dcdcdc
 M_CLEAR = (0.0, 0.0, 0.0, 0.0)
 
@@ -231,27 +232,29 @@ def _modern(th, ui):
         _fit(w, "inner", M_FIELD)
         _fit(w, "inner_sel", (0.16, 0.16, 0.16, 1.0))
         _fit(w, "text", M_TEXT)
-    _fit(ui.wcol_numslider, "item", M_PILL)
+    _fit(ui.wcol_numslider, "item", (0.30, 0.30, 0.32, 1.0))   # a slider's fill: grey, so a full one is not read as a button
     _fit(ui.wcol_radio, "inner", M_FIELD)               # page tabs and choice rows: one dark strip, a pill for the chosen
-    _fit(ui.wcol_radio, "inner_sel", M_PILL)
+    _fit(ui.wcol_radio, "inner_sel", M_RAISED)         # the chosen one: a raised grey pill, its name in orange
     _fit(ui.wcol_radio, "text", (0.78, 0.78, 0.78))
-    _fit(ui.wcol_radio, "text_sel", (1.0, 1.0, 1.0))
+    _fit(ui.wcol_radio, "text_sel", M_CHOSEN[:3])
+    _fit(ui.wcol_list_item, "inner_sel", M_RAISED)     # a list's selected row: quiet grey, its name in orange
+    _fit(ui.wcol_list_item, "text_sel", M_CHOSEN[:3])
     for name in ("wcol_toolbar_item", "wcol_toggle"):  # bars: plain icons, a pill on the pressed one
         w = getattr(ui, name)
         _fit(w, "inner", M_CLEAR)
         _fit(w, "inner_sel", M_PILL)
     _fit(ui.wcol_tool, "inner", M_PUSH)                 # push buttons (a dialog's Don't Save and Cancel, Fit Box to
     _fit(ui.wcol_tool, "inner_sel", M_PILL)             # Object) share this colour: a grey button, never bare words
-    _fit(ui.wcol_regular, "inner", M_BUTTON)            # push buttons: lavender-grey pills
+    _fit(ui.wcol_regular, "inner", M_PUSH)              # push buttons: plain grey pills (colour is kept for state)
     _fit(ui.wcol_regular, "inner_sel", M_PILL)
-    _fit(ui.wcol_menu, "inner", M_BUTTON)               # dropdowns
+    _fit(ui.wcol_menu, "inner", M_PUSH)                 # dropdowns: plain grey, as push buttons
     _fit(ui.wcol_menu, "text", M_TEXT)
     _fit(ui.wcol_option, "inner", M_FIELD)              # any checkbox left: round, lavender when on
     _fit(ui.wcol_option, "inner_sel", M_PILL)
     _fit(ui.wcol_option, "item", M_ACCENT)
-    _fit(ui.wcol_tab, "inner", M_CLEAR)                 # workspace tabs: plain names, the current one in lavender
+    _fit(ui.wcol_tab, "inner", M_CLEAR)                 # workspace tabs: plain names, the current one in orange
     _fit(ui.wcol_tab, "inner_sel", M_CLEAR)
-    _fit(ui.wcol_tab, "text_sel", M_ACCENT[:3])
+    _fit(ui.wcol_tab, "text_sel", M_CHOSEN[:3])
     _fit(ui.wcol_menu_back, "inner", M_FIELD)           # menus and pop-ups: rounded, a pill on the hovered row
     _fit(ui.wcol_menu_back, "outline", (0.20, 0.20, 0.20, 1.0))
     _fit(ui.wcol_menu_back, "roundness", 0.35)

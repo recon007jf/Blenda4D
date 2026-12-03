@@ -2584,7 +2584,7 @@ def _ring_lines(shader, x, y, r, col):
     batch_for_shader(shader, "LINE_LOOP", {"pos": pts}).draw(shader)
 
 
-CHECK_ON_MODERN = (0.75, 0.77, 1.0, 1.0)                # the mock-up's lavender check
+CHECK_ON_MODERN = (0.659, 0.753, 0.861, 1.0)            # Modern's steel-blue accent (theme.M_ACCENT)
 
 
 def _disc(shader, x, y, r, col):

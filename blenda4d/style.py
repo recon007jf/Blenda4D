@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The interface style: Classic (Blenda's look so far, the default) or Modern (a skin: rounder, flatter, a lavender
-accent, switches for on/off settings, its own icons where there are any). Modern never moves a button: only colours,
+"""The interface style: Modern (the default since 1.0: rounder, flatter, a steel-blue accent, orange for what is
+chosen, switches for on/off settings, its own icons where there are any). Modern never moves a button: only colours,
 roundness and pictures change. The choice lives in the add-on preferences (Interface Style) and in Window > Interface
 Style, switches at once and is remembered.
 
@@ -17,11 +17,12 @@ import bpy
 DIR = os.path.join(os.path.dirname(__file__), "icons_modern")
 SET = os.path.join(DIR, "set")                  # the Modern icon set, named in icon_map.py
 ITEMS = [("CLASSIC", "Classic", "Blenda 4D's look: square fields, checkboxes, tinted Blender icons"),
-         ("MODERN", "Modern", "A rounder, flatter look with a lavender accent and switches. Every button stays where "
+         ("MODERN", "Modern", "A rounder, flatter look with a steel-blue accent and switches. Every button stays where "
                               "it is: only the look changes")]
 _pcoll = [None]
 _modern = [False]            # Modern is showing (Blenda mode on and Modern chosen); read on every draw, so kept here
-_loose = ["CLASSIC"]         # the choice when Blenda runs without its add-on preferences (loaded from a folder, tests)
+_loose = ["CLASSIC"]         # the choice when Blenda runs without its add-on preferences (loaded from a folder, tests);
+                             # installed, the preference's default is MODERN (settings.py)
 
 
 def chosen():
@@ -315,7 +316,7 @@ def unregister():
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
     if _pcoll[0] is not None:
-        import bpy.utils.previews
-        bpy.utils.previews.remove(_pcoll[0])
+        from bpy.utils import previews             # (an "import bpy..." here would make bpy local to unregister)
+        previews.remove(_pcoll[0])
         _pcoll[0] = None
     _modern[0] = False

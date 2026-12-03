@@ -181,8 +181,8 @@ def draw_field(e, x0, y0, x1, y1, tx, size, s):
     gpu.state.blend_set("ALPHA")
     e["box"] = (x0, y0, x1, y1)
     from . import style
-    modern = style.is_modern()                      # Modern's fields have no outline colour: a lavender edge instead
-    _rect(shader, x0, y0, x1, y1, (0.706, 0.722, 1.0, 1.0) if modern else (*th.outline[:3], 1.0))
+    modern = style.is_modern()                      # Modern's fields have no outline colour: a steel-blue edge instead
+    _rect(shader, x0, y0, x1, y1, (0.659, 0.753, 0.861, 1.0) if modern else (*th.outline[:3], 1.0))
     _rect(shader, x0 + 1, y0 + 1, x1 - 1, y1 - 1, (*th.inner_sel[:3], 1.0))
     fid = 0
     blf.size(fid, size)

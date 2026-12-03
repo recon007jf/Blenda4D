@@ -316,7 +316,7 @@ def _toolbar(w, top, scene, c):
             continue
         cmd, draw_icon, lit = t
         from . import style
-        if style.is_modern():                            # Modern: a round button, lavender while pressed
+        if style.is_modern():                            # Modern: a round button, steel blue while pressed
             from .strip import _round_rect
             from .theme import M_PUSH
             _round_rect(x, y0, x + 26 * s, y1, (y1 - y0) / 2, c["button_on"] if lit else M_PUSH)

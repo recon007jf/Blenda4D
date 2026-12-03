@@ -294,6 +294,18 @@ the file; a saved layout opened in another file brings its own. Test: `tools/tes
   seen with a manager docked at the bottom no longer appears (checked at three window heights).
 - tools/tests/assets_ui.py opens the folder with the most objects when this machine has no "Props" folder.
 
+### Fewer highlights, and Modern is the default (3 December 2026)
+
+Joseph: the lavender was everywhere, so nothing stood out at a glance. Following Apple's guidelines (colour for state,
+not decoration), each colour now has one job:
+- Grey: dropdowns, push buttons and slider fills (M_PUSH, a 4d4d52-ish fill for sliders). No colour on them.
+- Orange, Classic's (theme.M_CHOSEN, f5c74d): what is chosen. The shown tab's name (workspace tabs, manager tabs,
+  the viewport's tab row), the picked choice in a strip (a raised grey pill, M_RAISED), a list's selected row.
+- Steel blue (M_PILL 495665, M_ACCENT a8c0dc, replacing lavender): what is on. A ticked box, a switch, a pressed tool
+  or toggle in the bars and columns, the text cursor, the palette edit line.
+Modern is now the default Interface Style (settings.py); Classic is unchanged and one switch away
+(Window > Interface Style, or the add-on preferences). A choice of Classic is kept.
+
 ### The viewport's tab row (viewtabs.py, built 3 December 2026)
 
 In Modern the row View | Render Settings | Render Viewer (| Render Queue) is drawn as folder tabs, like the managers'.

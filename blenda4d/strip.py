@@ -49,8 +49,9 @@ GRIP = 0               # px: the gripper above the first button (Modern: palette
 EDGE = None            # the line down the column's left edge, which drags (Modern only)
 MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.py): 151515, darker than the panels
           "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
-          "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.19, 0.22, 1.0),   # boxes, a lavender-grey pill when pressed "PRESSED": (0.290, 0.302, 0.396, 1.0),
-          "MARK": (0.55, 0.56, 0.68, 1.0), "RADIUS": 6,
+          "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.20, 0.22, 1.0),   # boxes, a steel-blue pill when pressed
+          "PRESSED": (0.286, 0.336, 0.394, 1.0),
+          "MARK": (0.53, 0.58, 0.66, 1.0), "RADIUS": 6,
           # sizes measured on the mock-ups (MODERN_UI.md, drawn at 1.25x ours): a 32 px column of 30 px cells, 16 px
           # icons, 6 px between groups
           "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0),

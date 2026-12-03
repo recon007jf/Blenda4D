@@ -21,10 +21,10 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
                 "With objects selected, the Material Manager shows only their materials; with nothing selected, all of them")],
         update=lambda self, context: _mm_redraw())
     style: bpy.props.EnumProperty(
-        name="Interface Style", default="CLASSIC",
+        name="Interface Style", default="MODERN",
         description="How Blenda 4D looks. Only colours, roundness and pictures change: every button stays where it is",
         items=[("CLASSIC", "Classic", "Blenda 4D's look: square fields, checkboxes, tinted Blender icons"),
-               ("MODERN", "Modern", "A rounder, flatter look with a lavender accent and switches")],
+               ("MODERN", "Modern", "A rounder, flatter look with a steel-blue accent and switches (the default)")],
         update=lambda self, context: _style_changed())
 
     def draw(self, context):

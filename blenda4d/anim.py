@@ -20,7 +20,7 @@ KEY_PART = (0.82, 0.74, 0.42, 1.0)
 RANGE = (0.91, 0.57, 0.23, 0.28)
 RANGE_EDGE = (0.91, 0.57, 0.23, 0.95)
 NOW = (0.42, 0.42, 0.72, 1.0)
-NOW_MODERN = (0.22, 0.533, 0.839, 1.0)   # #3888d6, the mock-up's blue: the playhead stands out from the lavender
+NOW_MODERN = (0.22, 0.533, 0.839, 1.0)   # #3888d6, the mock-up's blue: the playhead stands out from the steel-blue accent
 
 
 def now():

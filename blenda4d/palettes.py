@@ -26,7 +26,7 @@ KEY = "b4d_palettes"          # workspace: JSON {palette: {"order": [id or ""], 
 TITLES = {"COMMANDS": "Command Bar", "TOOLS": "Tools Column", "TOOLS_MODEL": "Modeling Tools Column",
           "TOOLS_SCULPT": "Sculpt Tools Column", "CREATE": "Create Column"}
 GRIP_ID = "_grip"
-LINE = (0.62, 0.58, 1.0, 1.0)            # the insertion mark and the outline: Modern's lavender accent
+LINE = (0.55, 0.72, 0.95, 1.0)           # the insertion mark and the outline: Modern's steel blue, a little brighter
 OUTLINE = (0.62, 0.58, 1.0, 0.55)
 HINT_BG = (0.11, 0.11, 0.11, 0.95)
 HINT = (0.88, 0.88, 0.88, 1.0)

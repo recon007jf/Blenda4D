@@ -28,9 +28,9 @@ def _png(name, pixels):
 
 
 def _switch(on):
-    """A pill-shaped track the full width of the square, a round knob inside it: lavender with the knob at the right
+    """A pill-shaped track the full width of the square, a round knob inside it: steel blue with the knob at the right
     when on, grey with the knob at the left when off. Drawn with soft (anti-aliased) edges."""
-    track = (0.706, 0.722, 1.0) if on else (0.36, 0.36, 0.38)
+    track = (0.659, 0.753, 0.861) if on else (0.36, 0.36, 0.38)
     knob = (0.12, 0.12, 0.13) if on else (0.75, 0.75, 0.77)
     h = SIZE * 0.56                                   # track height
     r = h / 2
