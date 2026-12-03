@@ -1,7 +1,8 @@
-# UI run for the Dynamics tags: the try_ui sample scene; the Floor gets a Collider Body tag, the Cube a Rigid Body, the
-# Sphere a Soft Body and the Torus a Ghost, each from the Object Manager's tag command. A click on the Cube's tag icon
-# in the Object Manager shows its page; every tab is shot; the Sphere's Soft Body page; the Project page with nothing
-# selected; the scene played for 60 frames (the Cube falls onto the Floor); the Rigid Body page in the Modern style.
+# UI run for the simulation tags: the try_ui sample scene; the Floor gets a Collider tag, the Cube a Rigid Body, the
+# Sphere a Soft Body and the Torus a Balloon, each from the Object Manager's tag command. A click on the Cube's tag icon
+# in the Object Manager shows its page; every tab is shot; the Sphere's cloth tabs; the Collider's; the project's
+# Simulation tabs with nothing selected; the scene played for 60 frames (the Cube falls onto the Floor); the Rigid
+# Body page in the Modern style; the three presets played.
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<folder> Blender --factory-startup --enable-event-simulate \
 #       --window-geometry 100 60 1700 1000 --python tools/tests/dynamics_ui.py
 import importlib.util
@@ -80,6 +81,11 @@ def tab(t):
     redraw()
 
 
+def sim_tab(t):
+    bpy.context.window_manager.b4d_sim_tab = t
+    redraw()
+
+
 def nothing():
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
@@ -148,21 +154,25 @@ def finish():
 
 
 N = lambda k=2: [lambda: None] * k                      # noqa: E731
-TABS = ("DYNAMICS", "COLLISION", "MASS", "FORCE", "SOFT", "CACHE")
+TABS = ("BASIC", "DYNAMICS", "COLLIDER", "MASS", "FORCES", "CACHE")
+# the second shot after a tag click comes out as the first again (the screenshot reads the window before it redraws),
+# so Cache goes second (and is shot again at the end)
+CLOTH = ("SURFACE", "CACHE", "SOFT", "FORCES", "MIX", "PLASTIC", "BALLOON", "CACHE")
 steps = [lambda: tag("Floor", "COLLIDER"), lambda: tag("Cube", "RIGID"), lambda: tag("Sphere", "SOFT"),
-         lambda: tag("Torus", "GHOST"), *N(),
+         lambda: tag("Torus", "BALLOON"), *N(),
          lambda: ui.select("Cube"), *N(), *click_steps("Cube", "RIGID"), *N(), lambda: subject("Cube", "RIGID")]
 for t in TABS:
     steps += [lambda t=t: tab(t), *N(), lambda t=t: ui.shot(f"dyn_rigid_{t.lower()}")]
-steps += [lambda: ui.select("Sphere"), *N(12), *click_steps("Sphere", "SOFT"), *N(), lambda: subject("Sphere", "SOFT"),
-          lambda: tab("SOFT"), *N(), lambda: ui.shot("dyn_soft_soft"),
-          lambda: tab("DYNAMICS"), *N(), lambda: ui.shot("dyn_soft_dynamics"),
-          lambda: ui.select("Floor"), *N(12), *click_steps("Floor", "COLLIDER"), *N(),
-          lambda: subject("Floor", "COLLIDER"), lambda: ui.shot("dyn_collider"),
-          nothing, *N(), lambda: ui.shot("dyn_project"),
+steps += [lambda: ui.select("Sphere"), *N(12), *click_steps("Sphere", "SOFT"), *N(), lambda: subject("Sphere", "SOFT")]
+for t in CLOTH:
+    steps += [lambda t=t: tab(t), *N(4), lambda t=t: ui.shot(f"dyn_soft_{t.lower()}")]
+steps += [lambda: ui.select("Floor"), *N(12), *click_steps("Floor", "COLLIDER"), *N(),
+          lambda: subject("Floor", "COLLIDER"), lambda: tab("TAG"), *N(), lambda: ui.shot("dyn_collider"),
+          nothing, lambda: sim_tab("SCENE"), *N(), lambda: ui.shot("dyn_project_scene"),
+          lambda: sim_tab("SIMULATION"), *N(), lambda: ui.shot("dyn_project_simulation"),
           start_play] + [step] * 60 + [*N(), played, lambda: ui.shot("dyn_played"),
           lambda: bpy.context.scene.frame_set(bpy.context.scene.frame_start),
-          lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLISION"), *N(),
+          lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLIDER"), *N(),
           lambda: modern(True), *N(3), lambda: ui.shot("dyn_rigid_collision_modern"), lambda: modern(False), *N(),
           ]
 for pid in ("dyn_stack", "dyn_pillow", "dyn_cloth"):

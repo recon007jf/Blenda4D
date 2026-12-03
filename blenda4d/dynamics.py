@@ -1,64 +1,41 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Dynamics: the Rigid Body, Soft Body, Collider Body and Ghost tags, and the project's Dynamics settings.
+"""Simulation: the Rigid Body, Soft Body, Cloth, Balloon and Collider tags, and the project's Simulation settings.
 
-The four tags are one simulation tag in four starting states. Its Dynamic setting says what the object does: On, it
-moves with the simulation; Off, it follows its own animation and other bodies hit it (a Collider Body); Ghost, nothing
-hits it. Soft Body (on the Soft Body tab) makes an object that moves bend and squash instead of staying rigid.
+The tags follow the current simulation system, tab for tab and row for row:
+- Rigid Body: Basic, Dynamics, Collider, Mass, Forces, Cache.
+- Soft Body, Cloth and Balloon are one tag in three starting states (Soft Body turns its inner poles on, Balloon its
+  pressure); its tabs are Basic, Surface, Soft Body, Forces, Mix Animation, Plastic Deformation, Balloon, Cache.
+- Collider: Basic, Tag.
+The project's Simulation settings (the Project page with nothing selected) have the Scene and Simulation tabs.
 
-Blender does the simulating; the tag only sets Blender's own physics up from its settings, so a saved file plays the
-same with the add-on switched off:
-- a rigid body (and a Collider Body, a Ghost) is a body in the scene's Rigid Body World;
-- a Soft Body is a Cloth modifier named "Soft Body" (springs, pressure, inner springs that keep the shape);
-- a Collider Body gets a hidden stand-in with a Collision modifier, so Soft Bodies and Blender's particles hit it;
+Blender does the simulating; a tag only sets Blender's own physics up from its rows, so a saved file plays the same
+with the add-on off:
+- a Rigid Body or Collider is a body in the scene's Rigid Body World (a Collider is a passive one that follows its own
+  animation), and gets a hidden stand-in with a Collision modifier so cloth and particles meet it;
+- a Soft Body, Cloth or Balloon is a Cloth modifier named "Soft Body" (inner springs are the poles, pressure is the
+  balloon, a pin group is Mix Animation);
 - a starting speed is a push from a hidden Wind field of the body's own, keyed on for the one frame the body starts.
 
-The tag's settings live on the object (b4d_body); sync() writes them into Blender's settings whenever one changes."""
+A row Blender's physics cannot do is still on its page, in its place, greyed out, and says so in its tooltip.
+The tag's settings live on the object (b4d_body); sync() writes them into Blender whenever one changes."""
 import math
 import random
 
 import bpy
 from mathutils import Matrix, Vector
 
-KEYS = ("RIGID", "SOFT", "COLLIDER", "GHOST")
+KEYS = ("RIGID", "SOFT", "CLOTH", "BALLOON", "COLLIDER")
+CLOTHS = ("SOFT", "CLOTH", "BALLOON")             # one tag, three starting states
 SOFT_MOD = "Soft Body"
 HIT_MOD = "Dynamics Collision"
-PIN = "b4d soft pin"                           # the Mass Map turned round: Blender's cloth holds points by weight
+PIN = "b4d pin"
 KICK = "Blenda Kick"
-GHOST_LAYER = 18                               # a collision layer only ghosts and switched-off bodies are in
+NO_LAYER = 18                                     # a collision layer only switched-off bodies are in
+NA = " Blender's physics can't do this yet, so it has no effect"
 _busy = [False]
 
-# --- the settings ---------------------------------------------------------------------------------------------------
-DYNAMIC = [("OFF", "Off", "Follows its own animation; bodies that move hit it (a Collider Body)"),
-           ("ON", "On", "Moves with the simulation"),
-           ("GHOST", "Ghost", "Nothing hits it and it does not move")]
-TRIGGER = [("IMMEDIATELY", "Immediately", "Starts moving on the first frame"),
-           ("PEAK", "At Velocity Peak", "Follows its own animation until it moves fastest, then carries on with that "
-                                         "speed under the simulation"),
-           ("COLLISION", "On Collision", "Waits where it is until something hits it (starts asleep in Blender)")]
-INHERIT = [("NONE", "None", "Only this object is a body; its children ride along"),
-           ("COMPOUND", "Compound Collision Shape", "This object and its children are one body (Compound shape in "
-                                                     "Blender)")]
-SHAPES = [("AUTO", "Automatic", "A tight wrap around a moving body, the exact surface of one that does not move"),
-          ("BOX", "Box", "The object's bounding box: the fastest"),
-          ("ELLIPSOID", "Ellipsoid", "A ball fitted into the bounding box (Sphere shape in Blender)"),
-          ("CYLINDER", "Cylinder Z-Axis", "A cylinder standing along the object's Z axis: wheels and cans"),
-          ("CONE", "Cone Z-Axis", "A cone along the object's Z axis"),
-          ("HULL", "Convex Hull", "A tight wrap with no hollows or holes"),
-          ("MOVING_MESH", "Moving Mesh", "The exact surface, following deformers as it moves: slow"),
-          ("STATIC_MESH", "Static Mesh", "The exact surface, held still: for bowls and floors that do not move"),
-          ("OFF", "Off", "Collides with nothing")]
-BLENDER_SHAPE = {"AUTO": "CONVEX_HULL", "BOX": "BOX", "ELLIPSOID": "SPHERE", "CYLINDER": "CYLINDER", "CONE": "CONE",
-                 "HULL": "CONVEX_HULL", "MOVING_MESH": "MESH", "STATIC_MESH": "MESH", "OFF": "CONVEX_HULL"}
-MASS_USE = [("WORLD", "World Density", "Its volume times the project's Density"),
-            ("DENSITY", "Custom Density", "Its volume times its own Density"),
-            ("MASS", "Custom Mass", "A mass of its own, whatever its size")]
-SOFT = [("OFF", "Off", "A hard body: it never bends"),
-        ("POLYS", "Made of Polygons/Lines", "Its points are held by springs, so it bends, squashes and swings "
-                                            "(a Cloth modifier in Blender)")]
-TABS = [("DYNAMICS", "Dynamics", ""), ("COLLISION", "Collision", ""), ("MASS", "Mass", ""), ("FORCE", "Force", ""),
-        ("SOFT", "Soft Body", ""), ("CACHE", "Cache", "")]
 
-
+# --- the rows --------------------------------------------------------------------------------------------------------
 def _changed(self, context):
     ob = self.id_data
     if isinstance(ob, bpy.types.Object) and not _busy[0]:
@@ -71,126 +48,307 @@ def _vgroups(self, context, edit_text):
     return [g.name for g in getattr(ob, "vertex_groups", ()) if not g.name.startswith("b4d ")]
 
 
-class B4DBody(bpy.types.PropertyGroup):
+TRIGGER = [("IMMEDIATELY", "Immediately", "Moves from the first frame"),
+           ("COLLISION", "On Collision", "Waits where it is until something hits it (starts asleep in Blender)"),
+           ("PEAK", "At Maximum Speed", "Follows its own animation until that is fastest, then carries on with that "
+                                        "speed under the simulation")]
+SHAPES = [("AUTO", "Auto", "Picks a shape that fits: a tight wrap round it (Convex Hull in Blender)"),
+          ("BOX", "Box", "Its bounding box: the fastest"),
+          ("SPHERE", "Sphere", "A ball round it"),
+          ("HULL", "Convex Hulls", "A tight wrap with no hollows (one hull in Blender)"),
+          ("MESH", "Triangle Mesh", "Its exact surface: slowest, for bowls and hollow things")]
+COLLIDER_SHAPES = SHAPES[1:]
+BLENDER_SHAPE = {"AUTO": "CONVEX_HULL", "BOX": "BOX", "SPHERE": "SPHERE", "HULL": "CONVEX_HULL", "MESH": "MESH"}
+SIDES = [("FRONT", "Front", "Only the side its normals point to is solid"),
+         ("BACK", "Back", "Only the side away from its normals is solid"),
+         ("BOTH", "Both", "Both sides are solid")]
+MASS_USE = [("DENSITY", "Custom Density", "Its volume times its Density"),
+            ("MASS", "Custom Mass", "A mass of its own, whatever its size")]
+IN_EX = [("INCLUDE", "Include", "Only the forces in the list push it"),
+         ("EXCLUDE", "Exclude", "Every force but the ones in the list pushes it")]
+CACHE_LOC = [("INTERNAL", "Internal", "Kept in the scene file"),
+             ("EXTERNAL", "External", "Kept in files of their own next to the scene (Disk Cache in Blender)")]
+PLAY = [("PLAY", "Play", ""), ("LOOP", "Loop", ""), ("PINGPONG", "Ping-Pong", "")]
+DIAGONALS = [("NONE", "None", "No springs across its quads"),
+             ("SINGLE", "Single", "One spring across each quad (Shear springs in Blender)"),
+             ("DOUBLE", "Double", "Both diagonals: holds its shape more firmly")]
+POLE_DRAW = [("SELECTED", "When Selected", ""), ("ALWAYS", "Always", ""), ("OFF", "Off", "")]
+TEAR_DIR = [("STRETCH", "Stretch", ""), ("COMPRESS", "Compress", ""), ("BOTH", "Both", "")]
+OPEN_GEO = [("OFF", "Off", "Open surfaces stay as thin as they are"),
+            ("THICKEN", "Thickness", "Open surfaces get a wall as thick as Thickness (Outer/Inner Thickness in "
+                                     "Blender)"),
+            ("CLOSE", "Close Holes", "Holes are capped before it collides" + NA)]
+
+# Each row: (name, label, kind, default, options, ok, description[, extra]).  kind: B bool, F float, P percent,
+# L length, A angle, I int, E enum, V vector, S vertex group, O object.  ok False: Blender can't do it (greyed).
+_SPEC = [
+    # common
+    ("enabled", "Enable", "B", True, None, True, "Off: it takes no part in the simulation"),
+    ("expose", "Expose on Object", "B", False, None, False, "Show these tabs with the object's own"),
+    ("priority", "Simulation", "I", 0, None, False, "When it is worked out relative to generators"),
+    # Rigid Body > Dynamics
+    ("trigger", "Trigger", "E", "IMMEDIATELY", TRIGGER, True, "When the simulation takes it over"),
+    ("trigger_speed", "Trigger Velocity Threshold", "L", 0.0, None, False,
+     "How fast a hit must be to wake it (in Blender any hit wakes it)"),
+    ("use_velocity", "Custom Initial Velocity", "B", False, None, True, "Launch it with a speed of its own"),
+    ("local_velocity", "Object Coordinates", "B", False, None, True,
+     "Direction along its own axes (off: the world's)"),
+    ("direction", "Direction", "V", (0.0, 0.0, 1.0), None, True, "Which way it is launched"),
+    ("speed", "Speed", "L", 1.0, None, True, "How fast it is launched, per second"),
+    ("shoot_at", "Shoot At", "O", None, None, True, "Launch it towards this object instead of along Direction"),
+    ("use_spin", "Custom Initial Angular Velocity", "B", False, None, False, "Launch it spinning"),
+    ("local_spin", "Object Coordinates", "B", False, None, False, "Spin axis along its own axes"),
+    ("spin_axis", "Axis", "V", (0.0, 0.0, 1.0), None, False, "The axis it spins round"),
+    ("spin_speed", "Speed", "A", 0.0, None, False, "How fast it spins, per second"),
+    ("draw", "Draw", "B", True, None, True, "Draw the launch direction in the viewport before it starts"),
+    ("sleep_linear", "Linear Velocity Threshold", "L", 0.1, None, True,
+     "Below this speed it goes to sleep and stops being worked out (Deactivation in Blender)"),
+    ("sleep_angular", "Angular Velocity Threshold", "A", math.radians(10.0), None, True,
+     "Below this turning speed it goes to sleep"),
+    ("sleep_strength", "Sleep Strength", "P", 100.0, None, False, "How hard a sleeping body is to wake"),
+    ("sleep_timer", "Timer", "F", 0.0, None, False, "How long it must stay slow before it sleeps"),
+    ("damping_override", "Override", "B", False, None, True, "Its own damping instead of the project's"),
+    ("linear_damping", "Linear", "P", 3.0, None, True, "Speed it loses as if moving through something thick"),
+    ("angular_damping", "Angular", "P", 3.0, None, True, "Spin it loses the same way"),
+    ("init_velocity", "Velocity", "B", False, None, False, "Set also keeps how fast it was moving"),
+    # Rigid Body > Collider
+    ("friction", "Friction", "F", 0.5, None, True, "How much it grips what it slides on (Friction in Blender)"),
+    ("bounce", "Bounciness", "F", 0.2, None, True, "How much it springs back on a hit (Restitution in Blender)"),
+    ("stickiness", "Stickiness", "F", 0.0, None, False, "How much it clings to what it touches"),
+    ("search_radius", "Search Radius", "L", 0.01, None, True,
+     "The gap round its shape where contact begins (Collision Margin in Blender)"),
+    ("shape", "Collision Shapes", "E", "AUTO", SHAPES, True, "The shape the simulation uses for it"),
+    ("mesh_margin", "Margin", "P", 100.0, None, True, "Triangle Mesh: how much of the Search Radius it keeps"),
+    ("side", "Collision Side", "E", "FRONT", SIDES, False, "Triangle Mesh: which side is solid"),
+    ("accuracy", "Geometry Accuracy", "F", 5.0, None, False, "How many hulls wrap it: more fit closer"),
+    ("merge_level", "Hierarchy Merge Level", "I", 0, None, True,
+     "0: each child is a body of its own; 1 and up: it and its children are one body (Compound in Blender)"),
+    ("use_deformed", "Use Deformed Object", "B", True, None, True,
+     "Its shape after its deformers (Final source in Blender)"),
+    # Rigid Body > Mass
+    ("mass_use", "Use", "E", "DENSITY", MASS_USE, True, "Where its mass comes from"),
+    ("mass", "Mass", "F", 1.0, None, True, "Its mass in kilograms"),
+    ("density", "Density", "F", 1.0, None, True, "Kilograms per litre of its volume"),
+    ("rotational_mass", "Rotational Mass", "P", 100.0, None, False, "How hard it is to set spinning or stop"),
+    ("hollow", "Is Hollow", "B", False, None, False, "Treat it as a shell"),
+    ("custom_center", "Custom Center", "B", False, None, False, "Put its centre of mass where you say"),
+    ("center", "Center", "V", (0.0, 0.0, 0.0), None, False, "Where its centre of mass is, in its own space"),
+    # Rigid Body > Forces
+    ("follow_pos", "Follow Position", "F", 0.0, None, False, "How hard it is pulled back to its animated place"),
+    ("follow_pos_damp", "Damping", "F", 0.0, None, False, "Calms that pull"),
+    ("follow_pos_recoil", "Recoil", "F", 0.0, None, False, "Lets that pull overshoot"),
+    ("follow_rot", "Follow Rotation", "F", 0.0, None, False, "How hard it is turned back to its animated angle"),
+    ("follow_rot_damp", "Damping", "F", 0.0, None, False, "Calms that turn"),
+    ("follow_rot_recoil", "Recoil", "F", 0.0, None, False, "Lets that turn overshoot"),
+    ("drag", "Drag", "P", 0.0, None, True, "Air holding it back as it moves (on a rigid body: extra damping)"),
+    ("lift", "Lift", "P", 0.0, None, False, "Air pushing faces sideways, like a wing"),
+    ("use_forces", "Mode", "E", "EXCLUDE", IN_EX, True, "How the Objects list is read"),
+    ("pyro", "Pyro", "B", False, None, False, "Smoke and fire push it"),
+    # Cache (both)
+    ("cache_location", "Cache Location", "E", "INTERNAL", CACHE_LOC, True, "Where the kept frames are stored"),
+    ("cache_path", "Path to Alembic File", "S", "", None, False, "The file the frames go to"),
+    ("cache_scale", "Scale", "F", 1.0, None, False, "Scale of the written file"),
+    ("cache_use_anim", "Use Animation", "B", False, None, False, "Play the kept frames through Frame"),
+    ("cache_frame", "Frame", "F", 0.0, None, False, "Which kept frame shows"),
+    ("cache_offset", "Offset", "I", 0, None, False, "Shift the kept frames in time"),
+    ("cache_speed", "Speed", "P", 100.0, None, False, "Play the kept frames faster or slower"),
+    ("cache_mode", "Mode", "E", "PLAY", PLAY, False, "What happens after the last kept frame"),
+    # Cloth > Surface
+    ("bendiness", "Bendiness", "F", 1.0, None, True,
+     "How freely it folds: 0 does not fold (Bending stiffness in Blender, turned round)"),
+    ("bend_map", "Map", "S", "", None, True, "Where it folds more or less (Bending group in Blender)"),
+    ("stretchiness", "Stretchiness", "F", 1.0, None, True,
+     "How much it stretches: low for fabric, high for rubber (Tension and Compression in Blender, turned round)"),
+    ("stretch_map", "Map", "S", "", None, True, "Where it stretches more or less (Structural group in Blender)"),
+    ("c_bounce", "Bounciness", "F", 0.0, None, False, "How much it springs back on a hit"),
+    ("c_friction", "Friction", "F", 0.3, None, True,
+     "How much it grips itself where it folds (Self Friction in Blender; against other things the Collider's "
+     "Friction counts)"),
+    ("c_friction_map", "Map", "S", "", None, False, "Where it grips more or less"),
+    ("c_sticky", "Stickiness", "F", 0.0, None, False, "How much it clings"),
+    ("thickness", "Thickness", "L", 0.015, None, True,
+     "How far from its surface contact begins (Distance in Blender)"),
+    ("thick_map", "Map", "S", "", None, False, "Where it is thicker or thinner"),
+    ("target", "Target Length", "P", 100.0, None, True,
+     "The length its edges want to have, of their length now: below 100% it shrinks (Shrinking in Blender)"),
+    ("target_map", "Map", "S", "", None, True, "Where Target Length applies (Shrinking group in Blender)"),
+    ("target_min", "Min Target Length", "P", 100.0, None, True, "Target Length where the map is 0"),
+    ("c_mass", "Mass", "F", 1.0, None, True,
+     "How heavy its points are: 1 is ordinary cloth, more presses down and stretches more (0.3 kg a point in "
+     "Blender at 1)"),
+    ("mass_map", "Map", "S", "", None, False, "Where it is heavier"),
+    ("mass_min", "Min Map", "P", 100.0, None, False, "Mass where the map is 0"),
+    ("c_side", "Collision Side", "E", "BOTH", SIDES, False, "Which side of it collides"),
+    ("diagonals", "Quad Diagonals", "E", "SINGLE", DIAGONALS, True, "Springs across its quads, to hold its shape"),
+    ("c_damp_override", "Override", "B", False, None, True, "Its own damping instead of the project's"),
+    ("c_damp", "Strength", "P", 3.0, None, True, "Speed it loses as it moves (Air Damping in Blender)"),
+    ("c_damp_map", "Map", "S", "", None, False, "Where it loses more"),
+    ("c_damp_min", "Min Strength", "P", 0.0, None, False, "Damping where the map is 0"),
+    ("tear", "Cloth Tearing", "B", False, None, False, "Edges tear when pulled too far"),
+    ("tear_past", "Tear Past", "P", 150.0, None, False, "How far an edge stretches before it tears"),
+    ("tear_map", "Map", "S", "", None, False, "Where it tears sooner"),
+    ("tear_min", "Min Tear Past", "P", 120.0, None, False, "Tear Past where the map is 0"),
+    ("tear_guide", "Tear Guiding", "A", 0.0, None, False, "Keeps a running tear on course"),
+    # Cloth > Soft Body
+    ("soft_body", "Soft Body", "B", False, None, True,
+     "Inner poles across it keep its volume, so it squashes and springs back (Internal Springs in Blender)"),
+    ("pole_draw", "Draw", "E", "SELECTED", POLE_DRAW, False, "Show the poles in the viewport"),
+    ("softness", "Softness", "F", 1.0, None, True,
+     "How much the poles give (Internal Spring stiffness in Blender, turned round)"),
+    ("soft_map", "Map", "S", "", None, True, "Where it is firmer (Max Strength group in Blender)"),
+    ("pole_target", "Target Length", "P", 100.0, None, False, "The length the poles want to have"),
+    ("pole_target_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_target_min", "Min Target Length", "P", 100.0, None, False, "Pole length where the map is 0"),
+    ("pole_tear", "Poles Tearing", "B", False, None, False, "Poles break when pulled or pushed too far"),
+    ("pole_tear_dir", "Tear Direction", "E", "STRETCH", TEAR_DIR, False, "Which change breaks a pole"),
+    ("pole_tear_past", "Tear Past", "P", 150.0, None, False, "How far a pole changes before it breaks"),
+    ("pole_tear_map", "Map", "S", "", None, False, "Where poles break sooner"),
+    ("pole_tear_min", "Min Tear Past", "P", 120.0, None, False, "Tear Past where the map is 0"),
+    ("max_poles", "Max Poles Per Point", "I", 10, None, False, "Most poles from one point"),
+    ("max_poles_map", "Map", "S", "", None, False, "Where that limit changes"),
+    ("pole_min", "Min Length", "L", 0.0, None, False, "Shorter poles are left out"),
+    ("pole_min_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_max", "Max Length", "L", 0.0, None, True,
+     "Longer poles are left out; 0: no limit (Max Spring Creation Length in Blender)"),
+    ("pole_max_map", "Map", "S", "", None, False, "Where that applies"),
+    ("spread", "Spread", "A", math.radians(45.0), None, True,
+     "How far a pole may lean from the point's normal (Max Creation Diversion in Blender)"),
+    ("spread_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_density", "Density", "P", 100.0, None, False, "Leave some poles out at random"),
+    ("pole_density_map", "Map", "S", "", None, False, "Where that applies"),
+    ("shoot_side", "Shoot Side", "E", "BACK", SIDES, True,
+     "Which side a pole leaves from (Check Surface Normals in Blender: Back on both sides only)"),
+    ("hit_side", "Hit Side", "E", "BACK", SIDES, True, "Which side a pole must land on"),
+    ("pole_seed", "Seed", "I", 0, None, False, "Another number, another random layout"),
+    # Cloth > Forces
+    ("c_drag", "Drag", "P", 0.0, None, True, "Air holding it back as it moves (Air Damping in Blender)"),
+    ("c_lift", "Lift", "P", 0.0, None, False, "Air pushing its faces sideways"),
+    ("c_use_forces", "Mode", "E", "EXCLUDE", IN_EX, True, "How the Objects list is read"),
+    ("c_pyro", "Pyro", "B", False, None, False, "Smoke and fire push it"),
+    # Cloth > Mix Animation
+    ("pins", "With Pins", "B", False, None, True,
+     "Points are pinned to where its animation has them (Pin group in Blender)"),
+    ("influence", "Influence", "P", 100.0, None, True, "0: all simulation; 100%: all animation"),
+    ("pin_map", "Map", "S", "", None, True, "Which points are pinned"),
+    ("pin_map_scale", "Map Scale", "P", 100.0, None, True, "Scales the map"),
+    ("pull", "With Force", "B", False, None, True,
+     "Points are pulled towards where its animation has them (Pin Stiffness in Blender)"),
+    ("pull_strength", "Strength", "F", 1.0, None, True, "How hard they are pulled"),
+    ("pull_map", "Map", "S", "", None, True, "Which points are pulled"),
+    ("pull_map_scale", "Map Scale", "P", 100.0, None, True, "Scales the map"),
+    ("follow_shape", "Follow Shape", "B", False, None, True,
+     "It keeps up with changes its deformers make to its shape (Dynamic Mesh in Blender)"),
+    # Cloth > Plastic Deformation
+    ("bend_deform", "Bend Deform", "B", False, None, False, "Bends that go far enough stay bent"),
+    ("bend_past", "Deform Past", "A", math.radians(30.0), None, False, "How far it bends before that"),
+    ("bend_past_map", "Map", "S", "", None, False, "Where that applies"),
+    ("bend_strength", "Strength", "P", 50.0, None, False, "How much of the bend stays"),
+    ("bend_strength_map", "Map", "S", "", None, False, "Where that applies"),
+    ("bend_hard", "Hardening", "F", 0.0, None, False, "Bent places get firmer (or softer, below 0)"),
+    ("bend_hard_map", "Map", "S", "", None, False, "Where that applies"),
+    ("stretch_deform", "Stretch Deform", "B", False, None, False, "Stretches that go far enough stay"),
+    ("stretch_past", "Deform Past", "P", 120.0, None, False, "How far it stretches before that"),
+    ("stretch_past_map", "Map", "S", "", None, False, "Where that applies"),
+    ("stretch_strength", "Strength", "P", 50.0, None, False, "How much of the stretch stays"),
+    ("stretch_strength_map", "Map", "S", "", None, False, "Where that applies"),
+    ("stretch_hard", "Hardening", "F", 0.0, None, False, "Stretched places get firmer (or softer, below 0)"),
+    ("stretch_hard_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_deform", "Poles Deform", "B", False, None, False, "Poles keep a changed length"),
+    ("pole_deform_dir", "Deform Direction", "E", "BOTH", TEAR_DIR, False, "Which change stays"),
+    ("pole_past", "Deform Past", "P", 120.0, None, False, "How far a pole changes before that"),
+    ("pole_past_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_strength", "Strength", "P", 50.0, None, False, "How much of the change stays"),
+    ("pole_strength_map", "Map", "S", "", None, False, "Where that applies"),
+    ("pole_hard", "Hardening", "F", 0.0, None, False, "Changed poles get firmer (or softer, below 0)"),
+    ("pole_hard_map", "Map", "S", "", None, False, "Where that applies"),
+    # Cloth > Balloon
+    ("balloon", "Balloon", "B", False, None, True,
+     "It holds the air inside, so a closed shape puffs up and keeps its volume (Pressure in Blender)"),
+    ("overpressure", "Overpressure", "F", 1.0, None, True,
+     "The volume it fills to, of its volume now: 2 is about twice (Target Volume in Blender)"),
+    ("expansion", "Expansion Time", "I", 1, None, True, "Frames it takes to fill up"),
+    ("pressure_map", "Map", "S", "", None, True, "Where the pressure pushes (Pressure group in Blender)"),
+    ("stretch_influence", "Stretch Influence", "B", True, None, False, "Stretched places puff up sooner"),
+    # Collider tag
+    ("k_shape", "Collision Shape", "E", "MESH", COLLIDER_SHAPES, True, "The shape bodies meet"),
+    ("k_accuracy", "Geometry Accuracy", "F", 5.0, None, False, "How many hulls wrap it"),
+    ("k_bounce", "Bounciness", "F", 0.2, None, True,
+     "How much bodies spring off it (Restitution in Blender; cloth does not bounce)"),
+    ("k_friction", "Friction", "P", 50.0, None, True, "How much bodies grip it (Friction in Blender)"),
+    ("k_sticky", "Stickiness", "F", 0.0, None, False, "How much bodies cling to it"),
+    ("k_side", "Collision Side", "E", "BOTH", SIDES, True,
+     "Which side of it cloth meets (Single Sided in Blender; Back works as Both)"),
+    ("k_open", "On Open Geometry", "E", "THICKEN", OPEN_GEO, True, "Open surfaces get a wall to collide with"),
+    ("k_thickness", "Thickness", "L", 0.05, None, True, "How thick that wall is"),
+    ("k_position", "Position", "P", 0.0, None, True, "Moves the wall inwards (below 0) or outwards"),
+    ("k_liquid_only", "Restrict To Liquid Collisions", "B", False, None, False, "The wall only for liquids"),
+    ("k_draw_exclude", "Draw", "B", True, None, False, "Outline left-out polygons in the viewport"),
+]
+SPEC = {r[0]: r for r in _SPEC}
+_KIND = {"B": "BoolProperty", "F": "FloatProperty", "P": "FloatProperty", "L": "FloatProperty", "A": "FloatProperty",
+         "I": "IntProperty", "E": "EnumProperty", "V": "FloatVectorProperty", "S": "StringProperty",
+         "O": "PointerProperty"}
+
+
+def _prop(name, label, kind, default, options, ok, desc):
     P = bpy.props
-    u = dict(update=_changed)
-    tagged: P.BoolProperty(default=False)
-    # Dynamics
-    enabled: P.BoolProperty(name="Enabled", default=True, **u,
-                            description="Off: the object is left out of the simulation, as if it had no tag")
-    dynamic: P.EnumProperty(name="Dynamic", items=DYNAMIC, default="ON", **u,
-                            description="What the object does in the simulation")
-    trigger: P.EnumProperty(name="Trigger", items=TRIGGER, default="IMMEDIATELY", **u,
-                            description="When the simulation takes the object over")
-    use_velocity: P.BoolProperty(name="Custom Initial Velocity", default=False, **u,
-                                 description="Give the object a speed of its own as it starts")
-    velocity: P.FloatVectorProperty(name="Initial Linear Velocity", size=3, subtype="VELOCITY", unit="VELOCITY",
-                                    default=(0.0, 0.0, 0.0), **u,
-                                    description="Its speed as it starts, along X, Y and Z (per second)")
-    local_velocity: P.BoolProperty(name="Object Coordinates", default=False, **u,
-                                   description="The speed runs along the object's own axes, not the world's")
-    sleep_linear: P.FloatProperty(name="Linear Velocity Threshold", default=0.1, min=0.0, soft_max=5.0, unit="VELOCITY",
-                                  **u, description="Slower than this for a while, the object rests until something "
-                                                   "hits it, which saves time (Deactivation in Blender)")
-    sleep_angular: P.FloatProperty(name="Angular Velocity Threshold", default=math.radians(10.0), min=0.0,
-                                   soft_max=math.pi, subtype="ANGLE", **u,
-                                   description="Turning slower than this (per second) for a while, the object rests")
-    # Collision
-    inherit: P.EnumProperty(name="Inherit Tag", items=INHERIT, default="NONE", **u,
-                            description="How the object's children take part")
-    self_collisions: P.BoolProperty(name="Self Collisions", default=False, **u,
-                                    description="A Soft Body's parts push each other apart instead of passing through. "
-                                                "Slower: turn it on for cloth that folds onto itself")
-    use_deformed: P.BoolProperty(name="Use Deformed Object", default=True, **u,
-                                 description="Collide with the shape as it shows, after its deformers (Final source "
-                                             "in Blender); off, the shape before them")
-    shape: P.EnumProperty(name="Shape", items=SHAPES, default="AUTO", **u,
-                          description="The stand-in shape used for collisions: simpler is faster")
-    size_increment: P.FloatProperty(name="Size Increment", default=0.0, unit="LENGTH", soft_min=-0.1, soft_max=0.1,
-                                    step=0.1, **u, description="Grows (or shrinks) the collision shape by this much all "
-                                                               "round")
-    use_margin: P.BoolProperty(name="Use", default=False, **u,
-                               description="A collision margin of its own instead of the project's")
-    margin: P.FloatProperty(name="Margin", default=0.01, min=0.0, soft_max=0.1, unit="LENGTH", step=0.1, **u,
-                            description="A thin skin round the shape that keeps the simulation steady")
-    bounce: P.FloatProperty(name="Bounce", default=50.0, min=0.0, soft_max=100.0, max=1000.0, subtype="PERCENTAGE", **u,
-                            description="How much it bounces off what it hits (Restitution in Blender)")
-    friction: P.FloatProperty(name="Friction", default=30.0, min=0.0, soft_max=100.0, max=1000.0, subtype="PERCENTAGE",
-                              **u, description="How much it grips what it touches: higher slides less")
-    collision_noise: P.FloatProperty(name="Collision Noise", default=0.0, min=0.0, max=90.0, subtype="PERCENTAGE", **u,
-                                     description="Varies Bounce and Friction from body to body, so a crowd of bodies "
-                                                 "does not all move alike (seeded by the project's Random Seed)")
-    # Mass
-    mass_use: P.EnumProperty(name="Use", items=MASS_USE, default="WORLD", **u, description="Where its mass comes from")
-    density: P.FloatProperty(name="Density", default=1.0, min=0.0, soft_max=20.0, **u,
-                             description="Mass per litre (water is 1)")
-    mass: P.FloatProperty(name="Mass", default=1.0, min=0.0, soft_max=1000.0, **u, description="Its mass in kilograms")
-    # Force
-    linear_damping: P.FloatProperty(name="Linear Damping", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE", **u,
-                                    description="Slows its movement down over time, like thick air")
-    angular_damping: P.FloatProperty(name="Angular Damping", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE", **u,
-                                     description="Slows its turning down over time: a rolling ball comes to a stop")
-    use_forces: P.EnumProperty(name="Force Mode", items=[
-        ("EXCLUDE", "Exclude", "Every force field in the scene except those in the list pushes it"),
-        ("INCLUDE", "Include", "Only the force fields in the list push it")], default="EXCLUDE", **u,
-        description="Which force fields push a Soft Body")
-    forces: P.StringProperty(default="", **u)       # force field names, "\n"-separated (the list on the Force tab)
-    drag: P.FloatProperty(name="Drag", default=0.0, min=0.0, soft_max=100.0, max=1000.0, subtype="PERCENTAGE", **u,
-                          description="Air holds a Soft Body back as it moves (Air Viscosity in Blender, times the "
-                                      "project's Air Density)")
-    # Soft Body
-    soft: P.EnumProperty(name="Soft Body", items=SOFT, default="OFF", **u, description="Hard or soft")
-    mass_map: P.StringProperty(name="Mass Map", default="", search=_vgroups, **u,
-                               description="A vertex group: points with no weight have no mass and stay where they "
-                                           "are (Pin Group in Blender, the other way round)")
-    accurate: P.BoolProperty(name="Use Accurate Solver", default=False, **u,
-                             description="Twice the steps for each frame: steadier for stiff or fast bodies, "
-                                         "half the playback speed (Quality Steps in Blender)")
-    structural: P.FloatProperty(name="Structural", default=20.0, min=0.0, soft_max=100.0, **u,
-                                description="Stiffness of the springs along its edges: keeps it from stretching")
-    structural_damping: P.FloatProperty(name="Damping", default=20.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
-                                        **u, description="How fast stretching swings die away")
-    shear: P.FloatProperty(name="Shear", default=20.0, min=0.0, soft_max=100.0, **u,
-                           description="Stiffness of the springs across each face: keeps squares from skewing")
-    shear_damping: P.FloatProperty(name="Damping", default=20.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE", **u,
-                                   description="How fast skewing swings die away")
-    flexion: P.FloatProperty(name="Flexion", default=20.0, min=0.0, soft_max=100.0, **u,
-                             description="Stiffness against bending and folding")
-    flexion_damping: P.FloatProperty(name="Damping", default=20.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE", **u,
-                                     description="How fast bending swings die away")
-    rest_length: P.FloatProperty(name="Rest Length", default=100.0, min=1.0, soft_max=200.0, subtype="PERCENTAGE", **u,
-                                 description="The springs' resting length: below 100% it shrinks, above it swells "
-                                             "(Shrink in Blender)")
-    stiffness: P.FloatProperty(name="Stiffness", default=0.0, min=0.0, soft_max=100.0, **u,
-                               description="Holds the body in its first shape as a whole (Internal Springs in "
-                                           "Blender, for closed shapes)")
-    pressure: P.FloatProperty(name="Pressure", default=0.0, soft_min=-10.0, soft_max=100.0, **u,
-                              description="Pushes from inside a closed body outwards, like air in a ball")
-    volume_conservation: P.FloatProperty(name="Volume Conservation", default=0.0, min=0.0, soft_max=10.0, **u,
-                                         description="Pushes back as the body is squashed below its first volume")
+    kw = dict(name=label, description=desc + ("" if ok else "." + NA), update=_changed)
+    if kind == "P":
+        kw.update(default=default, subtype="PERCENTAGE", soft_min=0.0, soft_max=200.0)
+    elif kind == "L":
+        kw.update(default=default, unit="LENGTH", step=0.1)
+    elif kind == "A":
+        kw.update(default=default, subtype="ANGLE")
+    elif kind in ("F", "I", "B"):
+        kw.update(default=default)
+    elif kind == "E":
+        kw.update(items=options, default=default)
+    elif kind == "V":
+        kw.update(default=default, size=3, subtype="XYZ")
+    elif kind == "S":
+        kw.update(default=default)
+        if name.endswith("map"):
+            kw.update(search=_vgroups)
+    elif kind == "O":
+        kw.update(type=bpy.types.Object)
+    if kind in ("F", "L") and name not in ("follow_pos_recoil", "follow_rot_recoil", "bend_hard", "stretch_hard",
+                                           "pole_hard"):
+        kw.setdefault("min", 0.0)
+    if kind == "I":
+        kw["min"] = 0 if name != "expansion" else 1
+    return getattr(P, _KIND[kind])(**kw)
 
 
-# --- Blender's settings from the tag --------------------------------------------------------------------------------
+class B4DBody(bpy.types.PropertyGroup):
+    tagged: bpy.props.BoolProperty(default=False)
+    role: bpy.props.EnumProperty(items=[("RIGID", "Rigid Body", ""), ("CLOTH", "Cloth", ""),
+                                        ("COLLIDER", "Collider", "")], default="RIGID")
+    forces: bpy.props.StringProperty(default="", update=_changed)    # force field names, "\n"-separated
+    init_state: bpy.props.StringProperty(default="")                 # "" or "Set"
+
+
+for _r in _SPEC:
+    B4DBody.__annotations__[_r[0]] = _prop(*_r[:7])
+
+
 def tagged(ob):
     return ob is not None and getattr(ob, "b4d_body", None) is not None and ob.b4d_body.tagged
 
 
 def key_of(ob):
-    """Which of the four tags the object shows (None: no tag). An object Blender gave a rigid body itself shows
-    Rigid Body or Collider Body."""
+    """Which tag the object shows (None: none). A cloth shows Soft Body, Balloon or Cloth by what it is set to do."""
     if tagged(ob):
         b = ob.b4d_body
-        if b.dynamic == "GHOST":
-            return "GHOST"
-        if b.dynamic == "OFF":
-            return "COLLIDER"
-        return "SOFT" if b.soft == "POLYS" else "RIGID"
+        if b.role == "CLOTH":
+            return "SOFT" if b.soft_body else "BALLOON" if b.balloon else "CLOTH"
+        return b.role
     rb = getattr(ob, "rigid_body", None)
     if rb is not None:
         return "RIGID" if rb.type == "ACTIVE" else "COLLIDER"
     return None
 
 
+# --- the project's Simulation settings -------------------------------------------------------------------------------
 def world(scene):
     if scene.rigidbody_world is None:
         with bpy.context.temp_override(scene=scene):
@@ -209,10 +367,10 @@ def gravities(scene):
 
 
 def gravity_vector(scene):
-    """Every Gravity object in the scene pulls every body: its Acceleration (cm/s per second) down its own axis
-    (Blender's -Z, as particles take it). Blender's bodies feel one gravity for the whole scene, so a Gravity
-    object's fields do not limit where it pulls bodies. No Gravity object: nothing falls."""
-    g = Vector((0.0, 0.0, 0.0))
+    """The project's Gravity (straight down) plus every Gravity object's pull down its own axis (as particles take
+    it, Acceleration in cm/s per second). Blender's bodies feel one gravity for the whole scene, so a Gravity object's
+    fields do not limit where it pulls bodies."""
+    g = Vector((0.0, 0.0, -getattr(scene, "b4d_dyn_gravity", 0.0)))
     for o in gravities(scene):
         down = (o.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, -1.0))).normalized()
         g += down * getattr(o, "b4d_pf_accel", 981.0) / 100.0
@@ -228,11 +386,11 @@ def sync_gravity(scene):
 
 
 def ensure_gravity(context):
-    """A body that should fall needs a Gravity object, as particles do: the first Rigid or Soft Body tag in a scene
-    without one adds one to the Object Manager (the selection stays as it was)."""
+    """A body that should fall needs a Gravity object, as particles do: the first Rigid Body or cloth tag in a scene
+    with neither one nor a project Gravity adds one to the Object Manager (the selection stays as it was)."""
     sc = context.scene
     from . import kinds
-    if gravities(sc) or GRAVITY not in kinds.KINDS:
+    if gravities(sc) or getattr(sc, "b4d_dyn_gravity", 0.0) or GRAVITY not in kinds.KINDS:
         return None
     from . import particles
     vl = context.view_layer
@@ -246,17 +404,24 @@ def ensure_gravity(context):
     return g
 
 
+def frame_range(scene):
+    if scene.b4d_dyn_project_range:
+        return scene.frame_start, scene.frame_end
+    return scene.b4d_dyn_start, max(scene.b4d_dyn_end, scene.b4d_dyn_start)
+
+
 def sync_world(scene):
-    """The project's Dynamics settings into Blender's Rigid Body World and every Soft Body."""
+    """The project's Simulation settings into Blender's Rigid Body World (every cloth reads them in _sync_cloth)."""
     sync_gravity(scene)
     w = world(scene)
-    w.enabled = scene.b4d_dyn_enabled
-    w.time_scale = scene.b4d_dyn_time_scale / 100.0
+    w.enabled = True
+    w.time_scale = scene.b4d_dyn_time_scale
     w.substeps_per_frame = scene.b4d_dyn_steps
-    w.solver_iterations = scene.b4d_dyn_iterations
+    w.solver_iterations = max(scene.b4d_dyn_iterations, 1)
     pc = w.point_cache
-    if not pc.is_baked and (pc.frame_start, pc.frame_end) != (scene.frame_start, scene.frame_end):
-        pc.frame_start, pc.frame_end = scene.frame_start, scene.frame_end
+    lo, hi = frame_range(scene)
+    if not pc.is_baked and (pc.frame_start, pc.frame_end) != (lo, hi):
+        pc.frame_start, pc.frame_end = lo, hi
 
 
 def _volume(ob):
@@ -280,18 +445,26 @@ def _volume(ob):
 
 def mass_of(ob, scene):
     b = ob.b4d_body
+    if b.role == "CLOTH":
+        return max(b.c_mass, 0.001)
     if b.mass_use == "MASS":
         return max(b.mass, 0.001)
-    dens = b.density if b.mass_use == "DENSITY" else scene.b4d_dyn_density
-    return max(_volume(ob) * dens * 1000.0, 0.001)
+    return max(_volume(ob) * b.density * 1000.0, 0.001)
 
 
 def _noise(ob, scene, value):
-    n = ob.b4d_body.collision_noise / 100.0
+    """Collision Noise: every body's bounce and grip a little different, the same each time it plays."""
+    n = scene.b4d_dyn_noise / 100.0
     if n <= 0:
         return value
-    r = random.Random(f"{scene.b4d_dyn_seed}:{ob.name}").uniform(-1.0, 1.0)
+    r = random.Random(f"b4d:{ob.name}").uniform(-1.0, 1.0)
     return max(value * (1.0 + n * r), 0.0)
+
+
+def _damping(b, scene, cloth=False):
+    if cloth:
+        return b.c_damp if b.c_damp_override else scene.b4d_dyn_damping
+    return (b.linear_damping, b.angular_damping) if b.damping_override else (scene.b4d_dyn_damping,) * 2
 
 
 def _rb_add(ob, scene):
@@ -332,6 +505,7 @@ def _kids(ob):
     return [c for c in ob.children if c.type == "MESH" and not c.get("b4d_internal")]
 
 
+# --- the start: trigger and launch -----------------------------------------------------------------------------------
 def _speed(ob, frame, fps):
     """World velocity (m/s) of the object's own animation at a frame, from its keys."""
     from . import moclone_dyn
@@ -346,9 +520,24 @@ def _peak(ob, scene):
     if not moclone_dyn._fcurves(ob):
         return None
     fps = scene.render.fps / scene.render.fps_base
-    best = max(range(scene.frame_start, scene.frame_end + 1), key=lambda f: _speed(ob, f, fps).length)
+    lo, hi = frame_range(scene)
+    best = max(range(lo, hi + 1), key=lambda f: _speed(ob, f, fps).length)
     v = _speed(ob, best, fps)
     return (best, v) if v.length > 1e-6 else None
+
+
+def launch_vector(ob, frame=None):
+    """Custom Initial Velocity as a world vector (m/s)."""
+    b = ob.b4d_body
+    from . import moclone_dyn
+    m = moclone_dyn.matrix_at(ob, frame if frame is not None else bpy.context.scene.frame_start)
+    if b.shoot_at is not None:
+        d = b.shoot_at.matrix_world.translation - m.translation
+    else:
+        d = Vector(b.direction)
+        if b.local_velocity:
+            d = m.to_quaternion() @ d
+    return d.normalized() * b.speed if d.length > 1e-9 else Vector((0.0, 0.0, 0.0))
 
 
 def _kick_field(ob, scene):
@@ -379,27 +568,23 @@ def _drop_kick(ob):
 
 
 def _sync_start(ob, b, scene, rb, mass):
-    """When it starts and with what speed: kinematic keys (At Velocity Peak), sleeping (On Collision) and the push."""
+    """When it starts and with what speed: kinematic keys (At Maximum Speed), sleeping (On Collision), the push."""
     _drop_fcurve(ob, "rigid_body.kinematic")
     rb.use_start_deactivated = b.trigger == "COLLISION"
-    start, v = scene.frame_start, Vector((0.0, 0.0, 0.0))
-    if b.trigger == "PEAK" and b.dynamic == "ON":
+    start, v = frame_range(scene)[0], Vector((0.0, 0.0, 0.0))
+    if b.trigger == "PEAK":
         p = _peak(ob, scene)
         if p is not None:
             start, v = p
             rb.kinematic = True
-            rb.keyframe_insert("kinematic", frame=scene.frame_start)
+            rb.keyframe_insert("kinematic", frame=frame_range(scene)[0])
             rb.keyframe_insert("kinematic", frame=start)
             rb.kinematic = False
             rb.keyframe_insert("kinematic", frame=start + 1)
             _constant(ob, "rigid_body.kinematic")
     if b.use_velocity:
-        u = Vector(b.velocity)
-        if b.local_velocity:
-            from . import moclone_dyn
-            u = moclone_dyn.matrix_at(ob, start).to_quaternion() @ u
-        v = v + u
-    if v.length < 1e-6 or b.dynamic != "ON":
+        v = v + launch_vector(ob, start)
+    if v.length < 1e-6 or not b.enabled:
         _drop_kick(ob)
         return
     f = _kick_field(ob, scene)
@@ -444,156 +629,59 @@ def _constant(ob, path):
                 k.interpolation = "CONSTANT"
 
 
+# --- rigid bodies and colliders --------------------------------------------------------------------------------------
 def _sync_rigid(ob, b, scene):
     _drop_mod(ob, SOFT_MOD)
+    _drop_pin(ob)
     rb = _rb_add(ob, scene)
-    off = not b.enabled or b.dynamic == "GHOST" or b.shape == "OFF"
-    moving = b.enabled and b.dynamic == "ON" and b.shape != "STATIC_MESH"
+    collider = b.role == "COLLIDER"
+    moving = b.enabled and not collider
     rb.type = "ACTIVE" if moving else "PASSIVE"
-    rb.kinematic = not moving                               # one that does not move follows its own animation
-    shape = BLENDER_SHAPE[b.shape]
-    if b.shape == "AUTO" and not moving:
-        shape = "MESH"
-    if b.inherit == "COMPOUND" and _kids(ob):
+    rb.kinematic = not moving                               # a collider follows its own animation
+    shape = BLENDER_SHAPE[b.k_shape if collider else b.shape]
+    compound = not collider and b.merge_level > 0 and _kids(ob)
+    if compound:
         shape = "COMPOUND"
     rb.collision_shape = shape
     # Final, not Deform: Blenda's primitives are built by nodes (their own mesh is empty), and in Blender 5.2 the
     # Deform source with a Collision modifier on the object reads a freed mesh now and then and crashes
     base_ok = len(ob.data.vertices) > 0
-    rb.mesh_source = "FINAL" if (b.use_deformed or b.shape == "MOVING_MESH" or not base_ok) else "BASE"
+    rb.mesh_source = "FINAL" if (collider or b.use_deformed or not base_ok) else "BASE"
     rb.use_margin = True
-    rb.collision_margin = max((b.margin if b.use_margin else scene.b4d_dyn_margin) + b.size_increment, 0.0)
-    mass = mass_of(ob, scene)
+    margin = b.search_radius * (b.mesh_margin / 100.0 if shape == "MESH" and not collider else 1.0)
+    rb.collision_margin = max(margin, 0.0) if not collider else 0.0
+    mass = mass_of(ob, scene) if not collider else 1.0
     rb.mass = mass
-    rb.restitution = min(_noise(ob, scene, b.bounce / 100.0), 1.0)
-    rb.friction = _noise(ob, scene, b.friction / 100.0)
-    rb.linear_damping = min(b.linear_damping / 100.0, 1.0)
-    rb.angular_damping = min(b.angular_damping / 100.0, 1.0)
+    bounce = b.k_bounce if collider else b.bounce
+    friction = b.k_friction / 100.0 if collider else b.friction
+    rb.restitution = min(_noise(ob, scene, bounce), 1.0)
+    rb.friction = _noise(ob, scene, friction)
+    lin, ang = _damping(b, scene)
+    air = b.drag / 100.0 * scene.b4d_dyn_air * 0.1
+    rb.linear_damping = min(lin / 100.0 + air, 1.0)
+    rb.angular_damping = min(ang / 100.0 + air, 1.0)
     rb.use_deactivation = True
     rb.deactivate_linear_velocity = b.sleep_linear
     rb.deactivate_angular_velocity = b.sleep_angular
-    rb.collision_collections = [i == (GHOST_LAYER if off else 0) for i in range(20)]
-    # the children of a compound body: part of its shape, nothing more
+    rb.collision_collections = [i == (NO_LAYER if not b.enabled else 0) for i in range(20)]
+    # the children of a merged body: part of its shape, nothing more
     for k in _kids(ob):
-        if b.inherit == "COMPOUND" and b.enabled:
+        if compound and b.enabled:
             krb = _rb_add(k, scene)
             krb.type = rb.type
-            krb.collision_shape = BLENDER_SHAPE[b.shape] if b.shape not in ("AUTO", "OFF") else "CONVEX_HULL"
+            krb.collision_shape = BLENDER_SHAPE[b.shape] if b.shape != "AUTO" else "CONVEX_HULL"
             krb.collision_collections = rb.collision_collections[:]
             k["b4d_body_part"] = ob.name
         elif k.get("b4d_body_part") == ob.name:
             _rb_remove(k, scene)
             del k["b4d_body_part"]
-    _sync_start(ob, b, scene, rb, mass)
+    if collider:
+        _drop_fcurve(ob, "rigid_body.kinematic")
+        rb.use_start_deactivated = False
+        _drop_kick(ob)
+    else:
+        _sync_start(ob, b, scene, rb, mass)
     return rb
-
-
-def _pin_group(ob, b):
-    """The Mass Map turned round (Blender's cloth holds points with weight): a Vertex Weight Edit before the cloth
-    writes 1 - weight into a group of its own."""
-    name = "Soft Mass Map"
-    if not b.mass_map or b.mass_map not in ob.vertex_groups:
-        _drop_mod(ob, name)
-        return ""
-    g = ob.vertex_groups.get(PIN) or ob.vertex_groups.new(name=PIN)
-    g.add(range(len(ob.data.vertices)), 0.0, "ADD")
-    m = _mod(ob, name, "VERTEX_WEIGHT_MIX")
-    m.vertex_group_a = PIN
-    m.vertex_group_b = b.mass_map
-    m.mix_mode = "SET"
-    m.mix_set = "ALL"
-    m.normalize = False
-    inv = _mod(ob, name + " Invert", "VERTEX_WEIGHT_EDIT")
-    inv.vertex_group = PIN
-    inv.use_remove = False
-    inv.falloff_type = "LINEAR"
-    inv.invert_falloff = True
-    return PIN
-
-
-def _drop_pin(ob):
-    for n in ("Soft Mass Map", "Soft Mass Map Invert"):
-        _drop_mod(ob, n)
-    g = ob.vertex_groups.get(PIN)
-    if g is not None:
-        ob.vertex_groups.remove(g)
-
-
-def _sync_soft(ob, b, scene):
-    _rb_remove(ob, scene)
-    _drop_kick(ob)
-    pin = _pin_group(ob, b)
-    if not pin:
-        _drop_pin(ob)
-    m = _mod(ob, SOFT_MOD, "CLOTH")
-    order = [x.name for x in ob.modifiers]                  # the weight edits go just before the cloth
-    for n in ("Soft Mass Map", "Soft Mass Map Invert"):
-        if n in order:
-            i = [x.name for x in ob.modifiers].index(n)
-            j = [x.name for x in ob.modifiers].index(SOFT_MOD)
-            if i > j:
-                ob.modifiers.move(i, j)
-    m.show_viewport = m.show_render = b.enabled
-    s, c = m.settings, m.collision_settings
-    dg = bpy.context.evaluated_depsgraph_get()
-    n = max(len(ob.evaluated_get(dg).data.vertices), 1)
-    s.mass = mass_of(ob, scene) / n
-    s.quality = 10 if b.accurate else 5
-    s.time_scale = scene.b4d_dyn_time_scale / 100.0
-    s.tension_stiffness = s.compression_stiffness = b.structural
-    s.tension_damping = s.compression_damping = b.structural_damping / 4.0
-    s.shear_stiffness = b.shear
-    s.shear_damping = b.shear_damping / 4.0
-    s.bending_stiffness = b.flexion / 40.0
-    s.bending_damping = b.flexion_damping / 40.0
-    s.shrink_min = 1.0 - b.rest_length / 100.0
-    s.use_internal_springs = b.stiffness > 0.0
-    s.internal_tension_stiffness = s.internal_compression_stiffness = b.stiffness
-    s.use_pressure = b.pressure != 0.0 or b.volume_conservation > 0.0
-    s.uniform_pressure_force = b.pressure
-    s.use_pressure_volume = b.volume_conservation > 0.0
-    if s.use_pressure_volume:
-        s.target_volume = _volume(ob) if s.target_volume <= 0 or not ob.get("b4d_soft_volume") else ob["b4d_soft_volume"]
-        ob["b4d_soft_volume"] = s.target_volume
-    s.pressure_factor = max(b.volume_conservation, 1.0) if s.use_pressure_volume else 1.0
-    s.air_damping = b.drag / 100.0 * scene.b4d_dyn_air
-    s.vertex_group_mass = pin
-    s.effector_weights.collection = _forces(ob, b, scene)
-    c.use_collision = b.shape != "OFF"
-    c.use_self_collision = b.self_collisions
-    c.distance_min = max((b.margin if b.use_margin else scene.b4d_dyn_margin) + b.size_increment, 0.001)
-    c.self_distance_min = c.distance_min
-    c.self_friction = b.friction / 100.0 * 5.0
-    pc = m.point_cache
-    if not pc.is_baked and (pc.frame_start, pc.frame_end) != (scene.frame_start, scene.frame_end):
-        pc.frame_start, pc.frame_end = scene.frame_start, scene.frame_end
-    return m
-
-
-def forces_list(ob):
-    return [n for n in ob.b4d_body.forces.split("\n") if n and bpy.data.objects.get(n) is not None]
-
-
-def _forces(ob, b, scene):
-    """The collection of force fields that push this Soft Body (None: every one)."""
-    names = forces_list(ob)
-    cname = f"b4d forces [{ob.name}]"
-    if b.use_forces == "EXCLUDE" and not names:
-        c = bpy.data.collections.get(cname)
-        if c is not None:
-            bpy.data.collections.remove(c)
-        return None
-    c = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
-    want = [bpy.data.objects[n] for n in names] if b.use_forces == "INCLUDE" else \
-        [o for o in scene.objects if o.field is not None and o.field.type != "NONE" and o.name not in names
-         and not o.get("b4d_kick_body")]
-    for o in list(c.objects):
-        if o not in want:
-            c.objects.unlink(o)
-    for o in want:
-        if o.name not in c.objects:
-            c.objects.link(o)
-    return c
 
 
 PROXY = "Blenda Collider"
@@ -632,11 +720,10 @@ def _drop_proxy(ob):
 
 
 def _sync_hit(ob, b, scene):
-    """Soft Bodies (and Blender's particles) meet a rigid body or Collider Body through a hidden stand-in that copies
-    its shape where it is (moving with the simulation) and carries a Collision modifier. (Not the body itself: in Blender 5.2 a Collision modifier on a rigid body object
-    now and then makes the rigid body world read a freed mesh and crash.)"""
-    soft = b.soft == "POLYS" and b.dynamic == "ON"
-    if not b.enabled or b.dynamic == "GHOST" or b.shape == "OFF" or soft:
+    """Cloth (and Blender's particles) meet a Rigid Body or Collider through a hidden stand-in that copies its shape
+    where it is (moving with the simulation) and carries a Collision modifier. (Not the body itself: in Blender 5.2 a
+    Collision modifier on a rigid body object now and then makes the rigid body world read a freed mesh and crash.)"""
+    if not b.enabled or b.role == "CLOTH":
         _drop_proxy(ob)
         return
     p = proxy_of(ob)
@@ -660,23 +747,230 @@ def _sync_hit(ob, b, scene):
     p["b4d_collider_of"] = ob.name
     c = p.collision
     c.use = True
-    c.thickness_outer = max((b.margin if b.use_margin else scene.b4d_dyn_margin) + b.size_increment, 0.001)
-    c.cloth_friction = min(b.friction / 100.0 * 10.0, 80.0)
-    c.damping = max(0.0, min(1.0, 1.0 - b.bounce / 100.0))
+    if b.role == "COLLIDER":
+        thick = {"OFF": 0.001, "THICKEN": b.k_thickness, "CLOSE": b.k_thickness}[b.k_open]
+        out = max(thick * (1.0 + b.k_position / 100.0) / 2.0 if b.k_open != "OFF" else thick, 0.001)
+        c.thickness_outer = out
+        c.thickness_inner = max(thick - out, 0.0) if b.k_open != "OFF" else 0.0
+        c.cloth_friction = min(b.k_friction / 100.0 * 80.0, 80.0)
+        c.use_culling = b.k_side == "FRONT"
+        c.use_normal = b.k_side == "FRONT"
+    else:
+        c.thickness_outer = max(b.search_radius, 0.001)
+        c.cloth_friction = min(b.friction * 10.0, 80.0)
+        c.use_culling = c.use_normal = False
+    c.damping = 0.0
     _drop_mod(ob, HIT_MOD)                                 # an older Blenda put the modifier on the body itself
 
 
+# --- cloth, soft bodies and balloons ---------------------------------------------------------------------------------
+def _inv(k, base, cap=1000.0):
+    """C4D's 'more is looser' turned into Blender's 'more is stiffer'."""
+    return cap if k <= 1e-6 else min(base / k, cap)
+
+
+def _weights(ob, group, scale):
+    """Each point's weight in a vertex group (1.0 everywhere when there is none), times scale."""
+    n = len(ob.data.vertices)
+    g = ob.vertex_groups.get(group) if group else None
+    if g is None:
+        return [scale] * n
+    w = [0.0] * n
+    for v in ob.data.vertices:
+        for e in v.groups:
+            if e.group == g.index:
+                w[v.index] = e.weight
+    return [x * scale for x in w]
+
+
+def _pin_group(ob, b):
+    """Mix Animation: With Pins and With Force are Blender's pin group (points held to where the animation has them),
+    weighted by Influence (or Strength), the map and its scale."""
+    if not (b.pins or b.pull) or not len(ob.data.vertices):
+        _drop_pin(ob)
+        return "", 1.0
+    a = _weights(ob, b.pin_map, b.influence / 100.0 * (b.pin_map_scale / 100.0 if b.pin_map else 1.0)) if b.pins \
+        else [0.0] * len(ob.data.vertices)
+    if b.pull:
+        f = _weights(ob, b.pull_map, min(b.pull_strength, 1.0) * (b.pull_map_scale / 100.0 if b.pull_map else 1.0))
+        a = [max(x, y) for x, y in zip(a, f)]
+    g = ob.vertex_groups.get(PIN) or ob.vertex_groups.new(name=PIN)
+    for i, w in enumerate(a):
+        g.add([i], max(0.0, min(w, 1.0)), "REPLACE")
+    stiff = 50.0 if b.pins else min(max(b.pull_strength, 0.01) * 5.0, 50.0)
+    return PIN, stiff
+
+
+def _drop_pin(ob):
+    g = ob.vertex_groups.get(PIN) if hasattr(ob, "vertex_groups") else None
+    if g is not None:
+        ob.vertex_groups.remove(g)
+
+
+def _group(ob, name):
+    return name if name and name in ob.vertex_groups else ""
+
+
+def _sync_cloth(ob, b, scene):
+    _rb_remove(ob, scene)
+    _drop_kick(ob)
+    _drop_proxy(ob)
+    m = _mod(ob, SOFT_MOD, "CLOTH")
+    m.show_viewport = m.show_render = b.enabled
+    s, c = m.settings, m.collision_settings
+    n = None
+    s.mass = 0.3 * max(b.c_mass, 0.001)              # Blender's cloth is steadiest near its own 0.3 kg a point
+    del n
+    s.quality = scene.b4d_dyn_steps
+    s.time_scale = scene.b4d_dyn_time_scale
+    # Surface
+    s.bending_model = "ANGULAR"
+    s.bending_stiffness = _inv(b.bendiness, 0.5)
+    s.vertex_group_bending = _group(ob, b.bend_map)
+    s.bending_stiffness_max = s.bending_stiffness
+    if s.vertex_group_bending:                       # the map scales Bendiness: weight 0 is as stiff as it gets
+        s.bending_stiffness, s.bending_stiffness_max = 1000.0, _inv(b.bendiness, 0.5)
+    t = _inv(b.stretchiness, 15.0)
+    s.tension_stiffness = s.compression_stiffness = t
+    s.vertex_group_structural_stiffness = _group(ob, b.stretch_map)
+    s.tension_stiffness_max = s.compression_stiffness_max = t
+    if s.vertex_group_structural_stiffness:
+        s.tension_stiffness = s.compression_stiffness = 1000.0
+    s.shear_stiffness = {"NONE": 0.0, "SINGLE": t / 3.0, "DOUBLE": t * 2.0 / 3.0}[b.diagonals]
+    s.shear_stiffness_max = s.shear_stiffness
+    damp = _damping(b, scene, cloth=True)
+    s.tension_damping = s.compression_damping = s.shear_damping = 5.0
+    # Blender's air damping holds a point back whatever it weighs: scaled by the point's mass (against Blender's own
+    # 0.3 kg a point) so a light cloth still falls as a heavy one does
+    s.air_damping = (damp / 3.0 + b.c_drag / 100.0 * scene.b4d_dyn_air * 10.0) * min(s.mass / 0.3, 10.0)
+    s.vertex_group_shrink = _group(ob, b.target_map)
+    if s.vertex_group_shrink:
+        s.shrink_min, s.shrink_max = 1.0 - b.target_min / 100.0, 1.0 - b.target / 100.0
+    else:
+        s.shrink_min, s.shrink_max = 1.0 - b.target / 100.0, 0.0
+    # Soft Body: the poles are Blender's internal springs
+    s.use_internal_springs = b.soft_body
+    s.internal_tension_stiffness = s.internal_compression_stiffness = _inv(b.softness, 15.0)
+    s.internal_tension_stiffness_max = s.internal_compression_stiffness_max = _inv(b.softness, 15.0)
+    s.vertex_group_intern = _group(ob, b.soft_map)
+    s.internal_spring_max_length = b.pole_max
+    s.internal_spring_max_diversion = min(b.spread, math.pi / 2)
+    s.internal_spring_normal_check = b.shoot_side == "BACK" and b.hit_side == "BACK"
+    # Balloon: Blender's pressure, holding the volume it starts with times Overpressure
+    s.use_pressure = b.balloon
+    s.use_pressure_volume = b.balloon
+    s.uniform_pressure_force = 0.0
+    s.pressure_factor = 1.0
+    s.vertex_group_pressure = _group(ob, b.pressure_map)
+    if b.balloon:
+        rest = ob.get("b4d_rest_volume") or _volume(ob)
+        ob["b4d_rest_volume"] = rest
+        _balloon_keys(ob, m, rest, b, scene)
+    else:
+        _drop_fcurve(ob, f'modifiers["{m.name}"].settings.target_volume')
+    # Mix Animation
+    pin, stiff = _pin_group(ob, b)
+    s.vertex_group_mass = pin
+    s.pin_stiffness = stiff
+    s.use_dynamic_mesh = b.follow_shape
+    # Forces
+    s.effector_weights.collection = _forces(ob, b.c_use_forces, scene)
+    # collisions: the project's Passes (0: only colliders, no self collisions)
+    c.use_collision = True
+    c.collision_quality = max(scene.b4d_dyn_passes, 1)
+    c.use_self_collision = scene.b4d_dyn_passes > 0
+    c.distance_min = max(b.thickness, 0.001)
+    c.self_distance_min = max(b.thickness, 0.001)
+    c.self_friction = min(b.c_friction * 10.0, 80.0)
+    c.friction = min(b.c_friction * 10.0, 80.0)
+    pc = m.point_cache
+    lo, hi = frame_range(scene)
+    if not pc.is_baked:
+        if (pc.frame_start, pc.frame_end) != (lo, hi):
+            pc.frame_start, pc.frame_end = lo, hi
+        pc.use_disk_cache = b.cache_location == "EXTERNAL"
+    return m
+
+
+def _balloon_keys(ob, m, rest, b, scene):
+    """Overpressure reached over Expansion Time frames (Target Volume keyed on the cloth)."""
+    s = m.settings
+    path = f'modifiers["{m.name}"].settings.target_volume'
+    _drop_fcurve(ob, path)
+    target = rest * b.overpressure
+    lo = frame_range(scene)[0]
+    if b.expansion <= 1:
+        s.target_volume = target
+        return
+    s.target_volume = rest
+    s.keyframe_insert("target_volume", frame=lo)
+    s.target_volume = target
+    s.keyframe_insert("target_volume", frame=lo + b.expansion)
+
+
+def forces_list(ob):
+    return [n for n in ob.b4d_body.forces.split("\n") if n and bpy.data.objects.get(n) is not None]
+
+
+def _forces(ob, mode, scene):
+    """The collection of force fields that push this cloth (None: every one)."""
+    names = forces_list(ob)
+    cname = f"b4d forces [{ob.name}]"
+    if mode == "EXCLUDE" and not names:
+        c = bpy.data.collections.get(cname)
+        if c is not None:
+            bpy.data.collections.remove(c)
+        return None
+    c = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
+    want = [bpy.data.objects[n] for n in names] if mode == "INCLUDE" else \
+        [o for o in scene.objects if o.field is not None and o.field.type != "NONE" and o.name not in names
+         and not o.get("b4d_kick_body")]
+    for o in list(c.objects):
+        if o not in want:
+            c.objects.unlink(o)
+    for o in want:
+        if o.name not in c.objects:
+            c.objects.link(o)
+    return c
+
+
+def _sync_rigid_forces(scene):
+    """Blender's rigid bodies all feel the same fields: those no Rigid Body's list leaves out (Include lists add up)."""
+    w = scene.rigidbody_world
+    if w is None:
+        return
+    bodies = [o for o in scene.objects if tagged(o) and o.b4d_body.role == "RIGID"]
+    inc = [o for o in bodies if o.b4d_body.use_forces == "INCLUDE"]
+    exc = {n for o in bodies if o.b4d_body.use_forces == "EXCLUDE" for n in forces_list(o)}
+    if not inc and not exc:
+        if w.effector_weights.collection is not None and w.effector_weights.collection.name == "b4d forces [rigid]":
+            w.effector_weights.collection = None
+        return
+    fields = [o for o in scene.objects if o.field is not None and o.field.type != "NONE"]
+    want = [o for o in fields if (o.get("b4d_kick_body") or
+                                  (any(o.name in forces_list(i) for i in inc) if inc else o.name not in exc))]
+    c = bpy.data.collections.get("b4d forces [rigid]") or bpy.data.collections.new("b4d forces [rigid]")
+    for o in list(c.objects):
+        if o not in want:
+            c.objects.unlink(o)
+    for o in want:
+        if o.name not in c.objects:
+            c.objects.link(o)
+    w.effector_weights.collection = c
+
+
 def _sync_view(ob, b, scene):
-    """Visualization: the collision shape drawn round each body."""
-    show = scene.b4d_dyn_show and scene.b4d_dyn_show_shapes and b.enabled and b.shape != "OFF"
-    ob.show_bounds = show
-    if show:
-        bt = {"BOX": "BOX", "ELLIPSOID": "SPHERE", "CYLINDER": "CYLINDER", "CONE": "CONE"}.get(b.shape, "CAPSULE")
-        ob.display_bounds_type = bt if bt != "CAPSULE" else "BOX"
+    """Draw: the collision shape and the centre of mass of each body."""
+    on = scene.b4d_dyn_show and b.enabled and b.role != "CLOTH"
+    ob.show_bounds = on and scene.b4d_dyn_show_shapes
+    if ob.show_bounds:
+        sh = b.k_shape if b.role == "COLLIDER" else b.shape
+        ob.display_bounds_type = {"BOX": "BOX", "SPHERE": "SPHERE"}.get(sh, "BOX")
+    ob.show_axis = on and scene.b4d_dyn_show_centers
 
 
 def sync(ob, scene=None):
-    """Write the tag's settings into Blender's physics for this object."""
+    """Write the tag's rows into Blender's physics for this object."""
     if not tagged(ob) or ob.type != "MESH":
         return
     scene = scene or bpy.context.scene
@@ -686,13 +980,12 @@ def sync(ob, scene=None):
     try:
         b = ob.b4d_body
         sync_world(scene)
-        if b.soft == "POLYS" and b.dynamic == "ON":
-            _sync_soft(ob, b, scene)
+        if b.role == "CLOTH":
+            _sync_cloth(ob, b, scene)
         else:
-            _drop_mod(ob, SOFT_MOD)
-            _drop_pin(ob)
             _sync_rigid(ob, b, scene)
         _sync_hit(ob, b, scene)
+        _sync_rigid_forces(scene)
         _sync_view(ob, b, scene)
         _restart(scene)
     finally:
@@ -711,12 +1004,27 @@ def _restart(scene):
 
 
 # --- tags ------------------------------------------------------------------------------------------------------------
-PRESET = {"RIGID": ("ON", "OFF"), "SOFT": ("ON", "POLYS"), "COLLIDER": ("OFF", "OFF"), "GHOST": ("GHOST", "OFF")}
+def _preset(b, key):
+    """What each tag starts as (the three cloth tags are one tag set up three ways)."""
+    b.role = {"RIGID": "RIGID", "COLLIDER": "COLLIDER"}.get(key, "CLOTH")
+    if key in CLOTHS:
+        b.soft_body = key == "SOFT"
+        b.balloon = key == "BALLOON"
+        if key == "CLOTH":
+            b.c_side = "BOTH"
+        else:                                           # closed shapes: only their outside meets things
+            b.c_side = "FRONT"
+
+
+def _plain_cloth(ob):
+    return [m for m in getattr(ob, "modifiers", ()) if m.type == "CLOTH" and m.name != SOFT_MOD]
 
 
 def has(ob, key):
     if ob.get("b4d_type") == "cloner":
         return key in ("RIGID", "COLLIDER") and ob.get("b4d_dyn") == ("ACTIVE" if key == "RIGID" else "PASSIVE")
+    if key == "CLOTH" and not tagged(ob) and _plain_cloth(ob):
+        return True                                     # a Cloth modifier Blender put on
     return key_of(ob) == key
 
 
@@ -735,13 +1043,13 @@ def add(context, ob, key):
         if not b.tagged:                          # adopt a rigid body Blender made: keep its numbers
             rb = ob.rigid_body
             if rb is not None:
-                b.bounce, b.friction = rb.restitution * 100.0, rb.friction * 100.0
+                b.bounce, b.friction = rb.restitution, rb.friction
                 b.mass_use, b.mass = "MASS", rb.mass
         b.tagged = True
-        b.dynamic, b.soft = PRESET[key]
+        _preset(b, key)
     finally:
         _busy[0] = False
-    if key in ("RIGID", "SOFT"):
+    if key != "COLLIDER":
         ensure_gravity(context)
     sync(ob, context.scene)
     return True
@@ -754,6 +1062,10 @@ def remove(context, ob, key):
         return True
     if not has(ob, key):
         return False
+    if key == "CLOTH" and not tagged(ob):
+        for m in _plain_cloth(ob):
+            ob.modifiers.remove(m)
+        return True
     scene = context.scene
     _rb_remove(ob, scene)
     for n in (SOFT_MOD, HIT_MOD):
@@ -770,30 +1082,30 @@ def remove(context, ob, key):
         bpy.data.collections.remove(c)
     ob.show_bounds = False
     ob.b4d_body.tagged = False
+    _sync_rigid_forces(scene)
     return True
 
 
-# Blender's Cloth / Collision modifiers that are a Soft Body's or a body's own do not show as Cloth tags too
-def _cloth_has(ob, key):
-    mods = [m for m in ob.modifiers if m.type == key and m.name not in (SOFT_MOD, HIT_MOD)]
-    return bool(mods)
+# Blender's Collision modifiers that are a body's own do not show as Cloth Collider tags too
+def _collision_has(ob, key):
+    return any(m.type == "COLLISION" and m.name != HIT_MOD for m in ob.modifiers)
 
 
-def _cloth_add(context, ob, key):
-    if ob.type != "MESH" or _cloth_has(ob, key):
+def _collision_add(context, ob, key):
+    if ob.type != "MESH" or _collision_has(ob, key):
         return False
-    ob.modifiers.new("Cloth" if key == "CLOTH" else "Collision", key)
+    ob.modifiers.new("Collision", "COLLISION")
     return True
 
 
-def _cloth_remove(context, ob, key):
-    for m in [m for m in ob.modifiers if m.type == key and m.name not in (SOFT_MOD, HIT_MOD)]:
+def _collision_remove(context, ob, key):
+    for m in [m for m in ob.modifiers if m.type == "COLLISION" and m.name != HIT_MOD]:
         ob.modifiers.remove(m)
     return True
 
 
 def _keep_page(context, ob):
-    """The tag's page stays up when its Dynamic or Soft Body setting turns it into another of the four."""
+    """The tag's page stays up when Soft Body or Balloon turns a cloth into another of the three."""
     wm = context.window_manager
     s = getattr(wm, "b4d_am_subject", "")
     if s.startswith(f"OTAG:{ob.name}:"):
@@ -803,12 +1115,94 @@ def _keep_page(context, ob):
             wm.b4d_am_subject = f"OTAG:{ob.name}:{now}"
 
 
-# --- the tag's page --------------------------------------------------------------------------------------------------
-def _row(col, data, prop, text=None, active=True, **kw):
+# --- the tag's pages -------------------------------------------------------------------------------------------------
+RIGID_TABS = [("BASIC", "Basic", ""), ("DYNAMICS", "Dynamics", ""), ("COLLIDER", "Collider", ""),
+              ("MASS", "Mass", ""), ("FORCES", "Forces", ""), ("CACHE", "Cache", "")]
+CLOTH_TABS = [("BASIC", "Basic", ""), ("SURFACE", "Surface", ""), ("SOFT", "Soft Body", ""), ("FORCES", "Forces", ""),
+              ("MIX", "Mix Animation", ""), ("PLASTIC", "Plastic Deformation", ""), ("BALLOON", "Balloon", ""),
+              ("CACHE", "Cache", "")]
+COLLIDER_TABS = [("BASIC", "Basic", ""), ("TAG", "Tag", "")]
+TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS)]
+
+
+def _row(col, b, name, show=True, active=True, indent=False, **kw):
+    """One row as its spec says; a row Blender can't do is greyed out (its tooltip says why)."""
+    if not show:
+        return None
     r = col.row()
+    if indent:
+        r = r.split(factor=0.06)
+        r.label(text="")
+        r = r.row()
+    spec = SPEC[name]
+    r.enabled = spec[5]
     r.active = active
-    r.prop(data, prop, text=text if text is not None else data.bl_rna.properties[prop].name, **kw)
+    if spec[2] == "S" and name.endswith("map") and b.id_data.vertex_groups and spec[5]:
+        r.prop_search(b, name, b.id_data, "vertex_groups", text=spec[1])
+    else:
+        kw.setdefault("text", spec[1])
+        r.prop(b, name, **kw)
     return r
+
+
+def _heading(col, text):
+    col.separator()
+    col.label(text=text)
+
+
+def _greyed_button(col, text, icon="NONE"):
+    r = col.row()
+    r.enabled = False
+    r.operator("blenda4d.dyn_unavailable", text=text, icon=icon)
+
+
+def _forces_rows(col, ob, b, mode_prop):
+    _row(col, b, mode_prop)
+    box = col.column(align=True)
+    for n in forces_list(ob):
+        r = box.row(align=True)
+        r.label(text=n, icon="FORCE_WIND")
+        op = r.operator("blenda4d.dyn_force", text="", icon="X", emboss=False)
+        op.name, op.field, op.drop = ob.name, n, True
+    box.operator_menu_enum("blenda4d.dyn_force_add", "field", text="Objects: Add", icon="ADD")
+
+
+def _cache_rows(col, ob, b, rigid):
+    _heading(col, "Cache")
+    baked = _baked(ob, bpy.context.scene)
+    r = col.row()
+    r.enabled = False
+    r.label(text="Cache Mode: on, plays the kept frames" if baked else "Cache Mode: off, worked out as it plays",
+            icon="CHECKBOX_HLT" if baked else "CHECKBOX_DEHLT")
+    _row(col, b, "cache_location", active=not rigid)
+    if rigid and b.cache_location == "EXTERNAL":
+        col.label(text="Rigid bodies keep their frames in the scene file", icon="INFO")
+    _row(col, b, "cache_path")
+    _row(col, b, "cache_scale")
+    r = col.row(align=True)
+    r.operator("blenda4d.dyn_bake", text="Cache Object").what = "OBJECT"
+    r.operator("blenda4d.dyn_bake", text="Cache Scene").what = "ALL"
+    r = col.row(align=True)
+    r.operator("blenda4d.dyn_bake", text="Clear Object Cache").what = "CLEAR_OBJECT"
+    r.operator("blenda4d.dyn_bake", text="Clear Scene Cache").what = "CLEAR_ALL"
+    _heading(col, "Playback")
+    _row(col, b, "cache_use_anim")
+    _row(col, b, "cache_frame", show=b.cache_use_anim)
+    _row(col, b, "cache_offset")
+    _row(col, b, "cache_speed")
+    _row(col, b, "cache_mode")
+    _greyed_button(col, "Remapping Curve")
+    _greyed_button(col, "Convert Object Cache to Alembic")
+    _greyed_button(col, "Convert Scene Cache to Alembic")
+
+
+def _basic_rows(col, ob, b, key):
+    r = col.row()
+    r.enabled = False
+    r.label(text=f"Name: {NEW_TAGS[key][1]}")
+    _row(col, b, "expose")
+    _row(col, b, "priority")
+    _row(col, b, "enabled")
 
 
 def page(col, ob, key):
@@ -816,101 +1210,172 @@ def page(col, ob, key):
         from . import moclone_dyn
         moclone_dyn.page(col, ob)
         return
-    if not tagged(ob):                            # a rigid body Blender made: show it as ours from now on
-        col.operator("blenda4d.dyn_adopt", text="Use the Full Settings", icon="RIGID_BODY").name = ob.name
+    if not tagged(ob):                            # Blender's own rigid body or cloth: show it as ours from now on
+        col.operator("blenda4d.dyn_adopt", text="Use the Full Settings", icon=NEW_TAGS.get(key, ("",) * 3)[2]
+                     or "PHYSICS").name = ob.name
         return
     b, wm, sc = ob.b4d_body, bpy.context.window_manager, bpy.context.scene
-    tabs = col.row(align=True)
-    tabs.use_property_split = False                       # tab buttons across the page, as on other tags
-    tabs.prop(wm, "b4d_dyn_tab", expand=True)
+    tabs = {"RIGID": RIGID_TABS, "COLLIDER": COLLIDER_TABS}.get(b.role, CLOTH_TABS)
+    tab = wm.b4d_dyn_tab if wm.b4d_dyn_tab in [t[0] for t in tabs] else "BASIC"
+    grid = col.grid_flow(row_major=True, columns=4 if len(tabs) > 6 else len(tabs), even_columns=True, align=True)
+    grid.use_property_split = False                       # tab buttons, not label + value rows
+    for t, label, _d in tabs:                     # the page shown stays pressed even when it came from a tag
+        if t == tab and wm.b4d_dyn_tab != t:          # whose pages are named otherwise
+            grid.operator("blenda4d.dyn_tab", text=label, depress=True).tab = t
+        else:
+            grid.prop_enum(wm, "b4d_dyn_tab", t, text=label)
     col.separator()
-    tab = wm.b4d_dyn_tab
-    soft = b.soft == "POLYS"
-    moving = b.dynamic == "ON"
+    if tab == "BASIC":
+        _basic_rows(col, ob, b, key)
+    elif b.role == "COLLIDER":
+        _row(col, b, "enabled", text="Use Collider")
+        _row(col, b, "k_shape")
+        _row(col, b, "k_accuracy", show=b.k_shape == "HULL")
+        _row(col, b, "k_bounce")
+        _row(col, b, "k_friction", slider=True)
+        _row(col, b, "k_sticky")
+        _row(col, b, "k_side")
+        _heading(col, "Preprocess")
+        _row(col, b, "k_open", show=b.k_shape == "MESH")
+        _row(col, b, "k_thickness", show=b.k_shape == "MESH", active=b.k_open != "OFF")
+        _row(col, b, "k_position", show=b.k_shape == "MESH", active=b.k_open != "OFF")
+        _row(col, b, "k_liquid_only", show=b.k_shape == "MESH")
+        _heading(col, "Exclude Polygons")
+        r = col.row(align=True)
+        r.enabled = False
+        for t in ("Set", "Clear", "Show"):
+            r.operator("blenda4d.dyn_unavailable", text=t)
+        _row(col, b, "k_draw_exclude")
+    elif b.role == "RIGID":
+        _rigid_page(col, ob, b, sc, tab)
+    else:
+        _cloth_page(col, ob, b, sc, tab)
+
+
+def _rigid_page(col, ob, b, sc, tab):
     if tab == "DYNAMICS":
-        col.prop(b, "enabled")
-        col.prop(b, "dynamic")
+        _row(col, b, "trigger")
+        _row(col, b, "trigger_speed", show=b.trigger == "COLLISION")
+        _row(col, b, "use_velocity")
+        for n in ("local_velocity", "direction", "speed", "shoot_at"):
+            _row(col, b, n, indent=True, active=b.use_velocity and (n == "shoot_at" or b.shoot_at is None
+                                                                    or n == "speed"))
+        _row(col, b, "use_spin")
+        for n in ("local_spin", "spin_axis", "spin_speed"):
+            _row(col, b, n, indent=True, active=b.use_spin)
+        _row(col, b, "draw")
+        _heading(col, "Deactivation")
+        for n in ("sleep_linear", "sleep_angular", "sleep_strength", "sleep_timer"):
+            _row(col, b, n)
+        _heading(col, "Damping")
+        _row(col, b, "damping_override")
+        _row(col, b, "linear_damping", active=b.damping_override)
+        _row(col, b, "angular_damping", active=b.damping_override)
+        _heading(col, "Init State")
+        col.label(text=f"Init State: {'Set' if ob.get('b4d_dyn_initial') is not None else 'Not set'}")
         r = col.row(align=True)
-        r.operator("blenda4d.dyn_initial", text="Set Initial State").clear = False
-        r.operator("blenda4d.dyn_initial", text="Clear Initial State").clear = True
-        col.separator()
-        _row(col, b, "trigger", active=moving and not soft)
-        _row(col, b, "use_velocity", active=moving and not soft)
-        _row(col, b, "velocity", active=moving and not soft and b.use_velocity)
-        _row(col, b, "local_velocity", active=moving and not soft and b.use_velocity)
-        col.separator()
-        _row(col, b, "sleep_linear", active=moving and not soft)
-        _row(col, b, "sleep_angular", active=moving and not soft)
-    elif tab == "COLLISION":
-        _row(col, b, "inherit", active=not soft)
-        _row(col, b, "self_collisions", active=soft)
-        _row(col, b, "use_deformed", active=not soft)
-        col.prop(b, "shape")
-        col.prop(b, "size_increment")
-        r = col.row(align=True)
-        r.prop(b, "use_margin", text="")
-        sub = r.row()
-        sub.active = b.use_margin
-        sub.prop(b, "margin")
-        col.prop(b, "bounce", slider=True)
-        col.prop(b, "friction", slider=True)
-        col.prop(b, "collision_noise", slider=True)
+        r.operator("blenda4d.dyn_initial", text="Set").clear = False
+        r.operator("blenda4d.dyn_initial", text="Clear").clear = True
+        _row(col, b, "init_velocity")
+    elif tab == "COLLIDER":
+        for n in ("friction", "bounce", "stickiness", "search_radius"):
+            _row(col, b, n)
+        _row(col, b, "shape")
+        _row(col, b, "mesh_margin", show=b.shape == "MESH")
+        _row(col, b, "side", show=b.shape == "MESH")
+        _row(col, b, "accuracy", show=b.shape in ("AUTO", "HULL"))
+        _row(col, b, "merge_level")
+        _row(col, b, "use_deformed")
     elif tab == "MASS":
-        col.prop(b, "mass_use")
-        if b.mass_use == "DENSITY":
-            col.prop(b, "density")
-        elif b.mass_use == "MASS":
-            col.prop(b, "mass")
-        col.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
-    elif tab == "FORCE":
-        _row(col, b, "linear_damping", active=not soft, slider=True)
-        _row(col, b, "angular_damping", active=not soft, slider=True)
+        _row(col, b, "mass_use")
+        _row(col, b, "mass", show=b.mass_use == "MASS")
+        _row(col, b, "density", show=b.mass_use == "DENSITY")
+        _row(col, b, "rotational_mass")
+        _row(col, b, "hollow")
+        _row(col, b, "custom_center")
+        _row(col, b, "center", indent=True, show=b.custom_center)
+        r = col.row()
+        r.enabled = False
+        r.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
+    elif tab == "FORCES":
+        _row(col, b, "follow_pos")
+        _row(col, b, "follow_pos_damp", indent=True)
+        _row(col, b, "follow_pos_recoil", indent=True)
+        _row(col, b, "follow_rot")
+        _row(col, b, "follow_rot_damp", indent=True)
+        _row(col, b, "follow_rot_recoil", indent=True)
+        _heading(col, "Aerodynamics")
+        _row(col, b, "drag")
+        _row(col, b, "lift")
         col.separator()
-        col.label(text="Forces")
-        _row(col, b, "use_forces", active=soft)
-        box = col.column(align=True)
-        box.active = soft
-        for n in forces_list(ob):
-            r = box.row(align=True)
-            r.label(text=n, icon="FORCE_WIND")
-            op = r.operator("blenda4d.dyn_force", text="", icon="X", emboss=False)
-            op.name, op.field, op.drop = ob.name, n, True
-        r = box.row()
-        r.operator_menu_enum("blenda4d.dyn_force_add", "field", text="Add Force", icon="ADD")
-        if not soft:
-            col.label(text="Force fields push every Rigid Body", icon="INFO")
-        col.separator()
-        col.label(text="Aerodynamics")
-        _row(col, b, "drag", active=soft, slider=True)
-    elif tab == "SOFT":
-        col.prop(b, "soft")
-        body = col.column()
-        body.active = soft
-        body.prop_search(b, "mass_map", ob, "vertex_groups") if ob.vertex_groups else body.prop(b, "mass_map")
-        body.prop(b, "accurate")
-        body.separator()
-        body.label(text="Springs")
-        for p, d in (("structural", "structural_damping"), ("shear", "shear_damping"), ("flexion", "flexion_damping")):
-            body.prop(b, p)
-            body.prop(b, d)
-        body.prop(b, "rest_length")
-        body.separator()
-        body.label(text="Shape Conservation")
-        body.prop(b, "stiffness")
-        body.separator()
-        body.label(text="Pressure")
-        body.prop(b, "pressure")
-        body.prop(b, "volume_conservation")
+        _forces_rows(col, ob, b, "use_forces")
+        _row(col, b, "pyro")
     elif tab == "CACHE":
-        baked = _baked(ob, sc)
-        r = col.row(align=True)
-        r.operator("blenda4d.dyn_bake", text="Bake Object", icon="FILE_TICK").what = "OBJECT"
-        r.operator("blenda4d.dyn_bake", text="Clear Object Cache", icon="TRASH").what = "CLEAR_OBJECT"
-        r = col.row(align=True)
-        r.operator("blenda4d.dyn_bake", text="Bake All", icon="FILE_TICK").what = "ALL"
-        r.operator("blenda4d.dyn_bake", text="Clear All Caches", icon="TRASH").what = "CLEAR_ALL"
-        col.label(text="Baked: plays from the cache" if baked else "Not baked: worked out as it plays",
-                  icon="CHECKMARK" if baked else "INFO")
+        _cache_rows(col, ob, b, True)
+
+
+def _cloth_page(col, ob, b, sc, tab):
+    if tab == "SURFACE":
+        for n in ("bendiness", "bend_map", "stretchiness", "stretch_map", "c_bounce", "c_friction", "c_friction_map",
+                  "c_sticky", "thickness", "thick_map", "target", "target_map", "target_min", "c_mass", "mass_map",
+                  "mass_min", "c_side", "diagonals"):
+            _row(col, b, n, indent=n.endswith("map"), active=n != "target_min" or bool(b.target_map))
+        _heading(col, "Damping")
+        _row(col, b, "c_damp_override")
+        for n in ("c_damp", "c_damp_map", "c_damp_min"):
+            _row(col, b, n, indent=n.endswith("map"), active=b.c_damp_override)
+        _heading(col, "Tearing")
+        _row(col, b, "tear")
+        for n in ("tear_past", "tear_map", "tear_min", "tear_guide"):
+            _row(col, b, n, indent=n.endswith("map"), active=b.tear)
+    elif tab == "SOFT":
+        _row(col, b, "soft_body")
+        on = b.soft_body
+        for n in ("pole_draw", "softness", "soft_map", "pole_target", "pole_target_map", "pole_target_min"):
+            _row(col, b, n, indent=n.endswith("map"), active=on)
+        _heading(col, "Tearing")
+        _row(col, b, "pole_tear", active=on)
+        for n in ("pole_tear_dir", "pole_tear_past", "pole_tear_map", "pole_tear_min"):
+            _row(col, b, n, indent=n.endswith("map"), active=on and b.pole_tear)
+        _heading(col, "Create")
+        r = col.row()
+        r.active = on
+        r.operator("blenda4d.dyn_refresh", text="Refresh")
+        for n in ("max_poles", "max_poles_map", "pole_min", "pole_min_map", "pole_max", "pole_max_map", "spread",
+                  "spread_map", "pole_density", "pole_density_map", "shoot_side", "hit_side", "pole_seed"):
+            _row(col, b, n, indent=n.endswith("map"), active=on)
+        _greyed_button(col, "Direction (Fields)")
+    elif tab == "FORCES":
+        _row(col, b, "c_drag")
+        _row(col, b, "c_lift")
+        col.separator()
+        _forces_rows(col, ob, b, "c_use_forces")
+        _row(col, b, "c_pyro")
+    elif tab == "MIX":
+        _row(col, b, "pins")
+        for n in ("influence", "pin_map", "pin_map_scale"):
+            _row(col, b, n, indent=n.endswith("map"), active=b.pins)
+        _row(col, b, "pull")
+        for n in ("pull_strength", "pull_map", "pull_map_scale"):
+            _row(col, b, n, indent=n.endswith("map"), active=b.pull)
+        _row(col, b, "follow_shape")
+    elif tab == "PLASTIC":
+        for grp in ("bend", "stretch"):
+            _row(col, b, f"{grp}_deform")
+            for n in (f"{grp}_past", f"{grp}_past_map", f"{grp}_strength", f"{grp}_strength_map", f"{grp}_hard",
+                      f"{grp}_hard_map"):
+                _row(col, b, n, indent=True)
+        _heading(col, "Soft Body Pole Deformation")
+        _row(col, b, "pole_deform")
+        for n in ("pole_deform_dir", "pole_past", "pole_past_map", "pole_strength", "pole_strength_map",
+                  "pole_hard", "pole_hard_map"):
+            _row(col, b, n, indent=True)
+    elif tab == "BALLOON":
+        _row(col, b, "balloon")
+        for n in ("overpressure", "expansion", "pressure_map", "stretch_influence"):
+            _row(col, b, n, active=b.balloon)
+    elif tab == "CACHE":
+        _cache_rows(col, ob, b, False)
 
 
 def _baked(ob, scene):
@@ -921,7 +1386,7 @@ def _baked(ob, scene):
     return bool(w and w.point_cache.is_baked)
 
 
-# --- the project's Dynamics settings ---------------------------------------------------------------------------------
+# --- the project's Simulation settings: the page -------------------------------------------------------------------
 def _world_changed(self, context):
     sc = context.scene
     if _busy[0]:
@@ -932,78 +1397,192 @@ def _world_changed(self, context):
             sync(ob, sc)
 
 
+_SCENE = [
+    # (name, label, kind, default, options, ok, description[, min, max])
+    ("b4d_dyn_device", "Device", "E", "CPU", [("CPU", "CPU", ""), ("GPU", "GPU", "")], False,
+     "What works the simulation out"),
+    ("b4d_dyn_gravity", "Gravity", "F", 0.0, None, True,
+     "A pull straight down for every body, on top of the Gravity objects' (m/s per second; Gravity in Blender)"),
+    ("b4d_dyn_air", "Air Density", "F", 1.0, None, True, "How thick the air is: scales every body's Drag; 0: none"),
+    ("b4d_dyn_time_scale", "Time Scale", "F", 1.0, None, True,
+     "1: real time; below 1 slow motion (Speed in Blender)"),
+    ("b4d_dyn_scale", "Scene Scale", "L", 1.0, None, False, "The size the simulation is tuned for"),
+    ("b4d_dyn_before_gen", "Simulate Before Generators", "B", False, None, False,
+     "Work it out before generators, so nothing lags a frame"),
+    ("b4d_dyn_project_range", "Project Frame Range", "B", True, None, True,
+     "Simulate over the project's frames (off: Start Frame to End Frame)"),
+    ("b4d_dyn_start", "Start Frame", "I", 1, None, True, "The first frame simulated"),
+    ("b4d_dyn_end", "End Frame", "I", 250, None, True, "The last frame simulated"),
+    ("b4d_dyn_steps", "Substeps", "I", 5, None, True,
+     "Steps in each frame: more for fast or small bodies and firmer cloth (Substeps and Quality in Blender)",
+     1, 200),
+    ("b4d_dyn_iterations", "Iterations", "I", 10, None, True,
+     "How often each step settles its contacts: stacks hold firmer (Solver Iterations in Blender)", 0, 1000),
+    ("b4d_dyn_smoothing", "Smoothing Iterations", "I", 0, None, False, "Extra passes that calm jitter", 0, 1000),
+    ("b4d_dyn_damping", "Damping", "P", 3.0, None, True, "Speed every body loses as it moves (Damping in Blender)"),
+    ("b4d_dyn_vclamp", "Velocity Clamp", "E", "OFF",
+     [("OFF", "Off", ""), ("SCENE", "Scene Scaling", ""), ("ABSOLUTE", "Absolute", ""),
+      ("RADIUS", "Collision Radius", "")], False, "Caps how fast points may move"),
+    ("b4d_dyn_aclamp", "Acceleration Clamp", "E", "OFF", [("OFF", "Off", ""), ("SCENE", "Scene Scaling", "")], False,
+     "Caps how sharply points may speed up"),
+    ("b4d_dyn_passes", "Passes", "I", 1, None, True,
+     "Collision checks in each frame; 0: cloth only meets colliders, never itself (Collision Quality in Blender)",
+     0, 1000),
+    ("b4d_dyn_extra", "Extra Iterations", "I", 0, None, False, "More settling of contacts already found", 0, 100),
+    ("b4d_dyn_end_pass", "End Frame Pass", "I", 0, None, False, "One more collision check as each frame ends", 0, 10),
+    ("b4d_dyn_restrict", "Restrict Movement On Contacts", "B", False, None, False,
+     "Stop moves that would go through something"),
+    ("b4d_dyn_priority", "Collision Priority", "E", "NONE",
+     [("NONE", "None", ""), ("COLLIDERS", "Collision Objects", ""), ("DYNAMIC", "Dynamic Objects", "")], False,
+     "Which contacts win when they disagree"),
+    ("b4d_dyn_noise", "Collision Noise", "P", 0.0, None, True,
+     "Every contact a little different, so alike bodies part ways"),
+    ("b4d_dyn_show", "Enable", "B", False, None, True, "Draw the simulation's helpers"),
+    ("b4d_dyn_show_particles", "Particles", "B", False, None, False, "Draw every simulated point"),
+    ("b4d_dyn_show_radius", "Collision Radius", "B", False, None, False, "Draw each point's reach"),
+    ("b4d_dyn_show_ropes", "Rope Orientations", "B", False, None, False, "Draw rope segments"),
+    ("b4d_dyn_show_stretch", "Stretch Constraints", "B", False, None, False, "Draw edge springs"),
+    ("b4d_dyn_show_bend", "Bend Constraints", "B", False, None, False, "Draw fold springs"),
+    ("b4d_dyn_show_poles", "Pole Constraints", "B", False, None, False, "Draw Soft Body poles"),
+    ("b4d_dyn_show_connectors", "Connectors", "B", False, None, False, "Draw connectors"),
+    ("b4d_dyn_show_centers", "Rigid Body Centers", "B", False, None, True, "Draw each body's centre (its axes)"),
+    ("b4d_dyn_show_shapes", "Rigid Body Shapes", "B", True, None, True,
+     "Draw each body's collision shape (Bounds in Blender)"),
+]
+SCENE_SPEC = {r[0]: r for r in _SCENE}
+SIM_TABS = [("SCENE", "Scene", ""), ("SIMULATION", "Simulation", "")]
+
+
+def _scene_prop(r):
+    name, label, kind, default, options, ok, desc = r[:7]
+    kw = dict(name=label, description=desc + ("" if ok else "." + NA), update=_world_changed)
+    if kind == "E":
+        kw.update(items=options, default=default)
+    elif kind == "P":
+        kw.update(default=default, subtype="PERCENTAGE", min=0.0, soft_max=100.0)
+    elif kind == "L":
+        kw.update(default=default, unit="LENGTH", min=0.0)
+    else:
+        kw.update(default=default)
+    if kind == "I":
+        kw.update(min=r[7] if len(r) > 7 else 0, max=r[8] if len(r) > 8 else 2 ** 31 - 1)
+    if kind == "F":
+        kw.update(min=0.0)
+    return getattr(bpy.props, _KIND[kind])(**kw)
+
+
+def _srow(col, sc, name, show=True, active=True, indent=False):
+    if not show:
+        return
+    r = col.row()
+    if indent:
+        r = r.split(factor=0.06)
+        r.label(text="")
+        r = r.row()
+    r.enabled = SCENE_SPEC[name][5]
+    r.active = active
+    r.prop(sc, name)
+
+
 def page_project(layout, context):
-    """The Dynamics part of the Project page (nothing selected)."""
+    """The Simulation part of the Project page (nothing selected): the Scene and Simulation tabs."""
     sc = context.scene
-    if not hasattr(sc, "b4d_dyn_enabled"):
+    if not hasattr(sc, "b4d_dyn_steps"):
         return False
+    wm = context.window_manager
     c = layout.column()
+    c.use_property_split = True
     c.separator()
-    c.label(text="Dynamics")
-    c.prop(sc, "b4d_dyn_enabled")
-    body = c.column()
-    body.active = sc.b4d_dyn_enabled
-    body.prop(sc, "b4d_dyn_time_scale")
-    n = len(gravities(sc))
-    body.label(text=f"Gravity: {n} Gravity object{'s' if n != 1 else ''} in the scene" if n else
-               "No Gravity object: bodies float (Create > Particles > Gravity)", icon="FORCE_FORCE")
-    body.prop(sc, "b4d_dyn_density")
-    body.prop(sc, "b4d_dyn_air")
-    body.separator()
-    body.label(text="Cache")
-    r = body.row(align=True)
-    r.operator("blenda4d.dyn_bake", text="Bake", icon="FILE_TICK").what = "ALL"
-    r.operator("blenda4d.dyn_bake", text="Clear Cache", icon="TRASH").what = "CLEAR_ALL"
-    body.separator()
-    body.label(text="Expert")
-    body.prop(sc, "b4d_dyn_margin")
-    body.prop(sc, "b4d_dyn_seed")
-    body.prop(sc, "b4d_dyn_steps")
-    body.prop(sc, "b4d_dyn_iterations")
-    body.separator()
-    body.label(text="Visualization")
-    body.prop(sc, "b4d_dyn_show")
-    r = body.row()
-    r.active = sc.b4d_dyn_show
-    r.prop(sc, "b4d_dyn_show_shapes")
+    c.label(text="Simulation")
+    r = c.row(align=True)
+    r.use_property_split = False
+    r.prop(wm, "b4d_sim_tab", expand=True)
+    c.separator()
+    if wm.b4d_sim_tab == "SCENE":
+        _srow(c, sc, "b4d_dyn_device")
+        _srow(c, sc, "b4d_dyn_gravity")
+        n = len(gravities(sc))
+        r = c.row()
+        r.enabled = False
+        r.label(text=f"Plus {n} Gravity object{'s' if n != 1 else ''}" if n else
+                "No Gravity object (Create > Particles > Gravity)", icon="FORCE_FORCE")
+        for n in ("b4d_dyn_air", "b4d_dyn_time_scale", "b4d_dyn_scale", "b4d_dyn_before_gen",
+                  "b4d_dyn_project_range"):
+            _srow(c, sc, n)
+        _srow(c, sc, "b4d_dyn_start", active=not sc.b4d_dyn_project_range)
+        _srow(c, sc, "b4d_dyn_end", active=not sc.b4d_dyn_project_range)
+        _heading(c, "Elements")
+        els = [o for o in sc.objects if tagged(o)]
+        for o in els[:12]:
+            c.label(text=f"{o.name}: {NEW_TAGS[key_of(o)][1]}", icon=NEW_TAGS[key_of(o)][2])
+        if len(els) > 12:
+            c.label(text=f"and {len(els) - 12} more")
+        if not els:
+            c.label(text="No simulation tags in the scene")
+        _heading(c, "Forces")
+        fs = [o for o in sc.objects if (o.field is not None and o.field.type != "NONE" and not o.get("b4d_internal"))
+              or o.get("b4d_type") == GRAVITY]
+        for o in fs[:12]:
+            c.label(text=o.name, icon="FORCE_FORCE")
+        if not fs:
+            c.label(text="No forces in the scene")
+        _heading(c, "Cache")
+        r = c.row(align=True)
+        r.operator("blenda4d.dyn_bake", text="Cache Scene").what = "ALL"
+        r.operator("blenda4d.dyn_bake", text="Clear Scene Cache").what = "CLEAR_ALL"
+    else:
+        for n in ("b4d_dyn_steps", "b4d_dyn_iterations", "b4d_dyn_smoothing", "b4d_dyn_damping", "b4d_dyn_vclamp",
+                  "b4d_dyn_aclamp"):
+            _srow(c, sc, n)
+        _heading(c, "Collisions")
+        for n in ("b4d_dyn_passes", "b4d_dyn_extra", "b4d_dyn_end_pass", "b4d_dyn_restrict", "b4d_dyn_priority",
+                  "b4d_dyn_noise"):
+            _srow(c, sc, n)
+        _heading(c, "Draw")
+        _srow(c, sc, "b4d_dyn_show")
+        for n in ("b4d_dyn_show_particles", "b4d_dyn_show_radius", "b4d_dyn_show_ropes", "b4d_dyn_show_stretch",
+                  "b4d_dyn_show_bend", "b4d_dyn_show_poles", "b4d_dyn_show_connectors", "b4d_dyn_show_centers",
+                  "b4d_dyn_show_shapes"):
+            _srow(c, sc, n, active=sc.b4d_dyn_show, indent=True)
     return True
 
 
 # --- operators -------------------------------------------------------------------------------------------------------
 class BLENDA4D_OT_dyn_bake(bpy.types.Operator):
-    """Save the simulation's frames so it plays (and renders) from them, or throw them away"""
+    """Keep the simulation's frames so it plays (and renders) from them, or throw them away"""
     bl_idname = "blenda4d.dyn_bake"
-    bl_label = "Bake Dynamics"
+    bl_label = "Cache Simulation"
     bl_options = {"REGISTER"}
-    what: bpy.props.EnumProperty(items=[("ALL", "Bake All", ""), ("CLEAR_ALL", "Clear All Caches", ""),
-                                        ("OBJECT", "Bake Object", ""), ("CLEAR_OBJECT", "Clear Object Cache", "")],
+    what: bpy.props.EnumProperty(items=[("ALL", "Cache Scene", ""), ("CLEAR_ALL", "Clear Scene Cache", ""),
+                                        ("OBJECT", "Cache Object", ""), ("CLEAR_OBJECT", "Clear Object Cache", "")],
                                  options={"SKIP_SAVE"})
 
     @classmethod
     def description(cls, context, props):
-        return {"ALL": "Work every body out over the scene's frames and keep them (Bake All Dynamics in Blender)",
+        return {"ALL": "Work every simulation in the scene out and keep its frames (Bake All Dynamics in Blender)",
                 "CLEAR_ALL": "Throw every kept frame away, so the simulation is worked out again as it plays",
-                "OBJECT": "Keep this Soft Body's frames (rigid bodies are kept all together)",
-                "CLEAR_OBJECT": "Throw this Soft Body's kept frames away"}.get(props.what, "")
+                "OBJECT": "Keep this one's frames (Blender keeps every rigid body's frames together)",
+                "CLEAR_OBJECT": "Throw this one's kept frames away"}.get(props.what, "")
 
     def execute(self, context):
         sc = context.scene
         sync_world(sc)
         ob = context.object
         m = ob.modifiers.get(SOFT_MOD) if ob is not None and self.what in ("OBJECT", "CLEAR_OBJECT") else None
-        if self.what in ("OBJECT", "CLEAR_OBJECT") and (m is None or m.type != "CLOTH"):
-            self.what = "ALL" if self.what == "OBJECT" else "CLEAR_ALL"
         frame = sc.frame_current
-        if self.what == "ALL":
+        if self.what in ("OBJECT", "CLEAR_OBJECT") and (m is None or m.type != "CLOTH"):
+            w = sc.rigidbody_world
+            if w is None:
+                return {"CANCELLED"}
+            with context.temp_override(point_cache=w.point_cache):
+                bpy.ops.ptcache.bake(bake=True) if self.what == "OBJECT" else bpy.ops.ptcache.free_bake()
+        elif self.what == "ALL":
             bpy.ops.ptcache.bake_all(bake=True)
         elif self.what == "CLEAR_ALL":
             bpy.ops.ptcache.free_bake_all()
         else:
             with context.temp_override(point_cache=m.point_cache):
-                if self.what == "OBJECT":
-                    bpy.ops.ptcache.bake(bake=True)
-                else:
-                    bpy.ops.ptcache.free_bake()
+                bpy.ops.ptcache.bake(bake=True) if self.what == "OBJECT" else bpy.ops.ptcache.free_bake()
         sc.frame_set(frame)
         return {"FINISHED"}
 
@@ -1012,7 +1591,7 @@ class BLENDA4D_OT_dyn_initial(bpy.types.Operator):
     """Set: the selected bodies start where the simulation has them now (a stack that has settled, say).
     Clear: back to where they started before"""
     bl_idname = "blenda4d.dyn_initial"
-    bl_label = "Initial State"
+    bl_label = "Init State"
     bl_options = {"REGISTER", "UNDO"}
     clear: bpy.props.BoolProperty(options={"SKIP_SAVE"})
 
@@ -1038,7 +1617,7 @@ class BLENDA4D_OT_dyn_initial(bpy.types.Operator):
 
 
 class BLENDA4D_OT_dyn_adopt(bpy.types.Operator):
-    """Show this rigid body with the tag's full settings (it keeps its mass, bounce and friction)"""
+    """Show this with the tag's full settings (a rigid body keeps its mass, bounciness and friction)"""
     bl_idname = "blenda4d.dyn_adopt"
     bl_label = "Use the Full Settings"
     bl_options = {"REGISTER", "UNDO"}
@@ -1046,16 +1625,64 @@ class BLENDA4D_OT_dyn_adopt(bpy.types.Operator):
 
     def execute(self, context):
         ob = bpy.data.objects.get(self.name)
-        if ob is None or ob.rigid_body is None:
+        if ob is None:
             return {"CANCELLED"}
-        key = key_of(ob)
-        rb = ob.rigid_body
         b = ob.b4d_body
+        rb = ob.rigid_body
         _busy[0] = True
-        b.bounce, b.friction, b.mass_use, b.mass = rb.restitution * 100.0, rb.friction * 100.0, "MASS", rb.mass
-        b.tagged, b.dynamic, b.soft = True, *PRESET[key]
+        if rb is not None:
+            key = key_of(ob)
+            b.bounce, b.friction, b.mass_use, b.mass = rb.restitution, rb.friction, "MASS", rb.mass
+            b.k_bounce, b.k_friction = rb.restitution, min(rb.friction * 100.0, 100.0)
+        elif _plain_cloth(ob):
+            key = "CLOTH"
+            for m in _plain_cloth(ob):
+                ob.modifiers.remove(m)
+        else:
+            _busy[0] = False
+            return {"CANCELLED"}
+        b.tagged = True
+        _preset(b, key)
         _busy[0] = False
         sync(ob, context.scene)
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_dyn_refresh(bpy.types.Operator):
+    """Build the poles again after the shape or the maps changed"""
+    bl_idname = "blenda4d.dyn_refresh"
+    bl_label = "Refresh"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        ob = context.object
+        if not tagged(ob):
+            return {"CANCELLED"}
+        sync(ob, context.scene)
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_dyn_unavailable(bpy.types.Operator):
+    """Blender's physics can't do this yet"""
+    bl_idname = "blenda4d.dyn_unavailable"
+    bl_label = "Not Available"
+
+    @classmethod
+    def poll(cls, context):
+        return False
+
+    def execute(self, context):
+        return {"CANCELLED"}
+
+
+class BLENDA4D_OT_dyn_tab(bpy.types.Operator):
+    """Show this page of the tag"""
+    bl_idname = "blenda4d.dyn_tab"
+    bl_label = "Page"
+    tab: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        context.window_manager.b4d_dyn_tab = self.tab
         return {"FINISHED"}
 
 
@@ -1068,7 +1695,7 @@ def _field_items(self, context):
 
 
 class BLENDA4D_OT_dyn_force(bpy.types.Operator):
-    """Take this force field out of the list"""
+    """Take this force out of the list"""
     bl_idname = "blenda4d.dyn_force"
     bl_label = "Force List"
     bl_options = {"REGISTER", "UNDO"}
@@ -1091,7 +1718,7 @@ class BLENDA4D_OT_dyn_force(bpy.types.Operator):
 
 
 class BLENDA4D_OT_dyn_force_add(bpy.types.Operator):
-    """Put a force field from the scene in the list"""
+    """Put a force from the scene in the list"""
     bl_idname = "blenda4d.dyn_force_add"
     bl_label = "Add Force"
     bl_options = {"REGISTER", "UNDO"}
@@ -1106,17 +1733,14 @@ class BLENDA4D_OT_dyn_force_add(bpy.types.Operator):
 
 # --- registration ----------------------------------------------------------------------------------------------------
 NEW_TAGS = {"RIGID": ("Simulation", "Rigid Body", "RIGID_BODY", "Rigid body, active"),
-            "SOFT": ("Simulation", "Soft Body", "MOD_SOFT", "Cloth modifier with pressure and inner springs"),
-            "COLLIDER": ("Simulation", "Collider Body", "RIGID_BODY_CONSTRAINT", "Rigid body, passive and animated"),
-            "GHOST": ("Simulation", "Ghost", "GHOST_ENABLED", "Rigid body that nothing collides with")}
+            "SOFT": ("Simulation", "Soft Body", "MOD_SOFT", "Cloth modifier with internal springs"),
+            "CLOTH": ("Simulation", "Cloth", "MOD_CLOTH", "Cloth modifier"),
+            "BALLOON": ("Simulation", "Balloon", "MESH_UVSPHERE", "Cloth modifier with pressure"),
+            "COLLIDER": ("Simulation", "Collider", "RIGID_BODY_CONSTRAINT", "Rigid body, passive and animated")}
 _saved_tags = {}
 
-classes = (B4DBody, BLENDA4D_OT_dyn_bake, BLENDA4D_OT_dyn_initial, BLENDA4D_OT_dyn_adopt, BLENDA4D_OT_dyn_force,
-           BLENDA4D_OT_dyn_force_add)
-
-SCENE_PROPS = ("b4d_dyn_enabled", "b4d_dyn_time_scale", "b4d_dyn_density", "b4d_dyn_air",
-               "b4d_dyn_margin", "b4d_dyn_seed", "b4d_dyn_steps", "b4d_dyn_iterations", "b4d_dyn_show",
-               "b4d_dyn_show_shapes")
+classes = (B4DBody, BLENDA4D_OT_dyn_bake, BLENDA4D_OT_dyn_initial, BLENDA4D_OT_dyn_adopt, BLENDA4D_OT_dyn_refresh,
+           BLENDA4D_OT_dyn_unavailable, BLENDA4D_OT_dyn_tab, BLENDA4D_OT_dyn_force, BLENDA4D_OT_dyn_force_add)
 
 
 @bpy.app.handlers.persistent
@@ -1146,51 +1770,31 @@ def register():
     from . import om_menu, tag_pages
     for c in classes:
         bpy.utils.register_class(c)
-    P, Sc = bpy.props, bpy.types.Scene
-    bpy.types.Object.b4d_body = P.PointerProperty(type=B4DBody)
-    w = dict(update=_world_changed)
-    Sc.b4d_dyn_enabled = P.BoolProperty(name="Enabled", default=True, **w,
-                                        description="Off: nothing moves under the simulation")
-    Sc.b4d_dyn_time_scale = P.FloatProperty(name="Time Scale", default=100.0, min=0.0, soft_max=200.0,
-                                            subtype="PERCENTAGE", **w,
-                                            description="Below 100% the simulation runs in slow motion")
-    Sc.b4d_dyn_density = P.FloatProperty(name="Density", default=1.0, min=0.0, soft_max=20.0, **w,
-                                         description="Mass per litre of every body that uses World Density")
-    Sc.b4d_dyn_air = P.FloatProperty(name="Air Density", default=1.0, min=0.0, soft_max=10.0, **w,
-                                     description="How thick the air is: Soft Bodies with Drag are held back by it")
-    Sc.b4d_dyn_margin = P.FloatProperty(name="Collision Margin", default=0.01, min=0.0, soft_max=0.1, unit="LENGTH",
-                                        step=0.1, **w, description="The skin round every body's collision shape that "
-                                                                   "keeps the simulation steady")
-    Sc.b4d_dyn_seed = P.IntProperty(name="Random Seed", default=0, min=0, **w,
-                                    description="Another number gives every body's Collision Noise another value")
-    Sc.b4d_dyn_steps = P.IntProperty(name="Steps per Frame", default=10, min=1, max=1000, soft_max=100, **w,
-                                     description="Steps worked out within each frame: more for fast, small or many "
-                                                 "bodies (Substeps in Blender)")
-    Sc.b4d_dyn_iterations = P.IntProperty(name="Maximum Solver Iterations per Step", default=10, min=1, max=1000,
-                                          soft_max=100, **w, description="More: stacks and contacts hold more firmly, "
-                                                                         "slower (Solver Iterations in Blender)")
-    Sc.b4d_dyn_show = P.BoolProperty(name="Enable", default=False, **w, description="Draw the simulation's helpers")
-    Sc.b4d_dyn_show_shapes = P.BoolProperty(name="Collision Shapes", default=True, **w,
-                                            description="Draw each body's collision shape round it (Bounds in Blender)")
-    bpy.types.WindowManager.b4d_dyn_tab = P.EnumProperty(items=TABS, default="DYNAMICS", options={"SKIP_SAVE"},
-                                                         name="Page", description="The page of the tag's settings that is shown")
+    bpy.types.Object.b4d_body = bpy.props.PointerProperty(type=B4DBody)
+    for r in _SCENE:
+        setattr(bpy.types.Scene, r[0], _scene_prop(r))
+    WM = bpy.types.WindowManager
+    WM.b4d_dyn_tab = bpy.props.EnumProperty(items=TABS, default="BASIC", options={"SKIP_SAVE"}, name="Page",
+                                            description="The page of the tag's settings that is shown")
+    WM.b4d_sim_tab = bpy.props.EnumProperty(items=SIM_TABS, default="SCENE", options={"SKIP_SAVE"}, name="Page",
+                                            description="The page of the project's Simulation settings that is shown")
     _saved_tags.clear()
     _saved_tags.update(om_menu.TAGS)
     tags = {}
-    for k, t in _saved_tags.items():              # Soft Body after Rigid Body, Ghost after Collider Body
+    for k, t in _saved_tags.items():              # the simulation tags in their menu order, before Cloth Collider
         if k in NEW_TAGS:
             continue
-        if k == "CLOTH":
-            for n in KEYS:
-                tags[n] = NEW_TAGS[n]
+        if k == "COLLISION":
+            tags.update(NEW_TAGS)
         tags[k] = t
+    for k in NEW_TAGS:
+        tags.setdefault(k, NEW_TAGS[k])
     om_menu.TAGS.clear()
     om_menu.TAGS.update(tags)
     for k in KEYS:
         om_menu.HOOKS[k] = (has, add, remove)
         tag_pages.EXTRA_PAGES[k] = (lambda k: lambda col, ob: page(col, ob, k))(k)
-    for k in ("CLOTH", "COLLISION"):
-        om_menu.HOOKS[k] = (_cloth_has, _cloth_add, _cloth_remove)
+    om_menu.HOOKS["COLLISION"] = (_collision_has, _collision_add, _collision_remove)
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
@@ -1206,17 +1810,18 @@ def unregister():
         bpy.app.handlers.load_post.remove(_on_load)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
-    for k in KEYS + ("CLOTH", "COLLISION"):
+    for k in KEYS + ("COLLISION",):
         om_menu.HOOKS.pop(k, None)
         tag_pages.EXTRA_PAGES.pop(k, None)
     if _saved_tags:
         om_menu.TAGS.clear()
         om_menu.TAGS.update(_saved_tags)
-    for n in SCENE_PROPS:
-        if hasattr(bpy.types.Scene, n):
-            delattr(bpy.types.Scene, n)
-    if hasattr(bpy.types.WindowManager, "b4d_dyn_tab"):
-        del bpy.types.WindowManager.b4d_dyn_tab
+    for r in _SCENE:
+        if hasattr(bpy.types.Scene, r[0]):
+            delattr(bpy.types.Scene, r[0])
+    for n in ("b4d_dyn_tab", "b4d_sim_tab"):
+        if hasattr(bpy.types.WindowManager, n):
+            delattr(bpy.types.WindowManager, n)
     if hasattr(bpy.types.Object, "b4d_body"):
         del bpy.types.Object.b4d_body
     for c in reversed(classes):

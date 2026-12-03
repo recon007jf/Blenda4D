@@ -1,5 +1,6 @@
-# Headless test of the Dynamics tags (dynamics.py): every row on the Rigid Body / Soft Body / Collider Body / Ghost
-# pages and on the project's Dynamics settings changes the simulated result (or Blender's setting it drives).
+# Headless test of the simulation tags (dynamics.py): every row Blender can do on the Rigid Body, Collider and Cloth
+# (Soft Body, Balloon) pages and on the project's Simulation settings changes the simulated result (or the Blender
+# setting it drives); every row it can't do is on the page, greyed out.
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/dynamics_engine.py
 import math
 import os
@@ -38,8 +39,7 @@ def clean():
     sc = bpy.context.scene
     sc.render.fps = 30
     sc.frame_start, sc.frame_end = 1, 120
-    sc.b4d_dyn_time_scale = 100.0
-    sc.b4d_dyn_density = 1.0
+    sc.b4d_dyn_time_scale = 1.0
 
 
 def cube(loc=(0, 0, 5), size=1.0, name="Cube", subdiv=0):
@@ -130,34 +130,17 @@ def test_rigid():
     check(ob.rigid_body is not None and ob.rigid_body.type == "ACTIVE", "it is an active rigid body in Blender")
     check(om_menu.has(ob, "RIGID") and not om_menu.has(ob, "COLLIDER"), "the row shows Rigid Body")
     check(ob.modifiers.get(dynamics.HIT_MOD) is None and dynamics.proxy_of(ob) is not None,
-          "a moving body hits soft bodies through a stand-in, no Collision modifier on itself (that crashes Blender)")
+          "a Rigid Body meets cloth through a stand-in, no Collision modifier on itself (that crashes Blender)")
     z = z_after(ob, 90)
-    check(abs(z - 0.5) < 0.05, f"it falls and rests on the Collider Body floor (z {z:.3f})")
+    check(abs(z - 0.5) < 0.05, f"it falls and rests on the Collider floor (z {z:.3f})")
     zp = lambda o: pos(o).z
-    mk = rigid_scene()
-    compare("Enabled", mk, {}, {"enabled": False}, zp)
-    compare("Dynamic Off holds it", mk, {}, {"dynamic": "OFF"}, zp)
-    compare("Trigger On Collision waits", rigid_scene(), {}, {"trigger": "COLLISION"}, zp, frames=30)
-    compare("Linear Velocity Threshold", rigid_scene((0, 0, 30)), {}, {"sleep_linear": 1000.0, "sleep_angular": 1000.0},
-            zp, frames=110)
-    compare("Linear Damping", rigid_scene((0, 0, 30)), {}, {"linear_damping": 60.0}, zp, frames=30)
     px = lambda o: pos(o).x
     py = lambda o: pos(o).y
-    compare("Custom Initial Velocity", rigid_scene((0, 0, 30)), {"velocity": (2.0, 0, 0)},
-            {"velocity": (2.0, 0, 0), "use_velocity": True}, px, frames=30)
-    clean()
-    ob = rigid_scene((0, 0, 30), use_velocity=True, velocity=(2.0, 0, 0))()
-    run(30)
-    check(abs(pos(ob).x - 2.0) < 0.25, f"Initial Linear Velocity 2 m/s carries it about 2 m in 1 s (x {pos(ob).x:.3f})")
-
-    def turned():
-        floor()
-        ob = cube((0, 0, 30))
-        ob.rotation_euler.z = math.radians(90)
-        tag(ob, "RIGID")
-        setp(ob, use_velocity=True, velocity=(2.0, 0, 0))
-        return ob
-    compare("Object Coordinates", turned, {}, {"local_velocity": True}, py, frames=30)
+    mk = rigid_scene()
+    # Basic
+    compare("Enable", mk, {}, {"enabled": False}, zp)
+    # Dynamics
+    compare("Trigger On Collision waits", rigid_scene(), {}, {"trigger": "COLLISION"}, zp, frames=30)
 
     def peak():
         floor(-50)
@@ -167,8 +150,79 @@ def test_rigid():
         ob.keyframe_insert("location", frame=11)
         tag(ob, "RIGID")
         return ob
-    compare("Trigger At Velocity Peak carries the animation on", peak, {}, {"trigger": "PEAK"}, px, frames=40)
-    # Collision
+    compare("Trigger At Maximum Speed carries the animation on", peak, {}, {"trigger": "PEAK"}, px, frames=40)
+    fly = rigid_scene((0, 0, 30), direction=(1.0, 0, 0), speed=2.0)
+    compare("Custom Initial Velocity", fly, {}, {"use_velocity": True}, px, frames=30)
+    clean()
+    ob = rigid_scene((0, 0, 30), use_velocity=True, direction=(1.0, 0, 0), speed=2.0)()
+    run(30)
+    check(abs(pos(ob).x - 2.0) < 0.25, f"Speed 2 m/s along Direction carries it about 2 m in 1 s (x {pos(ob).x:.3f})")
+    compare("Speed", fly, {"use_velocity": True}, {"use_velocity": True, "speed": 5.0}, px, frames=30)
+    compare("Direction", fly, {"use_velocity": True}, {"use_velocity": True, "direction": (0, 1.0, 0)}, py, frames=30)
+
+    def turned():
+        floor()
+        ob = cube((0, 0, 30))
+        ob.rotation_euler.z = math.radians(90)
+        tag(ob, "RIGID")
+        setp(ob, use_velocity=True, direction=(1.0, 0, 0), speed=2.0)
+        return ob
+    compare("Object Coordinates", turned, {}, {"local_velocity": True}, py, frames=30)
+
+    def aimed():
+        floor()
+        bpy.ops.object.empty_add(location=(0, 10, 30))
+        bpy.context.object.name = "Target"
+        ob = cube((0, 0, 30))
+        tag(ob, "RIGID")
+        setp(ob, use_velocity=True, direction=(1.0, 0, 0), speed=3.0)
+        return ob
+    clean()
+    ob = aimed()
+    setp(ob, shoot_at=bpy.data.objects["Target"])
+    run(30)
+    check(pos(ob).y > 2.0 and abs(pos(ob).x) < 0.3, f"Shoot At sends it towards the target ({pos(ob).x:.2f}, "
+          f"{pos(ob).y:.2f})")
+    compare("Linear Velocity Threshold", rigid_scene((0, 0, 30)), {},
+            {"sleep_linear": 1000.0, "sleep_angular": 1000.0}, zp, frames=110)
+    compare("Damping Override + Linear", rigid_scene((0, 0, 30)), {},
+            {"damping_override": True, "linear_damping": 60.0}, zp, frames=30)
+
+    def ball():
+        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0), rotation=(0, math.radians(10), 0))
+        tag(bpy.context.object, "COLLIDER")
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 0.7))
+        ob = bpy.context.object
+        tag(ob, "RIGID")
+        setp(ob, shape="SPHERE", friction=1.0)
+        return ob
+    compare("Angular damping", ball, {"damping_override": True, "angular_damping": 0.0},
+            {"damping_override": True, "angular_damping": 90.0}, px, frames=60)
+    # Collider
+
+    def slope():
+        bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0), rotation=(0, math.radians(20), 0))
+        tag(bpy.context.object, "COLLIDER")
+        ob = cube((0, 0, 0.6))
+        ob.rotation_euler.y = math.radians(20)
+        tag(ob, "RIGID")
+        return ob
+    compare("Friction", slope, {"friction": 0.1}, {"friction": 1.0}, px, frames=60)
+
+    def bouncy():
+        floor()
+        ob = cube((0, 0, 3))
+        tag(ob, "RIGID")
+        bpy.data.objects["Floor"].b4d_body.k_bounce = 1.0
+        return ob
+
+    def top(ob):
+        sc, best = bpy.context.scene, -1e9
+        for fr in range(sc.frame_start + 25, sc.frame_start + 60):
+            sc.frame_set(fr)
+            best = max(best, pos(ob).z)
+        return best
+    compare("Bounciness", bouncy, {"bounce": 0.0}, {"bounce": 1.0}, top, frames=24)
 
     def slab():
         floor()
@@ -176,24 +230,15 @@ def test_rigid():
         ob.scale = (2.0, 2.0, 0.25)       # kept on the object: applied just before, Blender keeps a stale shape
         tag(ob, "RIGID")
         return ob
-    compare("Shape Box -> Ellipsoid", slab, {"shape": "BOX"}, {"shape": "ELLIPSOID"}, zp, frames=90)
-    compare("Shape Off falls through", slab, {"shape": "BOX"}, {"shape": "OFF"}, zp, frames=90)
-    compare("Shape Static Mesh holds it", slab, {"shape": "BOX"}, {"shape": "STATIC_MESH"}, zp, frames=90)
-
-    def lying():
-        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0), rotation=(0, math.radians(15), 0))
-        tag(bpy.context.object, "COLLIDER")
-        ob = cube((0, 0, 0.8))
-        ob.rotation_euler.x = math.radians(90)            # its Z axis lies along the slope's level line
-        tag(ob, "RIGID")
-        setp(ob, friction=100.0)
-        return ob
-    compare("Shape Cylinder Z-Axis rolls", lying, {"shape": "BOX"}, {"shape": "CYLINDER"}, px, frames=60)
-    compare("Shape Cone Z-Axis", lying, {"shape": "BOX"}, {"shape": "CONE"}, px, frames=60)
-    compare("Shape Convex Hull", lying, {"shape": "BOX"}, {"shape": "HULL"}, px, frames=60,
-            cmp=lambda a, b: True)
-    compare("Size Increment", slab, {"shape": "HULL"}, {"shape": "HULL", "size_increment": 0.2}, zp, frames=90)
-    compare("Margin (own)", slab, {"shape": "HULL"}, {"shape": "HULL", "use_margin": True, "margin": 0.2}, zp, frames=90)
+    compare("Collision Shapes Box -> Sphere", slab, {"shape": "BOX"}, {"shape": "SPHERE"}, zp, frames=90)
+    compare("Search Radius", slab, {"shape": "HULL"}, {"shape": "HULL", "search_radius": 0.2}, zp, frames=90)
+    clean()
+    ob = slab()
+    setp(ob, shape="MESH", search_radius=0.1, mesh_margin=50.0)
+    check(abs(ob.rigid_body.collision_margin - 0.05) < 1e-6 and ob.rigid_body.collision_shape == "MESH",
+          "Triangle Mesh Margin is that share of the Search Radius")
+    setp(ob, shape="AUTO")
+    check(ob.rigid_body.collision_shape == "CONVEX_HULL", "Auto is a convex hull in Blender")
 
     def swollen():
         floor()
@@ -204,51 +249,7 @@ def test_rigid():
         setp(ob, shape="HULL")
         return ob
     compare("Use Deformed Object", swollen, {}, {"use_deformed": False}, zp, frames=90)
-
-    def bouncy():
-        f = floor()
-        setp(f, bounce=100.0)
-        ob = cube((0, 0, 3))
-        tag(ob, "RIGID")
-        return ob
-
-    def top(ob):
-        sc, best = bpy.context.scene, -1e9
-        for fr in range(sc.frame_start + 25, sc.frame_start + 60):
-            sc.frame_set(fr)
-            best = max(best, pos(ob).z)
-        return best
-    compare("Bounce", bouncy, {"bounce": 0.0}, {"bounce": 100.0}, top, frames=24)
-
-    def slope():
-        bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0), rotation=(0, math.radians(20), 0))
-        f = bpy.context.object
-        tag(f, "COLLIDER")
-        ob = cube((0, 0, 0.6))
-        ob.rotation_euler.y = math.radians(20)
-        tag(ob, "RIGID")
-        return ob
-    compare("Friction", slope, {"friction": 10.0}, {"friction": 100.0}, px, frames=60)
-
-    def ball():
-        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0), rotation=(0, math.radians(10), 0))
-        tag(bpy.context.object, "COLLIDER")
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 0.7))
-        ob = bpy.context.object
-        tag(ob, "RIGID")
-        setp(ob, shape="ELLIPSOID", friction=100.0)
-        return ob
-    compare("Angular Damping", ball, {}, {"angular_damping": 90.0}, px, frames=60)
-    clean()
-    a, b = cube((0, 0, 3), name="A"), cube((3, 0, 3), name="B")
-    tag(a, "RIGID"), tag(b, "RIGID")
-    before = a.rigid_body.restitution
-    setp(a, collision_noise=80.0)
-    check(abs(a.rigid_body.restitution - before) > 1e-3, "Collision Noise varies Bounce")
-    r1 = a.rigid_body.restitution
-    bpy.context.scene.b4d_dyn_seed = 7
-    check(abs(a.rigid_body.restitution - r1) > 1e-4, "Random Seed changes the noise")
-    # Inherit Tag: Compound
+    # Hierarchy Merge Level
     clean()
     floor()
     p = cube((0, 0, 3), name="Parent")
@@ -256,62 +257,79 @@ def test_rigid():
     k.parent = p
     k.matrix_parent_inverse = p.matrix_world.inverted()
     tag(p, "RIGID")
-    setp(p, inherit="COMPOUND")
-    check(p.rigid_body.collision_shape == "COMPOUND" and k.rigid_body is not None, "Inherit Tag Compound: one body")
+    setp(p, merge_level=1)
+    check(p.rigid_body.collision_shape == "COMPOUND" and k.rigid_body is not None, "Hierarchy Merge Level 1: one body")
     run(90)
     zc = pos(k).z
-    setp(p, inherit="NONE")
-    check(k.rigid_body is None, "Inherit Tag None: the child is no body")
+    setp(p, merge_level=0)
+    check(k.rigid_body is None, "Hierarchy Merge Level 0: the child is no part of it")
     run(90)
-    check(0.3 < zc < 0.8 and pos(k).z < 0.0, f"Compound: the child lands on the floor ({zc:.3f}); "
-          f"None: it rides its parent through it ({pos(k).z:.3f})")
+    check(0.3 < zc < 0.8 and pos(k).z < 0.0, f"merged: the child lands on the floor ({zc:.3f}); "
+          f"not merged: it rides its parent through it ({pos(k).z:.3f})")
     # Mass
     clean()
     ob = cube((0, 0, 3), size=2.0)
     tag(ob, "RIGID")
-    check(abs(ob.rigid_body.mass - 8000.0) < 1.0, f"World Density: 8 litres... 2 m cube of water = 8000 kg "
-          f"({ob.rigid_body.mass:.1f})")
-    bpy.context.scene.b4d_dyn_density = 0.5
-    check(abs(ob.rigid_body.mass - 4000.0) < 1.0, "project Density changes it")
-    setp(ob, mass_use="DENSITY", density=2.0)
-    check(abs(ob.rigid_body.mass - 16000.0) < 1.0, "Custom Density")
+    check(abs(ob.rigid_body.mass - 8000.0) < 1.0, f"Density 1: a 2 m cube weighs 8000 kg ({ob.rigid_body.mass:.1f})")
+    setp(ob, density=2.0)
+    check(abs(ob.rigid_body.mass - 16000.0) < 1.0, "Density 2")
     setp(ob, mass_use="MASS", mass=3.0)
-    check(abs(ob.rigid_body.mass - 3.0) < 1e-6, "Custom Mass")
+    check(abs(ob.rigid_body.mass - 3.0) < 1e-6, "Use Custom Mass")
 
-    def seesaw():
+    def knock():
         """A light box hit by a box of the given mass slides further when the hitter is heavier."""
         floor()
         light = cube((0, 0, 0.5), name="Light")
         tag(light, "RIGID")
-        setp(light, mass_use="MASS", mass=1.0, friction=50.0)
+        setp(light, mass_use="MASS", mass=1.0, friction=0.5)
         hit = cube((-3, 0, 0.5), name="Hit")
         tag(hit, "RIGID")
-        setp(hit, mass_use="MASS", friction=0.0, use_velocity=True, velocity=(6.0, 0, 0))
+        setp(hit, mass_use="MASS", friction=0.0, use_velocity=True, direction=(1.0, 0, 0), speed=6.0)
         return hit
-    compare("Mass changes what a hit does", seesaw, {"mass": 0.2}, {"mass": 20.0},
+    compare("Mass changes what a hit does", knock, {"mass": 0.2}, {"mass": 20.0},
             lambda o: pos(bpy.data.objects["Light"]).x, frames=50)
+    # Forces
+    compare("Drag", rigid_scene((0, 0, 30)), {}, {"drag": 100.0}, zp, frames=30)
+
+    def windy():
+        floor()
+        bpy.ops.object.effector_add(type="WIND", location=(-5, 0, 3), rotation=(0, math.radians(90), 0))
+        w = bpy.context.object
+        w.name = "Wind"
+        w.field.strength = 3000.0
+        ob = cube((0, 0, 3))
+        tag(ob, "RIGID")
+        return ob
+    compare("Forces: Exclude the wind", windy, {}, {"forces": "Wind"}, px, frames=30)
+    compare("Forces Mode Include, empty: no wind", windy, {}, {"use_forces": "INCLUDE"}, px, frames=30)
 
 
-# --- collider, ghost ------------------------------------------------------------------------------------------------
-def test_collider_ghost():
+# --- collider -------------------------------------------------------------------------------------------------------
+def test_collider():
     clean()
     f = floor()
-    check(f.rigid_body.type == "PASSIVE" and f.rigid_body.kinematic, "Collider Body: passive, follows its animation")
+    check(f.rigid_body.type == "PASSIVE" and f.rigid_body.kinematic, "Collider: passive, follows its animation")
     px_ = dynamics.proxy_of(f)
     check(px_ is not None and px_.collision is not None and f.modifiers.get(dynamics.HIT_MOD) is None,
-          "a Collider Body has a hidden stand-in with a Collision modifier, none on itself")
+          "a Collider has a hidden stand-in with a Collision modifier, none on itself")
     ob = cube((0, 0, 3))
     tag(ob, "RIGID")
-    setp(f, dynamic="GHOST")
-    check(om_menu.has(f, "GHOST") and not om_menu.has(f, "COLLIDER"), "Dynamic Ghost shows the Ghost tag")
-    check(dynamics.proxy_of(f) is None, "a Ghost has no collision stand-in")
+    setp(f, enabled=False)
     z = z_after(ob, 60)
-    check(z < -2.0, f"Ghost: the cube falls through it (z {z:.2f})")
-    # the page follows the tag when Dynamic changes
-    wm = bpy.context.window_manager
-    wm.b4d_am_subject = f"OTAG:{f.name}:GHOST"
-    f.b4d_body.dynamic = "OFF"
-    check(wm.b4d_am_subject == f"OTAG:{f.name}:COLLIDER", "the page stays up as Ghost turns into Collider Body")
+    check(z < -2.0 and dynamics.proxy_of(f) is None, f"Use Collider off: the cube falls through it (z {z:.2f})")
+    setp(f, enabled=True)
+    setp(f, k_shape="BOX")
+    check(f.rigid_body.collision_shape == "BOX", "Collision Shape")
+    setp(f, k_bounce=0.7, k_friction=20.0)
+    check(abs(f.rigid_body.restitution - 0.7) < 1e-6 and abs(f.rigid_body.friction - 0.2) < 1e-6,
+          "Bounciness and Friction")
+    setp(f, k_side="FRONT")
+    check(dynamics.proxy_of(f).collision.use_culling, "Collision Side Front: one-sided for cloth")
+    setp(f, k_shape="MESH", k_open="THICKEN", k_thickness=0.2, k_position=100.0)
+    c = dynamics.proxy_of(f).collision
+    check(abs(c.thickness_outer - 0.2) < 1e-6 and c.thickness_inner < 2e-3, "Thickness all outward at Position 100%")
+    setp(f, k_position=-100.0)
+    check(abs(dynamics.proxy_of(f).collision.thickness_inner - 0.2) < 2e-3, "and all inward at -100%")
     # an animated collider pushes
     clean()
     floor()
@@ -323,38 +341,61 @@ def test_collider_ghost():
     box = cube((0, 0, 0.5))
     tag(box, "RIGID")
     run(60)
-    check(pos(box).x > 1.0, f"an animated Collider Body pushes a Rigid Body (x {pos(box).x:.2f})")
+    check(pos(box).x > 1.0, f"an animated Collider pushes a Rigid Body (x {pos(box).x:.2f})")
     om_menu.remove(bpy.context, box, "RIGID")
     om_menu.remove(bpy.context, pusher, "COLLIDER")
-    check(dynamics.proxy_of(pusher) is None and pusher.rigid_body is None, "taking a Collider Body off takes its stand-in")
+    check(dynamics.proxy_of(pusher) is None and pusher.rigid_body is None, "taking a Collider off takes its stand-in")
     check(box.rigid_body is None and box.modifiers.get(dynamics.HIT_MOD) is None and not dynamics.tagged(box),
           "taking the tag off leaves nothing behind")
 
 
-# --- soft bodies ----------------------------------------------------------------------------------------------------
-def soft_scene(z=2.0, **kw):
+# --- cloth, soft body, balloon --------------------------------------------------------------------------------------
+def soft_scene(z=2.0, key="SOFT", **kw):
     def make():
         floor()
         ob = cube((0, 0, z), subdiv=4, name="Pillow")
-        tag(ob, "SOFT")
+        tag(ob, key)
         setp(ob, **kw)
         return ob
     return make
 
 
-def test_soft():
+def sheet_scene(z=2.0, **kw):
+    def make():
+        floor()
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=20, y_subdivisions=20, size=2.0, location=(0, 0, z))
+        ob = bpy.context.object
+        ob.name = "Sheet"
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 0.5))
+        tag(bpy.context.object, "COLLIDER")
+        tag(ob, "CLOTH")
+        setp(ob, **kw)
+        return ob
+    return make
+
+
+def test_cloth():
     clean()
     floor()
     ob = cube((0, 0, 2), subdiv=4, name="Pillow")
     check(tag(ob, "SOFT"), "Soft Body tag goes on")
     m = ob.modifiers.get(dynamics.SOFT_MOD)
     check(m is not None and m.type == "CLOTH" and ob.rigid_body is None, "it is a Cloth modifier, no rigid body")
+    check(m.settings.use_internal_springs, "with its poles (Blender's internal springs)")
     check(om_menu.has(ob, "SOFT") and not om_menu.has(ob, "CLOTH"), "the row shows Soft Body, not Cloth")
+    wm = bpy.context.window_manager
+    wm.b4d_am_subject = f"OTAG:{ob.name}:SOFT"
+    setp(ob, soft_body=False)
+    check(om_menu.has(ob, "CLOTH") and wm.b4d_am_subject == f"OTAG:{ob.name}:CLOTH",
+          "Soft Body off: it is the Cloth tag, and its page stays up")
+    setp(ob, balloon=True)
+    check(om_menu.has(ob, "BALLOON"), "Balloon on: the Balloon tag")
+    setp(ob, balloon=False, soft_body=True)
     run(60)
     lo = min(v.z for v in verts(ob))
-    check(-0.05 < lo < 0.2, f"it falls and lands on the floor (lowest point {lo:.3f})")
+    check(-0.05 < lo < 0.1, f"it falls and lands on the floor (lowest point {lo:.3f})")
     h = height(ob)
-    check(h < 0.95, f"and squashes ({h:.3f} high)")
+    check(0.6 < h < 1.05, f"and keeps its shape, more or less ({h:.3f} high)")
     clean()
     floor()
     box = cube((0, 0, 1.0), size=2.0, name="Box")
@@ -365,36 +406,77 @@ def test_soft():
     lo = min(v.z for v in verts(pill))
     check(1.9 < lo < 2.3, f"a Soft Body lands on a Rigid Body, not through it (lowest point {lo:.3f})")
     hm = lambda o: height(o)
-    mk = soft_scene()
-    compare("Soft Body Off: a hard body again", mk, {}, {"soft": "OFF"}, hm)
-    compare("Structural", mk, {"structural": 2.0}, {"structural": 80.0}, hm)
-    compare("Structural Damping", mk, {"structural_damping": 0.0}, {"structural_damping": 100.0}, hm, frames=40)
-    compare("Shear", mk, {"shear": 0.5}, {"shear": 80.0}, hm)
-    compare("Shear Damping", mk, {"shear_damping": 0.0}, {"shear_damping": 100.0}, hm, frames=40)
-    compare("Flexion", mk, {"flexion": 0.0}, {"flexion": 400.0}, hm)
-    compare("Flexion Damping", mk, {"flexion_damping": 0.0}, {"flexion_damping": 400.0}, hm, frames=40)
-    compare("Rest Length", soft_scene(4.0), {}, {"rest_length": 70.0}, hm, frames=10)
-    compare("Shape Conservation Stiffness", mk, {}, {"stiffness": 50.0}, hm)
-    vol = lambda o: (lambda vs: (max(v.x for v in vs) - min(v.x for v in vs)))(verts(o))
-    compare("Pressure", mk, {}, {"pressure": 20.0}, vol)
-    compare("Volume Conservation", mk, {"pressure": 0.0}, {"volume_conservation": 5.0}, hm)
-    compare("Use Accurate Solver", mk, {"accurate": True}, {"accurate": False}, hm)
-    compare("Self Collisions", soft_scene(), {"self_collisions": True, "structural": 1.0},
-            {"self_collisions": False, "structural": 1.0}, hm)
     zl = lambda o: min(v.z for v in verts(o))
-    compare("Drag", soft_scene(8.0), {}, {"drag": 100.0}, zl, frames=30)
-    compare("Mass", soft_scene(), {"mass_use": "MASS", "mass": 0.5}, {"mass_use": "MASS", "mass": 50.0}, hm)
-    compare("Enabled", soft_scene(), {}, {"enabled": False}, zl)
-
-    def pinned():
-        floor()
-        ob = cube((0, 0, 2), subdiv=4, name="Pillow")
-        g = ob.vertex_groups.new(name="Heavy")
-        g.add([v.index for v in ob.data.vertices if v.co.z < 0.4], 1.0, "REPLACE")
+    mk = soft_scene()
+    compare("Soft Body off: no poles, it slumps", mk, {}, {"soft_body": False}, hm)
+    compare("Softness", mk, {"softness": 0.2}, {"softness": 5.0}, hm)
+    compare("Stretchiness", sheet_scene(), {"stretchiness": 0.2}, {"stretchiness": 20.0}, zl, frames=50)
+    compare("Bendiness", sheet_scene(), {"bendiness": 0.05}, {"bendiness": 20.0}, zl, frames=50)
+    compare("Quad Diagonals", soft_scene(4.0, soft_body=False), {"diagonals": "NONE"}, {"diagonals": "DOUBLE"}, hm)
+    compare("Thickness", sheet_scene(), {}, {"thickness": 0.15}, lambda o: max(v.z for v in verts(o)), frames=60)
+    compare("Target Length", soft_scene(4.0), {}, {"target": 70.0}, hm, frames=10)
+    def sliding():
+        bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0), rotation=(0, math.radians(25), 0))
+        tag(bpy.context.object, "COLLIDER")
+        ob = cube((0, 0, 1.2), subdiv=2, name="Pillow")
         tag(ob, "SOFT")
         return ob
-    compare("Mass Map holds the weightless points", pinned, {}, {"mass_map": "Heavy"},
+    compare("Collider Friction holds cloth on a slope", sliding, {}, {}, lambda o: sum(v.x for v in verts(o)) /
+            len(verts(o)), frames=60, cmp=lambda a, b: True)
+    clean()
+    sl = sliding()
+    x0 = (run(60), sum(v.x for v in verts(sl)) / len(verts(sl)))[1]
+    clean()
+    sl = sliding()
+    setp(bpy.data.objects["Plane"], k_friction=100.0)
+    x1 = (run(60), sum(v.x for v in verts(sl)) / len(verts(sl)))[1]
+    check(abs(x1 - x0) > 0.05, f"a Collider's Friction holds cloth on a slope ({x0:.3f} -> {x1:.3f})")
+    clean()
+    sl = sliding()
+    setp(sl, c_friction=2.0)
+    check(abs(sl.modifiers[dynamics.SOFT_MOD].collision_settings.self_friction - 20.0) < 1e-4,
+          "cloth Friction is its self friction")
+    compare("Damping Override + Strength", soft_scene(8.0), {}, {"c_damp_override": True, "c_damp": 100.0}, zl,
+            frames=30)
+    compare("Max Length", mk, {}, {"pole_max": 0.3}, hm)
+    clean()
+    sp = soft_scene()()
+    setp(sp, spread=math.radians(20))      # on a box every pole runs straight across, so the result can't show it
+    check(abs(sp.modifiers[dynamics.SOFT_MOD].settings.internal_spring_max_diversion - math.radians(20)) < 1e-6,
+          "Spread is the poles' Max Creation Diversion")
+    compare("Mass", mk, {"c_mass": 0.5}, {"c_mass": 200.0}, hm)
+    compare("Enable", soft_scene(), {}, {"enabled": False}, zl)
+    compare("Drag", soft_scene(8.0), {}, {"c_drag": 100.0}, zl, frames=30)
+    vol = lambda o: (lambda vs: (max(v.x for v in vs) - min(v.x for v in vs)))(verts(o))
+    compare("Balloon Overpressure", soft_scene(key="BALLOON"), {}, {"overpressure": 2.0}, vol)
+    compare("Expansion Time", soft_scene(key="BALLOON", overpressure=2.0), {}, {"expansion": 60}, vol, frames=20)
+
+    def maps():
+        floor()
+        ob = cube((0, 0, 2), subdiv=4, name="Pillow")
+        g = ob.vertex_groups.new(name="Top")
+        g.add([v.index for v in ob.data.vertices if v.co.z > 0.4], 1.0, "REPLACE")
+        tag(ob, "SOFT")
+        return ob
+    compare("With Pins holds the mapped points", maps, {}, {"pins": True, "pin_map": "Top"},
             lambda o: max(v.z for v in verts(o)))
+    compare("Influence", maps, {"pins": True, "pin_map": "Top", "influence": 100.0},
+            {"pins": True, "pin_map": "Top", "influence": 0.0}, lambda o: max(v.z for v in verts(o)))
+    compare("With Force pulls them", maps, {}, {"pull": True, "pull_map": "Top", "pull_strength": 1.0},
+            lambda o: max(v.z for v in verts(o)))
+
+    def bent():
+        floor()
+        ob = cube((0, 0, 2), subdiv=4, name="Pillow")
+        m = ob.modifiers.new("Bend", "SIMPLE_DEFORM")
+        m.deform_method = "TAPER"
+        m.factor = 0.0
+        m.keyframe_insert("factor", frame=1)
+        m.factor = 1.5
+        m.keyframe_insert("factor", frame=20)
+        tag(ob, "SOFT")
+        return ob
+    compare("Follow Shape", bent, {}, {"follow_shape": True}, vol, frames=30)
 
     def windy():
         floor()
@@ -406,13 +488,12 @@ def test_soft():
         tag(ob, "SOFT")
         return ob
     cx = lambda o: sum(v.x for v in verts(o)) / len(verts(o))
-    compare("Force list: Exclude the wind", windy, {}, {"forces": "Wind"}, cx, frames=30)
-    compare("Force Mode Include, empty: no wind", windy, {}, {"use_forces": "INCLUDE"}, cx, frames=30)
+    compare("Forces: Exclude the wind", windy, {}, {"forces": "Wind"}, cx, frames=30)
+    compare("Forces Mode Include, empty: no wind", windy, {}, {"c_use_forces": "INCLUDE"}, cx, frames=30)
 
 
 # --- project settings -----------------------------------------------------------------------------------------------
 def test_project():
-    sc = bpy.context.scene
     zp = lambda o: pos(o).z
     clean()
     ob = rigid_scene((0, 0, 30))()
@@ -426,7 +507,7 @@ def test_project():
     check(abs(z1 - z0) > 0.1, f"the Gravity object's Acceleration: {z0:.3f} -> {z1:.3f}")
     clean()
     ob = rigid_scene((0, 0, 30))()
-    grav().rotation_euler.y = math.radians(90)              # pulls along +X... or -X: sideways
+    grav().rotation_euler.y = math.radians(90)
     run(30)
     check(abs(pos(ob).x) > 1.0 and abs(pos(ob).z - 30) < 0.1, f"a turned Gravity object pulls sideways ({tuple(pos(ob))})")
     clean()
@@ -434,43 +515,64 @@ def test_project():
     bpy.data.objects.remove(grav())
     bpy.context.view_layer.update()
     z1 = z_after(ob, 30)
-    check(abs(z1 - 30) < 1e-3, f"no Gravity object: nothing falls (z {z1:.3f})")
-    for name, prop, val in (("Time Scale", "b4d_dyn_time_scale", 50.0),
-                            ("Enabled", "b4d_dyn_enabled", False)):
-        clean()
-        sc = bpy.context.scene
-        ob = rigid_scene((0, 0, 30))()
-        setattr(sc, prop, val)
-        z1 = z_after(ob, 30)
-        check(abs(z1 - z0) > 0.1, f"project {name}: {z0:.3f} -> {z1:.3f}")
-        sc.b4d_dyn_enabled = True
-        sc.b4d_dyn_time_scale = 100.0
+    check(abs(z1 - 30) < 1e-3, f"no Gravity object, project Gravity 0: nothing falls (z {z1:.3f})")
+    clean()
+    ob = rigid_scene((0, 0, 30))()
+    bpy.data.objects.remove(grav())
+    bpy.context.scene.b4d_dyn_gravity = 9.81
+    bpy.context.view_layer.update()
+    z1 = z_after(ob, 30)
+    check(abs(z1 - z0) < 0.05, f"project Gravity 9.81 alone pulls like one Gravity object ({z1:.3f} vs {z0:.3f})")
+    clean()
     sc = bpy.context.scene
+    ob = rigid_scene((0, 0, 30))()
+    sc.b4d_dyn_time_scale = 0.5
+    z1 = z_after(ob, 30)
+    check(abs(z1 - z0) > 0.1, f"Time Scale: {z0:.3f} -> {z1:.3f}")
+    sc.b4d_dyn_time_scale = 1.0
     check(abs(sc.gravity[2] + 9.81) < 1e-4, "a Gravity object of 981 cm/s² is Blender's -9.81 m/s²")
     sc.b4d_dyn_steps, sc.b4d_dyn_iterations = 30, 40
     w = sc.rigidbody_world
-    check(w.substeps_per_frame == 30 and w.solver_iterations == 40, "Steps per Frame and Solver Iterations")
+    check(w.substeps_per_frame == 30 and w.solver_iterations == 40, "Substeps and Iterations")
+    sc.b4d_dyn_project_range = False
+    sc.b4d_dyn_start, sc.b4d_dyn_end = 10, 50
+    check((w.point_cache.frame_start, w.point_cache.frame_end) == (10, 50), "Start Frame / End Frame")
+    sc.b4d_dyn_project_range = True
     clean()
     sc = bpy.context.scene
-    ob = rigid_scene()()
-    sc.b4d_dyn_margin = 0.1
-    check(abs(ob.rigid_body.collision_margin - 0.1) < 1e-6, "project Collision Margin")
-    sc.b4d_dyn_margin = 0.01
-    clean()
-    sc = bpy.context.scene
-    ob = soft_scene(8.0)()
-    setp(ob, drag=50.0)
+    ob = soft_scene()()
+    sc.b4d_dyn_steps = 8
+    m = ob.modifiers[dynamics.SOFT_MOD]
+    check(m.settings.quality == 8, "Substeps is the cloth's Quality too")
+    sc.b4d_dyn_passes = 0
+    check(not m.collision_settings.use_self_collision, "Passes 0: no self collisions")
+    sc.b4d_dyn_passes = 3
+    check(m.collision_settings.use_self_collision and m.collision_settings.collision_quality == 3, "Passes 3")
+    setp(ob, c_drag=50.0)
     sc.b4d_dyn_air = 0.0
-    check(ob.modifiers[dynamics.SOFT_MOD].settings.air_damping == 0.0, "Air Density 0: no drag")
+    d0 = m.settings.air_damping
     sc.b4d_dyn_air = 3.0
-    check(abs(ob.modifiers[dynamics.SOFT_MOD].settings.air_damping - 1.5) < 1e-6, "Air Density thickens it")
+    check(m.settings.air_damping > d0 * 1.5 + 1e-4, "Air Density thickens the air")
     sc.b4d_dyn_air = 1.0
+    sc.b4d_dyn_damping = 30.0
+    check(m.settings.air_damping > d0 * 1.5 + 1e-4, "project Damping")
+    clean()
+    sc = bpy.context.scene
+    a, b = cube((0, 0, 3), name="A"), cube((3, 0, 3), name="B")
+    tag(a, "RIGID"), tag(b, "RIGID")
+    before = a.rigid_body.restitution
+    sc.b4d_dyn_noise = 80.0
+    check(abs(a.rigid_body.restitution - before) > 1e-3, "Collision Noise varies Bounciness")
+    sc.b4d_dyn_noise = 0.0
     sc.b4d_dyn_show = True
-    check(ob.show_bounds, "Visualization: collision shapes drawn")
+    check(a.show_bounds, "Draw: Rigid Body Shapes")
+    sc.b4d_dyn_show_centers = True
+    check(a.show_axis, "Draw: Rigid Body Centers")
     sc.b4d_dyn_show_shapes = False
-    check(not ob.show_bounds, "Collision Shapes off")
+    check(not a.show_bounds, "Rigid Body Shapes off")
     sc.b4d_dyn_show = False
-    # bake and clear
+    check(not a.show_axis, "Draw Enable off")
+    # cache
     clean()
     sc = bpy.context.scene
     ob = rigid_scene()()
@@ -479,18 +581,20 @@ def test_project():
     bpy.context.view_layer.objects.active = ob
     bpy.ops.blenda4d.dyn_bake(what="ALL")
     check(sc.rigidbody_world.point_cache.is_baked and pill.modifiers[dynamics.SOFT_MOD].point_cache.is_baked,
-          "Bake All bakes rigid and soft bodies")
+          "Cache Scene keeps rigid and cloth frames")
     bpy.ops.blenda4d.dyn_bake(what="CLEAR_ALL")
-    check(not sc.rigidbody_world.point_cache.is_baked, "Clear All Caches")
+    check(not sc.rigidbody_world.point_cache.is_baked, "Clear Scene Cache")
     bpy.context.view_layer.objects.active = pill
     bpy.ops.blenda4d.dyn_bake(what="OBJECT")
     check(pill.modifiers[dynamics.SOFT_MOD].point_cache.is_baked and not sc.rigidbody_world.point_cache.is_baked,
-          "Bake Object bakes only that Soft Body")
+          "Cache Object keeps only that cloth")
     bpy.ops.blenda4d.dyn_bake(what="CLEAR_OBJECT")
     check(not pill.modifiers[dynamics.SOFT_MOD].point_cache.is_baked, "Clear Object Cache")
-    # initial state
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.environ.get("TMPDIR", "/tmp"), "b4d_dyn_cache_test.blend"))
+    setp(pill, cache_location="EXTERNAL")
+    check(pill.modifiers[dynamics.SOFT_MOD].point_cache.use_disk_cache, "Cache Location External: disk cache")
+    # init state
     clean()
-    sc = bpy.context.scene
     ob = rigid_scene()()
     run(90)
     for o in bpy.context.selected_objects:
@@ -498,9 +602,59 @@ def test_project():
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
     bpy.ops.blenda4d.dyn_initial(clear=False)
-    check(abs(ob.location.z - 0.5) < 0.05, f"Set Initial State: it starts where it rested (z {ob.location.z:.3f})")
+    check(abs(ob.location.z - 0.5) < 0.05, f"Init State Set: it starts where it rested (z {ob.location.z:.3f})")
     bpy.ops.blenda4d.dyn_initial(clear=True)
-    check(abs(ob.location.z - 3.0) < 1e-4, "Clear Initial State: back where it was")
+    check(abs(ob.location.z - 3.0) < 1e-4, "Init State Clear: back where it was")
+
+
+# --- the pages ------------------------------------------------------------------------------------------------------
+def test_pages():
+    """Every row in the help's order is drawn on its tab (greyed when Blender can't do it), without errors."""
+    clean()
+    floor()
+    ob = cube((0, 0, 3), subdiv=1)
+    tag(ob, "RIGID")
+    sheet = cube((3, 0, 3), subdiv=1, name="Sheet")
+    tag(sheet, "SOFT")
+
+    class Rec:
+        def __init__(self):
+            self.props, self.enabled, self.active = [], True, True
+
+        def __getattr__(self, n):
+            return lambda *a, **k: self
+
+        def row(self, *a, **k):
+            r = Rec()
+            r.props = self.props
+            return r
+        column = grid_flow = split = row
+
+        def prop(self, data, name, *a, **k):
+            self.props.append((name, self.enabled))
+            return self
+        prop_search = prop
+    wm = bpy.context.window_manager
+    seen = {}
+    for o, tabs in ((ob, dynamics.RIGID_TABS), (sheet, dynamics.CLOTH_TABS),
+                    (bpy.data.objects["Floor"], dynamics.COLLIDER_TABS)):
+        for t, _l, _d in tabs:
+            wm.b4d_dyn_tab = t
+            r = Rec()
+            dynamics.page(r, o, dynamics.key_of(o))
+            seen.update({n: e for n, e in r.props if n in dynamics.SPEC})
+    missing = [n for n in dynamics.SPEC if n not in seen and n not in (
+        "trigger_speed", "mesh_margin", "side", "mass", "center", "cache_frame", "k_accuracy")]
+    check(not missing, f"every row is on a page ({missing})")
+    wrong = [n for n, e in seen.items() if e != dynamics.SPEC[n][5]]
+    check(not wrong, f"rows Blender can't do are greyed, the rest are not ({wrong})")
+    for t, _l, _d in dynamics.SIM_TABS:
+        wm.b4d_sim_tab = t
+        r = Rec()
+        dynamics.page_project(r, bpy.context)
+        seen.update({n: e for n, e in r.props})
+    gone = [n for n in dynamics.SCENE_SPEC if n not in seen]
+    check(not gone, f"every project Simulation row is on its tab ({gone})")
 
 
 # --- presets --------------------------------------------------------------------------------------------------------
@@ -536,8 +690,9 @@ def test_presets():
 def main():
     setup()
     test_rigid()
-    test_collider_ghost()
-    test_soft()
+    test_collider()
+    test_cloth()
+    test_pages()
     test_project()
     test_presets()
     print(f"\n{len(FAIL)} failed" if FAIL else "\nall passed", flush=True)

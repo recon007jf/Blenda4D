@@ -2,7 +2,7 @@
 """Dynamics presets, from the Simulate menu: a ready-made scene to play.
 
 - Falling Stack: a tower of boxes on a floor, knocked over by a ball thrown at it.
-- Pillow Drop: a soft cushion, puffed up by its own pressure, dropped onto a floor.
+- Pillow Drop: a soft cushion (a Soft Body that is also a balloon) puffing up a little as it drops onto a floor.
 - Cloth over Sphere: a square of cloth that falls onto a ball and drapes over it.
 
 Each one is a Null (named after the preset) at the 3D cursor with its parts under it, every part carrying the tag
@@ -11,6 +11,7 @@ import math
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 from . import kinds
 
@@ -76,27 +77,28 @@ def _stack(context, root):
                 me = _mesh("Box", lambda bm: _box(bm, s))
                 ob = _part(context, root, "Box", me, ((i - 0.5) * s * 1.02, (j - 0.5) * s * 1.02, s / 2 + level * s * 1.001))
                 context.view_layer.update()
-                _tag(context, ob, "RIGID", friction=60.0, bounce=10.0, collision_noise=20.0)
+                _tag(context, ob, "RIGID", friction=0.6, bounce=0.1)
     me = _mesh("Ball", lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=12, radius=0.35))
     for f in me.polygons:
         f.use_smooth = True
     ball = _part(context, root, "Ball", me, (-4.0, 0.0, 1.2))
     context.view_layer.update()
-    _tag(context, ball, "RIGID", shape="ELLIPSOID", mass_use="DENSITY", density=8.0, use_velocity=True,
-         velocity=(9.0, 0.0, 2.0))
+    _tag(context, ball, "RIGID", shape="SPHERE", mass_use="DENSITY", density=8.0, use_velocity=True,
+         direction=(9.0, 0.0, 2.0), speed=Vector((9.0, 0.0, 2.0)).length)
+    context.scene.b4d_dyn_noise = 20.0
 
 
 def _pillow(context, root):
     floor = _floor(context, root)
     context.view_layer.update()
-    _tag(context, floor, "COLLIDER", friction=60.0)
+    _tag(context, floor, "COLLIDER", k_friction=60.0)
     me = _mesh("Pillow", lambda bm: _box(bm, 1.0, cuts=7))
     for f in me.polygons:
         f.use_smooth = True
     ob = _part(context, root, "Pillow", me, (0.0, 0.0, 1.6), scale=(1.2, 0.8, 0.3),
                rotation=(math.radians(12), math.radians(-8), math.radians(20)))
     context.view_layer.update()
-    _tag(context, ob, "SOFT", structural=15.0, shear=8.0, flexion=2.0, pressure=6.0, friction=60.0, bounce=0.0)
+    _tag(context, ob, "SOFT", balloon=True, overpressure=1.3, expansion=10, softness=1.0, c_friction=0.6)
 
 
 def _cloth(context, root):
@@ -110,10 +112,9 @@ def _cloth(context, root):
         f.use_smooth = True
     cloth = _part(context, root, "Cloth", me, (0.0, 0.0, 2.2))
     context.view_layer.update()
-    _tag(context, floor, "COLLIDER", friction=50.0)
-    _tag(context, ball, "COLLIDER", friction=50.0)
-    _tag(context, cloth, "SOFT", structural=15.0, shear=5.0, flexion=0.5, friction=50.0, bounce=0.0,
-         self_collisions=False)
+    _tag(context, floor, "COLLIDER", k_friction=50.0)
+    _tag(context, ball, "COLLIDER", k_friction=50.0)
+    _tag(context, cloth, "CLOTH", bendiness=2.0, c_friction=0.5)
 
 
 BUILDERS = {"dyn_stack": _stack, "dyn_pillow": _pillow, "dyn_cloth": _cloth}
