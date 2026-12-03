@@ -199,8 +199,54 @@ def world(scene):
     return w
 
 
+GRAVITY = "pt_gravity"                        # the Gravity object (Create > Particles > Gravity, particles.py)
+
+
+def gravities(scene):
+    return [o for o in scene.objects if o.get("b4d_type") == GRAVITY and not o.hide_viewport]
+
+
+def gravity_vector(scene):
+    """Every Gravity object in the scene pulls every body: its Acceleration (cm/s per second) down its own axis
+    (Blender's -Z, as particles take it). Blender's bodies feel one gravity for the whole scene, so a Gravity
+    object's fields do not limit where it pulls bodies. No Gravity object: nothing falls."""
+    g = Vector((0.0, 0.0, 0.0))
+    for o in gravities(scene):
+        down = (o.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, -1.0))).normalized()
+        g += down * getattr(o, "b4d_pf_accel", 981.0) / 100.0
+    return g
+
+
+def sync_gravity(scene):
+    g = gravity_vector(scene)
+    if not scene.use_gravity:
+        scene.use_gravity = True
+    if (Vector(scene.gravity) - g).length > 1e-6:
+        scene.gravity = g
+
+
+def ensure_gravity(context):
+    """A body that should fall needs a Gravity object, as particles do: the first Rigid or Soft Body tag in a scene
+    without one adds one to the Object Manager (the selection stays as it was)."""
+    sc = context.scene
+    from . import kinds
+    if gravities(sc) or GRAVITY not in kinds.KINDS:
+        return None
+    from . import particles
+    vl = context.view_layer
+    active, sel = vl.objects.active, [o for o in vl.objects if o.select_get()]
+    g = particles._new_empty(context, GRAVITY)
+    g.location = (0.0, 0.0, 0.0)
+    for o in vl.objects:
+        o.select_set(o in sel)
+    vl.objects.active = active
+    particles.sync(sc)
+    return g
+
+
 def sync_world(scene):
     """The project's Dynamics settings into Blender's Rigid Body World and every Soft Body."""
+    sync_gravity(scene)
     w = world(scene)
     w.enabled = scene.b4d_dyn_enabled
     w.time_scale = scene.b4d_dyn_time_scale / 100.0
@@ -693,6 +739,8 @@ def add(context, ob, key):
         b.dynamic, b.soft = PRESET[key]
     finally:
         _busy[0] = False
+    if key in ("RIGID", "SOFT"):
+        ensure_gravity(context)
     sync(ob, context.scene)
     return True
 
@@ -771,6 +819,7 @@ def page(col, ob, key):
         return
     b, wm, sc = ob.b4d_body, bpy.context.window_manager, bpy.context.scene
     tabs = col.row(align=True)
+    tabs.use_property_split = False                       # tab buttons across the page, as on other tags
     tabs.prop(wm, "b4d_dyn_tab", expand=True)
     col.separator()
     tab = wm.b4d_dyn_tab
@@ -810,7 +859,7 @@ def page(col, ob, key):
             col.prop(b, "density")
         elif b.mass_use == "MASS":
             col.prop(b, "mass")
-        col.label(text=f"Mass now: {mass_of(ob, sc):.3g} kg")
+        col.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
     elif tab == "FORCE":
         _row(col, b, "linear_damping", active=not soft, slider=True)
         _row(col, b, "angular_damping", active=not soft, slider=True)
@@ -881,16 +930,6 @@ def _world_changed(self, context):
             sync(ob, sc)
 
 
-def _grav_get(self):
-    return -self.gravity[2] * 100.0
-
-
-def _grav_set(self, v):
-    self.use_gravity = True
-    self.gravity = (0.0, 0.0, -v / 100.0)
-    _world_changed(self, bpy.context)
-
-
 def page_project(layout, context):
     """The Dynamics part of the Project page (nothing selected)."""
     sc = context.scene
@@ -903,7 +942,9 @@ def page_project(layout, context):
     body = c.column()
     body.active = sc.b4d_dyn_enabled
     body.prop(sc, "b4d_dyn_time_scale")
-    body.prop(sc, "b4d_dyn_gravity", text="Gravity (cm/s²)")
+    n = len(gravities(sc))
+    body.label(text=f"Gravity: {n} Gravity object{'s' if n != 1 else ''} in the scene" if n else
+               "No Gravity object: bodies float (Create > Particles > Gravity)", icon="FORCE_FORCE")
     body.prop(sc, "b4d_dyn_density")
     body.prop(sc, "b4d_dyn_air")
     body.separator()
@@ -1071,9 +1112,24 @@ _saved_tags = {}
 classes = (B4DBody, BLENDA4D_OT_dyn_bake, BLENDA4D_OT_dyn_initial, BLENDA4D_OT_dyn_adopt, BLENDA4D_OT_dyn_force,
            BLENDA4D_OT_dyn_force_add)
 
-SCENE_PROPS = ("b4d_dyn_enabled", "b4d_dyn_time_scale", "b4d_dyn_gravity", "b4d_dyn_density", "b4d_dyn_air",
+SCENE_PROPS = ("b4d_dyn_enabled", "b4d_dyn_time_scale", "b4d_dyn_density", "b4d_dyn_air",
                "b4d_dyn_margin", "b4d_dyn_seed", "b4d_dyn_steps", "b4d_dyn_iterations", "b4d_dyn_show",
                "b4d_dyn_show_shapes")
+
+
+@bpy.app.handlers.persistent
+def _on_update(scene, depsgraph=None):
+    """A Gravity object added, turned, changed or deleted: the bodies' gravity follows."""
+    if _busy[0] or scene.rigidbody_world is None and not any(tagged(o) for o in scene.objects):
+        return
+    g = gravity_vector(scene)
+    if (Vector(scene.gravity) - g).length > 1e-6 or not scene.use_gravity:
+        _busy[0] = True
+        try:
+            sync_gravity(scene)
+            _restart(scene)
+        finally:
+            _busy[0] = False
 
 
 @bpy.app.handlers.persistent
@@ -1096,9 +1152,6 @@ def register():
     Sc.b4d_dyn_time_scale = P.FloatProperty(name="Time Scale", default=100.0, min=0.0, soft_max=200.0,
                                             subtype="PERCENTAGE", **w,
                                             description="Below 100% the simulation runs in slow motion")
-    Sc.b4d_dyn_gravity = P.FloatProperty(name="Gravity", get=_grav_get, set=_grav_set, soft_min=0.0, soft_max=3000.0,
-                                         description="Pulls every body down (cm/s per second; 981 is Earth's). "
-                                                     "Blender's scene gravity")
     Sc.b4d_dyn_density = P.FloatProperty(name="Density", default=1.0, min=0.0, soft_max=20.0, **w,
                                          description="Mass per litre of every body that uses World Density")
     Sc.b4d_dyn_air = P.FloatProperty(name="Air Density", default=1.0, min=0.0, soft_max=10.0, **w,
@@ -1117,7 +1170,8 @@ def register():
     Sc.b4d_dyn_show = P.BoolProperty(name="Enable", default=False, **w, description="Draw the simulation's helpers")
     Sc.b4d_dyn_show_shapes = P.BoolProperty(name="Collision Shapes", default=True, **w,
                                             description="Draw each body's collision shape round it (Bounds in Blender)")
-    bpy.types.WindowManager.b4d_dyn_tab = P.EnumProperty(items=TABS, default="DYNAMICS", options={"SKIP_SAVE"})
+    bpy.types.WindowManager.b4d_dyn_tab = P.EnumProperty(items=TABS, default="DYNAMICS", options={"SKIP_SAVE"},
+                                                         name="Page", description="The page of the tag's settings that is shown")
     _saved_tags.clear()
     _saved_tags.update(om_menu.TAGS)
     tags = {}
@@ -1137,12 +1191,16 @@ def register():
         om_menu.HOOKS[k] = (_cloth_has, _cloth_add, _cloth_remove)
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
+    if _on_update not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(_on_update)
 
 
 def unregister():
     from . import om_menu, tag_pages
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
+    if _on_update in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(_on_update)
     for k in KEYS + ("CLOTH", "COLLISION"):
         om_menu.HOOKS.pop(k, None)
         tag_pages.EXTRA_PAGES.pop(k, None)

@@ -1,0 +1,142 @@
+# UI run for the Dynamics tags: the try_ui sample scene; the Floor gets a Collider Body tag, the Cube a Rigid Body, the
+# Sphere a Soft Body and the Torus a Ghost, each from the Object Manager's tag command. A click on the Cube's tag icon
+# in the Object Manager shows its page; every tab is shot; the Sphere's Soft Body page; the Project page with nothing
+# selected; the scene played for 60 frames (the Cube falls onto the Floor); the Rigid Body page in the Modern style.
+#   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<folder> Blender --factory-startup --enable-event-simulate \
+#       --window-geometry 100 60 1700 1000 --python tools/tests/dynamics_ui.py
+import importlib.util
+import os
+
+import bpy
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["B4D_STEPS"] = ""
+spec = importlib.util.spec_from_file_location("try_ui", os.path.join(ROOT, "tools", "try_ui.py"))
+ui = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ui)
+done = ui.PLAN.pop()
+W = lambda: bpy.context.window_manager.windows[0]          # noqa: E731
+FAIL = []
+
+
+def check(cond, what):
+    print(("B4D ok   " if cond else "B4D FAIL ") + what, flush=True)
+    if not cond:
+        FAIL.append(what)
+
+
+def redraw():
+    for a in W().screen.areas:
+        a.tag_redraw()
+
+
+def tag(name, key):
+    ui.select(name)
+    with bpy.context.temp_override(window=W()):
+        bpy.ops.blenda4d.om_tag(key=key)
+    from blenda4d import om_menu
+    check(om_menu.has(bpy.data.objects[name], key), f"{name} has the {key} tag")
+    redraw()
+
+
+def click_tag(name, key):
+    """A click on the tag's icon in the object's Object Manager row."""
+    from blenda4d import managers
+    ob = bpy.data.objects[name]
+    k = [t[2] for t in managers._tags(ob)].index(key)
+    r = ui.om_region()
+    area = next(a for a in W().screen.areas if r in a.regions[:])
+    with bpy.context.temp_override(window=W(), area=area, region=r):
+        x0, x1 = managers.tag_cell(bpy.context, r, managers.visible_rows(bpy.context), ob, k)
+    x, y = r.x + int((x0 + x1) / 2), ui.row_y(ui.row_index(name))
+    at["xy"] = (x, y)
+    ui.ev("MOUSEMOVE", "NOTHING", x, y)
+
+
+at = {"xy": (0, 0)}
+
+
+def press():
+    ui.ev("LEFTMOUSE", "PRESS", *at["xy"])
+
+
+def release():
+    ui.ev("LEFTMOUSE", "RELEASE", *at["xy"])
+
+
+def click_steps(name, key):
+    """Move, press and release on separate ticks, as a hand would."""
+    return [lambda: click_tag(name, key), lambda: None, press, lambda: None, release]
+
+
+def subject(name, key):
+    s = bpy.context.window_manager.b4d_am_subject
+    check(s == f"OTAG:{name}:{key}", f"the click shows the {key} page of {name} ({s!r})")
+
+
+def tab(t):
+    bpy.context.window_manager.b4d_dyn_tab = t
+    redraw()
+
+
+def nothing():
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = None
+    redraw()
+
+
+play = {"z0": None}
+
+
+def start_play():
+    sc = bpy.context.scene
+    sc.frame_set(sc.frame_start)
+    from blenda4d import dynamics
+    bpy.data.objects["Cube"].location.z = 4.0            # off the Floor, so it has somewhere to fall
+    dynamics._restart(sc)
+    bpy.context.view_layer.update()
+    play["z0"] = bpy.data.objects["Cube"].matrix_world.translation.z
+    check(abs(play["z0"] - 4.0) < 0.01, f"the Cube starts at 4 ({play['z0']:.2f})")
+
+
+def step():
+    sc = bpy.context.scene
+    sc.frame_set(sc.frame_current + 1)
+
+
+def played():
+    z = bpy.data.objects["Cube"].evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.translation.z
+    check(z < play["z0"] - 0.2, f"playing, the Cube falls ({play['z0']:.2f} -> {z:.2f})")
+    check(z > -0.2, f"and stops on the Floor (z {z:.2f})")
+
+
+def modern(on):
+    from blenda4d import style
+    style.choose("MODERN" if on else "CLASSIC")
+    redraw()
+
+
+def finish():
+    print("B4D RESULT", "all passed" if not FAIL else f"{len(FAIL)} failed: {FAIL}", flush=True)
+
+
+N = lambda k=2: [lambda: None] * k                      # noqa: E731
+TABS = ("DYNAMICS", "COLLISION", "MASS", "FORCE", "SOFT", "CACHE")
+steps = [lambda: tag("Floor", "COLLIDER"), lambda: tag("Cube", "RIGID"), lambda: tag("Sphere", "SOFT"),
+         lambda: tag("Torus", "GHOST"), *N(),
+         lambda: ui.select("Cube"), *N(), *click_steps("Cube", "RIGID"), *N(), lambda: subject("Cube", "RIGID")]
+for t in TABS:
+    steps += [lambda t=t: tab(t), *N(), lambda t=t: ui.shot(f"dyn_rigid_{t.lower()}")]
+steps += [lambda: ui.select("Sphere"), *N(12), *click_steps("Sphere", "SOFT"), *N(), lambda: subject("Sphere", "SOFT"),
+          lambda: tab("SOFT"), *N(), lambda: ui.shot("dyn_soft_soft"),
+          lambda: tab("DYNAMICS"), *N(), lambda: ui.shot("dyn_soft_dynamics"),
+          lambda: ui.select("Floor"), *N(12), *click_steps("Floor", "COLLIDER"), *N(),
+          lambda: subject("Floor", "COLLIDER"), lambda: ui.shot("dyn_collider"),
+          nothing, *N(), lambda: ui.shot("dyn_project"),
+          start_play] + [step] * 60 + [*N(), played, lambda: ui.shot("dyn_played"),
+          lambda: bpy.context.scene.frame_set(bpy.context.scene.frame_start),
+          lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLISION"), *N(),
+          lambda: modern(True), *N(3), lambda: ui.shot("dyn_rigid_collision_modern"), lambda: modern(False), *N(),
+          finish]
+ui.PLAN += steps + [done, lambda: bpy.ops.wm.quit_blender()]

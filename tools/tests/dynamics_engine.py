@@ -10,7 +10,7 @@ from mathutils import Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-from blenda4d import bars, dynamics, kinds, managers, menus, om_menu, tag_pages  # noqa: E402
+from blenda4d import bars, dynamics, kinds, managers, menus, om_menu, particles, tag_pages  # noqa: E402
 
 FAIL = []
 
@@ -27,6 +27,8 @@ def setup():
     managers.register()
     om_menu.register()
     tag_pages.register()
+    bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
+    particles.register()
     dynamics.register()
 
 
@@ -36,7 +38,6 @@ def clean():
     sc = bpy.context.scene
     sc.render.fps = 30
     sc.frame_start, sc.frame_end = 1, 120
-    sc.gravity = (0.0, 0.0, -9.81)
     sc.b4d_dyn_time_scale = 100.0
     sc.b4d_dyn_density = 1.0
 
@@ -416,7 +417,25 @@ def test_project():
     clean()
     ob = rigid_scene((0, 0, 30))()
     z0 = z_after(ob, 30)
-    for name, prop, val in (("Gravity", "b4d_dyn_gravity", 300.0), ("Time Scale", "b4d_dyn_time_scale", 50.0),
+    grav = lambda: dynamics.gravities(bpy.context.scene)[0]
+    check(len(dynamics.gravities(bpy.context.scene)) == 1, "the first Rigid Body tag adds one Gravity object")
+    clean()
+    ob = rigid_scene((0, 0, 30))()
+    grav().b4d_pf_accel = 300.0
+    z1 = z_after(ob, 30)
+    check(abs(z1 - z0) > 0.1, f"the Gravity object's Acceleration: {z0:.3f} -> {z1:.3f}")
+    clean()
+    ob = rigid_scene((0, 0, 30))()
+    grav().rotation_euler.y = math.radians(90)              # pulls along +X... or -X: sideways
+    run(30)
+    check(abs(pos(ob).x) > 1.0 and abs(pos(ob).z - 30) < 0.1, f"a turned Gravity object pulls sideways ({tuple(pos(ob))})")
+    clean()
+    ob = rigid_scene((0, 0, 30))()
+    bpy.data.objects.remove(grav())
+    bpy.context.view_layer.update()
+    z1 = z_after(ob, 30)
+    check(abs(z1 - 30) < 1e-3, f"no Gravity object: nothing falls (z {z1:.3f})")
+    for name, prop, val in (("Time Scale", "b4d_dyn_time_scale", 50.0),
                             ("Enabled", "b4d_dyn_enabled", False)):
         clean()
         sc = bpy.context.scene
@@ -425,10 +444,9 @@ def test_project():
         z1 = z_after(ob, 30)
         check(abs(z1 - z0) > 0.1, f"project {name}: {z0:.3f} -> {z1:.3f}")
         sc.b4d_dyn_enabled = True
-        sc.b4d_dyn_gravity = 981.0
         sc.b4d_dyn_time_scale = 100.0
     sc = bpy.context.scene
-    check(abs(sc.gravity[2] + 9.81) < 1e-4, "Gravity 981 cm/s² is Blender's -9.81 m/s²")
+    check(abs(sc.gravity[2] + 9.81) < 1e-4, "a Gravity object of 981 cm/s² is Blender's -9.81 m/s²")
     sc.b4d_dyn_steps, sc.b4d_dyn_iterations = 30, 40
     w = sc.rigidbody_world
     check(w.substeps_per_frame == 30 and w.solver_iterations == 40, "Steps per Frame and Solver Iterations")
