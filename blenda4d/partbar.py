@@ -21,6 +21,8 @@ TOP = 6
 GAP = 9                # between groups
 TEXT = 12
 TEXT_COLOR = (0.86, 0.86, 0.86, 1.0)
+LIFT = 0.07            # the bar is this much lighter than the tools column beside it (Joseph), so the two read apart
+LINE = (1.0, 1.0, 1.0, 0.07)   # the faint line between two items
 
 _state = {"hover": None, "running": False}
 _tip = {}
@@ -99,8 +101,20 @@ def _layout(window):
 
 
 def _picture(kind):
-    from . import icon_map, style
-    return style.pic_path(icon_map.KIND.get(kind))        # Modern only: Classic shows the names alone
+    """Modern: the coral pt_ picture; Classic: Blender's icon tinted coral (icons/<icon>__particles.png)."""
+    import os
+    from . import icon_map, icons, particles, style
+    if style.is_modern():
+        return style.pic_path(icon_map.KIND.get(kind))
+    icon = particles.ICONS.get(kind)
+    p = os.path.join(icons.DIR, f"{icon.lower()}__particles.png") if icon else None
+    return p if p and os.path.exists(p) else None
+
+
+def _back(area):
+    from . import toolcol
+    c = toolcol._bg(area)
+    return (min(1.0, c[0] + LIFT), min(1.0, c[1] + LIFT), min(1.0, c[2] + LIFT), 1.0)
 
 
 def _draw():
@@ -115,7 +129,12 @@ def _draw():
     from . import toolcol
     s, left, top = _scale(), host[2], host[3]
     bottom = (boxes[-1][1] - TOP * s) if boxes else top
-    strip._rect(left, max(0, bottom), left + WIDTH * s, top, toolcol._bg(area))
+    strip._rect(left, max(0, bottom), left + WIDTH * s, top, _back(area))
+    gpu.state.blend_set("ALPHA")
+    for (_a, y0, _b, _c, _i), (_d, _e, _f, y1, _j) in zip(boxes, boxes[1:]):
+        y = round((y0 + y1) / 2)                          # midway between two items (across a group's gap too)
+        strip._rect(left + 6 * s, y, left + (WIDTH - 6) * s, y + max(1, round(s)), LINE)
+    gpu.state.blend_set("NONE")
     blf.size(0, TEXT * s)
     for x0, y0, x1, y1, it in boxes:
         if it["label"] == _state["hover"]:
