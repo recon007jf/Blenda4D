@@ -1,0 +1,273 @@
+# Headless test of the tags in more_tags.py: each one goes on and off through the Object Manager's tag functions, and
+# its rows change what Blender evaluates (display, ray visibility, creases, Stop, Boolean, noise, Align to Path,
+# Delta Mush, Point Cache, MoClone Cache).
+#   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/more_tags_engine.py
+import math
+import os
+import sys
+import tempfile
+
+import bpy
+from mathutils import Vector
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+import blenda4d  # noqa: E402
+
+blenda4d.register()
+blenda4d.switch.set_mode(True)
+from blenda4d import more_tags as mt, om_menu  # noqa: E402
+
+FAIL = []
+C = bpy.context
+
+
+def check(cond, what):
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    if not cond:
+        FAIL.append(what)
+
+
+def mesh(name, loc=(0, 0, 0), size=1.0, cuts=0):
+    bpy.ops.mesh.primitive_cube_add(size=size, location=loc)
+    ob = C.active_object
+    ob.name = name
+    for k in [k for k in ob.keys() if k.startswith("b4d")]:
+        del ob[k]
+    if cuts:
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.subdivide(number_cuts=cuts)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    return ob
+
+
+def ev(ob):
+    return ob.evaluated_get(C.evaluated_depsgraph_get())
+
+
+def tag(ob, key, on=True):
+    return om_menu.add(C, ob, key) if on else om_menu.remove(C, ob, key)
+
+
+for ob in list(bpy.data.objects):
+    bpy.data.objects.remove(ob)
+a = mesh("A")
+t = a.b4d_xtag
+
+# every tag is in the menu, in a menu that exists
+for k, sp in mt.SPECS.items():
+    check(k in om_menu.TAGS and sp[0] in om_menu.MENUS, f"{sp[1]} listed in {sp[0]} tags")
+
+# Display
+check(tag(a, "DISPLAY") and om_menu.has(a, "DISPLAY") and a.display_type == "TEXTURED", "Display: fresh tag changes nothing")
+t.disp_use_shading, t.disp_shading = True, "LINES"
+check(a.display_type == "WIRE", "Display: Lines draws the edges only")
+t.disp_shading = "GOURAUD_LINES"
+check(a.display_type == "TEXTURED" and a.show_wire, "Display: Gouraud (Lines) shades with edges")
+t.disp_use_style, t.disp_style = True, "BOX"
+check(a.display_type == "BOUNDS", "Display: Box style")
+tag(a, "DISPLAY", False)
+check(not om_menu.has(a, "DISPLAY") and a.display_type == "TEXTURED" and not a.show_wire, "Display: removed, drawn as before")
+
+# Compositing
+tag(a, "COMPOSITING")
+check(om_menu.has(a, "COMPOSITING") and t.comp_rays, "Compositing: on, seen by rays")
+t.comp_rays = False
+check(not a.visible_diffuse and not a.visible_glossy and not a.visible_transmission, "Compositing: Seen by Rays off hides it from GI, reflection, refraction")
+a.visible_camera = False
+t.comp_buffer, t.comp_buffer_id = True, 4
+check(a.pass_index == 4 and C.scene.view_layers[0].use_pass_object_index, "Compositing: Object Buffer sets the index and the pass")
+tag(a, "COMPOSITING", False)
+check(a.visible_camera and a.visible_diffuse and a.pass_index == 0 and not om_menu.has(a, "COMPOSITING"), "Compositing: removed, visibility back")
+
+# Motion Blur
+tag(a, "MOTION_BLUR")
+a.cycles.use_deform_motion = False
+tag(a, "MOTION_BLUR", False)
+check(a.cycles.use_deform_motion and not om_menu.has(a, "MOTION_BLUR"), "Motion Blur: on and off")
+
+# UVW
+check(om_menu.has(a, "UVW"), "UVW: an object with a UV map shows the tag")
+tag(a, "UVW", False)
+check(len(a.data.uv_layers) == 0 and not om_menu.has(a, "UVW"), "UVW: removed with its UV maps")
+tag(a, "UVW")
+check([u.name for u in a.data.uv_layers] == ["UVW"], "UVW: a new tag is a UV map named UVW")
+
+# SDS Weighting under a subdivision
+s = mesh("S", (5, 0, 0))
+sub = s.modifiers.new("Sub", "SUBSURF"); sub.levels = 2
+before = max(v.co.x for v in ev(s).data.vertices)
+tag(s, "SDS_WEIGHT")
+for e in s.data.edges:
+    e.select = True
+C.view_layer.objects.active = s
+bpy.ops.blenda4d.xtag_crease(what="EDGE")
+after = max(v.co.x for v in ev(s).data.vertices)
+check(om_menu.has(s, "SDS_WEIGHT") and after > before + 0.05, f"SDS Weighting: weighted edges stay sharp ({before:.3f} -> {after:.3f})")
+bpy.ops.blenda4d.xtag_crease(what="CLEAR")
+check(abs(max(v.co.x for v in ev(s).data.vertices) - before) < 1e-4, "SDS Weighting: Clear All")
+tag(s, "SDS_WEIGHT", False)
+check(s.data.attributes.get("crease_edge") is None, "SDS Weighting: removed")
+
+# Boolean
+b = mesh("B", (5.5, 0.5, 0.5))
+n0 = len(ev(s).data.vertices)
+s.modifiers.remove(sub)
+n0 = len(ev(s).data.vertices)
+tag(s, "BOOLEAN")
+s.modifiers[mt.BOOLEAN].object = b
+mt._bool_hide(s.b4d_xtag, C)
+check(len(ev(s).data.vertices) != n0 and b.display_type == "WIRE", "Boolean: B cut out of A, B shown as a wire")
+tag(s, "BOOLEAN", False)
+check(len(ev(s).data.vertices) == n0 and b.display_type == "TEXTURED", "Boolean: removed")
+
+# Stop: a deformer and a generator above leave the tagged object alone
+from blenda4d import kinds  # noqa: E402
+st = mesh("StopMe", (0, 5, 0), cuts=3)
+C.view_layer.objects.active = st
+for o in C.view_layer.objects:
+    o.select_set(o == st)
+made = {}
+for kind in ("bend", "subdivision"):
+    try:
+        bpy.ops.blenda4d.add_kind(kind=kind)
+        made[kind] = C.active_object
+    except Exception as ex:
+        print("could not make", kind, ex)
+mods = lambda: sorted(m.name for m in st.modifiers)  # noqa: E731
+print("modifiers on StopMe:", mods(), "parents", st.parent and st.parent.name, {k: (v.name, v.parent and v.parent.name) for k, v in made.items()})
+had = mods()
+tag(st, "STOP")
+check(om_menu.has(st, "STOP") and len(mods()) < len(had), f"Stop: generators and deformers leave it ({had} -> {mods()})")
+st.b4d_xtag.stop_def = False
+mid = mods()
+tag(st, "STOP", False)
+check(mods() == had and len(mid) > len(mods()) - len(had) + 0, f"Stop: removed, all back ({mods()})")
+
+# Vibrate (delta channels; the object's own keys stay)
+v = mesh("V", (0, -5, 0))
+v.keyframe_insert("location", frame=1)
+tag(v, "VIBRATE")
+v.b4d_xtag.vib_pos = True
+pts = []
+for f in (1, 7, 13, 19):
+    C.scene.frame_set(f)
+    pts.append(v.matrix_world.translation.copy())
+check(len({tuple(round(c, 4) for c in p) for p in pts}) == 4 and all((p - Vector((0, -5, 0))).length < 0.3 for p in pts),
+      "Vibrate: position wanders, within the amplitude")
+v.b4d_xtag.vib_rot = True
+C.scene.frame_set(9)
+check(v.matrix_world.to_euler().z != 0.0, "Vibrate: rotation too")
+tag(v, "VIBRATE", False)
+C.scene.frame_set(9)
+check((v.matrix_world.translation - Vector((0, -5, 0))).length < 1e-5 and abs(v.matrix_world.to_euler().z) < 1e-6, "Vibrate: removed, still again")
+check(v.animation_data.action is not None, "Vibrate: the object's own keys stay")
+
+# Motion Camera
+bpy.ops.object.camera_add(location=(0, -10, 2))
+cam = C.active_object
+check(not om_menu.add(C, a, "MOTION_CAMERA"), "Motion Camera: cameras only")
+tag(cam, "MOTION_CAMERA")
+rots = set()
+for f in (1, 10, 20):
+    C.scene.frame_set(f)
+    rots.add(tuple(round(c, 5) for c in cam.matrix_world.to_euler()))
+check(len(rots) == 3, "Motion Camera: the camera shakes")
+cam.b4d_xtag.mcam_strength = 0
+C.scene.frame_set(10)
+check(abs(cam.matrix_world.to_euler().x) < 1e-6, "Motion Camera: Strength 0 holds it still")
+tag(cam, "MOTION_CAMERA", False)
+
+# Align to Path
+p = mesh("P", (0, 0, 0))
+p.location = (0, 0, 0); p.keyframe_insert("location", frame=1)
+p.location = (10, 0, 0); p.keyframe_insert("location", frame=21)
+tag(p, "ALIGN_PATH")
+C.scene.frame_set(10)
+z = p.matrix_world.to_3x3().col[2].normalized()
+check(z.x > 0.95, f"Align to Path: Z faces the way it moves ({tuple(round(c, 2) for c in z)})")
+check(p.b4d_xtag.path_helper is not None and p.b4d_xtag.path_helper.get("b4d_internal"), "Align to Path: its helper is kept out of the Object Manager")
+tag(p, "ALIGN_PATH", False)
+check(p.b4d_xtag.path_helper is None and not p.constraints, "Align to Path: removed with its helper")
+
+# Annotation, To Do, User Data
+tag(a, "ANNOTATION"); a.b4d_xtag.note_text = "Fix the seam"
+check(om_menu.has(a, "ANNOTATION"), "Annotation: on")
+tag(a, "TODO")
+C.view_layer.objects.active = a
+bpy.ops.blenda4d.xtag_todo(add=True)
+check(len(a.b4d_xtag.todo) == 2, "To Do: items")
+tag(a, "USER_DATA")
+bpy.ops.blenda4d.xtag_user_data(kind="FLOAT")
+bpy.ops.blenda4d.xtag_user_data(kind="COLOR")
+check(mt.user_keys(a) == ["Float", "Color"] and a["Float"] == 0.0, "User Data: settings added")
+tag(a, "USER_DATA", False)
+check("Float" not in a.keys() and "Color" not in a.keys(), "User Data: removed with its settings")
+for k in ("ANNOTATION", "TODO"):
+    tag(a, k, False)
+check(not om_menu.has(a, "TODO") and not len(a.b4d_xtag.todo), "Annotation and To Do: removed")
+
+# Delta Mush
+d = mesh("D", (0, 10, 0), cuts=4)
+tw = d.modifiers.new("Twist", "SIMPLE_DEFORM"); tw.angle = 1.0
+n_twist = [tuple(v.co) for v in ev(d).data.vertices]
+tag(d, "DELTA_MUSH")
+check(om_menu.has(d, "DELTA_MUSH") and [tuple(v.co) for v in ev(d).data.vertices] != n_twist, "Delta Mush: smooths the twist")
+tag(d, "DELTA_MUSH", False)
+
+# Point Cache: record a keyed twist, drop the twist, the recording still plays it
+tmp = tempfile.mkdtemp()
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(tmp, "pc.blend"))
+d = bpy.data.objects["D"]
+tw = d.modifiers["Twist"]
+tw.angle = 0.0; tw.keyframe_insert("angle", frame=1)
+tw.angle = 2.0; tw.keyframe_insert("angle", frame=C.scene.frame_end)
+C.scene.frame_set(C.scene.frame_end)
+want = [tuple(round(c, 3) for c in v.co) for v in ev(d).data.vertices]
+tag(d, "POINT_CACHE")
+C.view_layer.objects.active = d
+bpy.ops.blenda4d.xtag_point_cache()
+d.modifiers.remove(d.modifiers["Twist"])
+C.scene.frame_set(C.scene.frame_end)
+got = [tuple(round(c, 3) for c in v.co) for v in ev(d).data.vertices]
+check(os.path.exists(bpy.path.abspath(d.modifiers[mt.POINT_CACHE].filepath)) and got == want, "Point Cache: plays back what was recorded")
+tag(d, "POINT_CACHE", False)
+
+# MoClone Cache on a Cloner
+c = mesh("Clonee", (0, -15, 0))
+for o in C.view_layer.objects:
+    o.select_set(o == c)
+C.view_layer.objects.active = c
+try:
+    bpy.ops.blenda4d.add_kind(kind="cloner")
+    cl = C.active_object
+except Exception as ex:
+    cl = None
+    print("cloner", ex)
+check(cl is not None and cl.get("b4d_type") == "cloner", "a Cloner to cache")
+if cl is not None:
+    check(not om_menu.add(C, a, "MG_CACHE") and tag(cl, "MG_CACHE"), "MoClone Cache: Cloners only")
+    C.view_layer.objects.active = cl
+    C.scene.frame_end = 5
+    C.scene.frame_set(3)
+    bpy.ops.blenda4d.xtag_mg_cache(clear=False)
+    m = cl.modifiers[mt.MG_CACHE]
+    check(list(cl.get("b4d_mg_baked", [])) == [1, 5] and list(cl.modifiers).index(m) == len(cl.modifiers) - 1, "MoClone Cache: baked, last in the stack")
+    def amount():
+        g = ev(cl).evaluated_geometry()
+        ip = g.instances_pointcloud()
+        return (len(g.mesh.vertices) if g.mesh else 0) + (len(ip.points) if ip else 0)
+    live = amount()
+    others = [mm for mm in cl.modifiers if mm != m]
+    for mm in others:
+        mm.show_viewport = False                       # the Cloner's own work switched off: the cache still plays
+    check(live > 0 and amount() == live, f"MoClone Cache: plays the clones from the bake ({live} -> {amount()})")
+    for mm in others:
+        mm.show_viewport = True
+    bpy.ops.blenda4d.xtag_mg_cache(clear=True)
+    check(cl.get("b4d_mg_baked") is None, "MoClone Cache: cleared")
+    tag(cl, "MG_CACHE", False)
+    check(cl.modifiers.get(mt.MG_CACHE) is None, "MoClone Cache: removed")
+
+print("RESULT", "FAIL" if FAIL else "PASS", FAIL)
+sys.exit(1 if FAIL else 0)

@@ -84,12 +84,16 @@ def chain_of(ob):
     switched-on node generator that hides its children stops the search: its own result gets the modifiers above it
     instead (otherwise they would be applied twice)."""
     out = []
+    if ob.get("b4d_stop_gen"):                    # a Stop tag (more_tags.py): no generator above reaches it
+        return out
     p = ob.parent
     while p is not None:
         k = p.get("b4d_type")
         if k in MOD_KINDS:
             out.append(p)
         elif k in NODE_KINDS and gn.KINDS[k][3] and enabled(p):
+            break
+        elif p.get("b4d_stop_gen"):               # a Stop tag higher up keeps what is under it out too
             break
         p = p.parent
     return out

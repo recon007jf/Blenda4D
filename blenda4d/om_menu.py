@@ -25,7 +25,7 @@ TAGS = {
     "SCULPT": ("Sculpting", "Sculpt", "SCULPTMODE_HLT", "Multiresolution modifier"),   # put on by Subdivide while sculpting
 }
 CON = {"TARGET": "DAMPED_TRACK", "LOOK_CAMERA": "TRACK_TO", "ALIGN_SPLINE": "FOLLOW_PATH"}
-MENUS = ("Animation", "Material", "Modeling", "MoClone", "Other", "Simulation")
+MENUS = ("Animation", "Camera", "Material", "Modeling", "MoClone", "Other", "Programming", "Render", "Rigging", "Simulation")
 HOOKS = {}                            # tag key: (has, add, remove) for tags another module makes (field_tags.py)
 B4D = "b4d_tag"                       # constraints Blenda put on as a tag carry this in their name
 

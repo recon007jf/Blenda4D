@@ -162,6 +162,8 @@ def targets(deformer):
     out = []
 
     def walk(ob):
+        if ob.get("b4d_stop_def"):                # a Stop tag (more_tags.py): this object and what is under it
+            return
         if ob.type == "MESH" and not is_deformer(ob):
             out.append(ob)
         for c in ob.children:
