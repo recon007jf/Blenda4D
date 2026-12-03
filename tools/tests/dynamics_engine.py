@@ -167,7 +167,7 @@ def test_rigid():
         tag(ob, "RIGID")
         setp(ob, use_velocity=True, direction=(1.0, 0, 0), speed=2.0)
         return ob
-    compare("Object Coordinates", turned, {}, {"local_velocity": True}, py, frames=30)
+    compare("Object Coordinates", turned, {"local_velocity": False}, {"local_velocity": True}, py, frames=30)
 
     def aimed():
         floor()
@@ -320,7 +320,7 @@ def test_collider():
     setp(f, enabled=True)
     setp(f, k_shape="BOX")
     check(f.rigid_body.collision_shape == "BOX", "Collision Shape")
-    setp(f, k_bounce=0.7, k_friction=20.0)
+    setp(f, k_bounce=0.7, k_friction=0.2)
     check(abs(f.rigid_body.restitution - 0.7) < 1e-6 and abs(f.rigid_body.friction - 0.2) < 1e-6,
           "Bounciness and Friction")
     setp(f, k_side="FRONT")
@@ -409,8 +409,13 @@ def test_cloth():
     zl = lambda o: min(v.z for v in verts(o))
     mk = soft_scene()
     compare("Soft Body off: no poles, it slumps", mk, {}, {"soft_body": False}, hm)
-    compare("Softness", mk, {"softness": 0.2}, {"softness": 5.0}, hm)
-    compare("Stretchiness", sheet_scene(), {"stretchiness": 0.2}, {"stretchiness": 20.0}, zl, frames=50)
+    compare("Softness", mk, {"softness": 20.0}, {"softness": 500.0}, hm)
+    def edges(o):                                       # the sheet's mean edge length: how far it has stretched
+        vs = verts(o)
+        es = o.data.edges
+        return sum((vs[e.vertices[0]] - vs[e.vertices[1]]).length for e in es) / len(es)
+    compare("Stretchiness", sheet_scene(), {"stretchiness": 0.0}, {"stretchiness": 100.0}, edges, frames=50,
+            cmp=lambda a, b: b > a * 1.005)   # draped, it carries little load
     compare("Bendiness", sheet_scene(), {"bendiness": 0.05}, {"bendiness": 20.0}, zl, frames=50)
     compare("Quad Diagonals", soft_scene(4.0, soft_body=False), {"diagonals": "NONE"}, {"diagonals": "DOUBLE"}, hm)
     compare("Thickness", sheet_scene(), {}, {"thickness": 0.15}, lambda o: max(v.z for v in verts(o)), frames=60)
@@ -428,7 +433,7 @@ def test_cloth():
     x0 = (run(60), sum(v.x for v in verts(sl)) / len(verts(sl)))[1]
     clean()
     sl = sliding()
-    setp(bpy.data.objects["Plane"], k_friction=100.0)
+    setp(bpy.data.objects["Plane"], k_friction=1.0)
     x1 = (run(60), sum(v.x for v in verts(sl)) / len(verts(sl)))[1]
     check(abs(x1 - x0) > 0.05, f"a Collider's Friction holds cloth on a slope ({x0:.3f} -> {x1:.3f})")
     clean()
@@ -560,11 +565,13 @@ def test_project():
     sc = bpy.context.scene
     a, b = cube((0, 0, 3), name="A"), cube((3, 0, 3), name="B")
     tag(a, "RIGID"), tag(b, "RIGID")
+    setp(a, bounce=0.5)                                   # a fresh tag doesn't bounce, so noise has nothing to vary
     before = a.rigid_body.restitution
     sc.b4d_dyn_noise = 80.0
     check(abs(a.rigid_body.restitution - before) > 1e-3, "Collision Noise varies Bounciness")
     sc.b4d_dyn_noise = 0.0
     sc.b4d_dyn_show = True
+    sc.b4d_dyn_show_shapes = True                         # off on a fresh scene, as in C4D
     check(a.show_bounds, "Draw: Rigid Body Shapes")
     sc.b4d_dyn_show_centers = True
     check(a.show_axis, "Draw: Rigid Body Centers")

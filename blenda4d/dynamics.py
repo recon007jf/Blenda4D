@@ -91,10 +91,10 @@ _SPEC = [
     ("trigger_speed", "Trigger Velocity Threshold", "L", 0.0, None, False,
      "How fast a hit must be to wake it (in Blender any hit wakes it)"),
     ("use_velocity", "Custom Initial Velocity", "B", False, None, True, "Launch it with a speed of its own"),
-    ("local_velocity", "Object Coordinates", "B", False, None, True,
+    ("local_velocity", "Object Coordinates", "B", True, None, True,
      "Direction along its own axes (off: the world's)"),
-    ("direction", "Direction", "V", (0.0, 0.0, 1.0), None, True, "Which way it is launched"),
-    ("speed", "Speed", "L", 1.0, None, True, "How fast it is launched, per second"),
+    ("direction", "Direction", "V", (1.0, 0.0, 0.0), None, True, "Which way it is launched"),
+    ("speed", "Speed", "L", 10.0, None, True, "How fast it is launched, per second"),
     ("shoot_at", "Shoot At", "O", None, None, True, "Launch it towards this object instead of along Direction"),
     ("use_spin", "Custom Initial Angular Velocity", "B", False, None, False, "Launch it spinning"),
     ("local_spin", "Object Coordinates", "B", False, None, False, "Spin axis along its own axes"),
@@ -108,14 +108,14 @@ _SPEC = [
     ("sleep_strength", "Sleep Strength", "P", 100.0, None, False, "How hard a sleeping body is to wake"),
     ("sleep_timer", "Timer", "F", 0.0, None, False, "How long it must stay slow before it sleeps"),
     ("damping_override", "Override", "B", False, None, True, "Its own damping instead of the project's"),
-    ("linear_damping", "Linear", "P", 3.0, None, True, "Speed it loses as if moving through something thick"),
-    ("angular_damping", "Angular", "P", 3.0, None, True, "Spin it loses the same way"),
+    ("linear_damping", "Linear", "P", 2.0, None, True, "Speed it loses as if moving through something thick"),
+    ("angular_damping", "Angular", "P", 10.0, None, True, "Spin it loses the same way"),
     ("init_velocity", "Velocity", "B", False, None, False, "Set also keeps how fast it was moving"),
     # Rigid Body > Collider
     ("friction", "Friction", "F", 0.5, None, True, "How much it grips what it slides on (Friction in Blender)"),
-    ("bounce", "Bounciness", "F", 0.2, None, True, "How much it springs back on a hit (Restitution in Blender)"),
+    ("bounce", "Bounciness", "F", 0.0, None, True, "How much it springs back on a hit (Restitution in Blender)"),
     ("stickiness", "Stickiness", "F", 0.0, None, False, "How much it clings to what it touches"),
-    ("search_radius", "Search Radius", "L", 0.01, None, True,
+    ("search_radius", "Search Radius", "L", 0.015, None, True,
      "The gap round its shape where contact begins (Collision Margin in Blender)"),
     ("shape", "Collision Shapes", "E", "AUTO", SHAPES, True, "The shape the simulation uses for it"),
     ("mesh_margin", "Margin", "P", 100.0, None, True, "Triangle Mesh: how much of the Search Radius it keeps"),
@@ -154,14 +154,14 @@ _SPEC = [
     ("cache_speed", "Speed", "P", 100.0, None, False, "Play the kept frames faster or slower"),
     ("cache_mode", "Mode", "E", "PLAY", PLAY, False, "What happens after the last kept frame"),
     # Cloth > Surface
-    ("bendiness", "Bendiness", "F", 1.0, None, True,
+    ("bendiness", "Bendiness", "F", 10.0, None, True,
      "How freely it folds: 0 does not fold (Bending stiffness in Blender, turned round)"),
     ("bend_map", "Map", "S", "", None, True, "Where it folds more or less (Bending group in Blender)"),
-    ("stretchiness", "Stretchiness", "F", 1.0, None, True,
+    ("stretchiness", "Stretchiness", "F", 0.0, None, True,
      "How much it stretches: low for fabric, high for rubber (Tension and Compression in Blender, turned round)"),
     ("stretch_map", "Map", "S", "", None, True, "Where it stretches more or less (Structural group in Blender)"),
     ("c_bounce", "Bounciness", "F", 0.0, None, False, "How much it springs back on a hit"),
-    ("c_friction", "Friction", "F", 0.3, None, True,
+    ("c_friction", "Friction", "F", 0.5, None, True,
      "How much it grips itself where it folds (Self Friction in Blender; against other things the Collider's "
      "Friction counts)"),
     ("c_friction_map", "Map", "S", "", None, False, "Where it grips more or less"),
@@ -179,9 +179,9 @@ _SPEC = [
     ("mass_map", "Map", "S", "", None, False, "Where it is heavier"),
     ("mass_min", "Min Map", "P", 100.0, None, False, "Mass where the map is 0"),
     ("c_side", "Collision Side", "E", "BOTH", SIDES, False, "Which side of it collides"),
-    ("diagonals", "Quad Diagonals", "E", "SINGLE", DIAGONALS, True, "Springs across its quads, to hold its shape"),
+    ("diagonals", "Quad Diagonals", "E", "DOUBLE", DIAGONALS, True, "Springs across its quads, to hold its shape"),
     ("c_damp_override", "Override", "B", False, None, True, "Its own damping instead of the project's"),
-    ("c_damp", "Strength", "P", 3.0, None, True, "Speed it loses as it moves (Air Damping in Blender)"),
+    ("c_damp", "Strength", "P", 2.0, None, True, "Speed it loses as it moves (Air Damping in Blender)"),
     ("c_damp_map", "Map", "S", "", None, False, "Where it loses more"),
     ("c_damp_min", "Min Strength", "P", 0.0, None, False, "Damping where the map is 0"),
     ("tear", "Cloth Tearing", "B", False, None, False, "Edges tear when pulled too far"),
@@ -193,7 +193,7 @@ _SPEC = [
     ("soft_body", "Soft Body", "B", False, None, True,
      "Inner poles across it keep its volume, so it squashes and springs back (Internal Springs in Blender)"),
     ("pole_draw", "Draw", "E", "SELECTED", POLE_DRAW, False, "Show the poles in the viewport"),
-    ("softness", "Softness", "F", 1.0, None, True,
+    ("softness", "Softness", "F", 100.0, None, True,
      "How much the poles give (Internal Spring stiffness in Blender, turned round)"),
     ("soft_map", "Map", "S", "", None, True, "Where it is firmer (Max Strength group in Blender)"),
     ("pole_target", "Target Length", "P", 100.0, None, False, "The length the poles want to have"),
@@ -208,7 +208,7 @@ _SPEC = [
     ("max_poles_map", "Map", "S", "", None, False, "Where that limit changes"),
     ("pole_min", "Min Length", "L", 0.0, None, False, "Shorter poles are left out"),
     ("pole_min_map", "Map", "S", "", None, False, "Where that applies"),
-    ("pole_max", "Max Length", "L", 0.0, None, True,
+    ("pole_max", "Max Length", "L", 10.0, None, True,
      "Longer poles are left out; 0: no limit (Max Spring Creation Length in Blender)"),
     ("pole_max_map", "Map", "S", "", None, False, "Where that applies"),
     ("spread", "Spread", "A", math.radians(45.0), None, True,
@@ -274,12 +274,12 @@ _SPEC = [
     ("k_accuracy", "Geometry Accuracy", "F", 5.0, None, False, "How many hulls wrap it"),
     ("k_bounce", "Bounciness", "F", 0.2, None, True,
      "How much bodies spring off it (Restitution in Blender; cloth does not bounce)"),
-    ("k_friction", "Friction", "P", 50.0, None, True, "How much bodies grip it (Friction in Blender)"),
+    ("k_friction", "Friction", "F", 0.2, None, True, "How much bodies grip it (Friction in Blender)"),
     ("k_sticky", "Stickiness", "F", 0.0, None, False, "How much bodies cling to it"),
-    ("k_side", "Collision Side", "E", "BOTH", SIDES, True,
+    ("k_side", "Collision Side", "E", "FRONT", SIDES, True,
      "Which side of it cloth meets (Single Sided in Blender; Back works as Both)"),
     ("k_open", "On Open Geometry", "E", "THICKEN", OPEN_GEO, True, "Open surfaces get a wall to collide with"),
-    ("k_thickness", "Thickness", "L", 0.05, None, True, "How thick that wall is"),
+    ("k_thickness", "Thickness", "L", 0.01, None, True, "How thick that wall is"),
     ("k_position", "Position", "P", 0.0, None, True, "Moves the wall inwards (below 0) or outwards"),
     ("k_liquid_only", "Restrict To Liquid Collisions", "B", False, None, False, "The wall only for liquids"),
     ("k_draw_exclude", "Draw", "B", True, None, False, "Outline left-out polygons in the viewport"),
@@ -653,7 +653,7 @@ def _sync_rigid(ob, b, scene):
     mass = mass_of(ob, scene) if not collider else 1.0
     rb.mass = mass
     bounce = b.k_bounce if collider else b.bounce
-    friction = b.k_friction / 100.0 if collider else b.friction
+    friction = b.k_friction if collider else b.friction
     rb.restitution = min(_noise(ob, scene, bounce), 1.0)
     rb.friction = _noise(ob, scene, friction)
     lin, ang = _damping(b, scene)
@@ -752,7 +752,7 @@ def _sync_hit(ob, b, scene):
         out = max(thick * (1.0 + b.k_position / 100.0) / 2.0 if b.k_open != "OFF" else thick, 0.001)
         c.thickness_outer = out
         c.thickness_inner = max(thick - out, 0.0) if b.k_open != "OFF" else 0.0
-        c.cloth_friction = min(b.k_friction / 100.0 * 80.0, 80.0)
+        c.cloth_friction = min(b.k_friction * 80.0, 80.0)
         c.use_culling = b.k_side == "FRONT"
         c.use_normal = b.k_side == "FRONT"
     else:
@@ -825,12 +825,12 @@ def _sync_cloth(ob, b, scene):
     s.time_scale = scene.b4d_dyn_time_scale
     # Surface
     s.bending_model = "ANGULAR"
-    s.bending_stiffness = _inv(b.bendiness, 0.5)
+    s.bending_stiffness = _inv(b.bendiness, 5.0, 20.0)     # 10 (a fresh Cloth tag) is Blender's own 0.5
     s.vertex_group_bending = _group(ob, b.bend_map)
     s.bending_stiffness_max = s.bending_stiffness
     if s.vertex_group_bending:                       # the map scales Bendiness: weight 0 is as stiff as it gets
-        s.bending_stiffness, s.bending_stiffness_max = 1000.0, _inv(b.bendiness, 0.5)
-    t = _inv(b.stretchiness, 15.0)
+        s.bending_stiffness, s.bending_stiffness_max = 1000.0, _inv(b.bendiness, 5.0, 20.0)
+    t = 40.0 / (b.stretchiness + 2.0)                 # 0 (a fresh tag) is a firm 20; more is stretchier
     s.tension_stiffness = s.compression_stiffness = t
     s.vertex_group_structural_stiffness = _group(ob, b.stretch_map)
     s.tension_stiffness_max = s.compression_stiffness_max = t
@@ -850,8 +850,8 @@ def _sync_cloth(ob, b, scene):
         s.shrink_min, s.shrink_max = 1.0 - b.target / 100.0, 0.0
     # Soft Body: the poles are Blender's internal springs
     s.use_internal_springs = b.soft_body
-    s.internal_tension_stiffness = s.internal_compression_stiffness = _inv(b.softness, 15.0)
-    s.internal_tension_stiffness_max = s.internal_compression_stiffness_max = _inv(b.softness, 15.0)
+    s.internal_tension_stiffness = s.internal_compression_stiffness = _inv(b.softness, 1500.0)
+    s.internal_tension_stiffness_max = s.internal_compression_stiffness_max = _inv(b.softness, 1500.0)
     s.vertex_group_intern = _group(ob, b.soft_map)
     s.internal_spring_max_length = b.pole_max
     s.internal_spring_max_diversion = min(b.spread, math.pi / 2)
@@ -1010,6 +1010,7 @@ def _preset(b, key):
     if key in CLOTHS:
         b.soft_body = key == "SOFT"
         b.balloon = key == "BALLOON"
+        b.bendiness = 0.0 if key == "SOFT" else 10.0   # as a fresh Soft Body / Cloth tag in C4D
         if key == "CLOTH":
             b.c_side = "BOTH"
         else:                                           # closed shapes: only their outside meets things
@@ -1230,7 +1231,7 @@ def page(col, ob, key):
         _row(col, b, "k_shape")
         _row(col, b, "k_accuracy", show=b.k_shape == "HULL")
         _row(col, b, "k_bounce")
-        _row(col, b, "k_friction", slider=True)
+        _row(col, b, "k_friction")
         _row(col, b, "k_sticky")
         _row(col, b, "k_side")
         _heading(col, "Preprocess")
@@ -1412,7 +1413,7 @@ _SCENE = [
     ("b4d_dyn_iterations", "Iterations", "I", 10, None, True,
      "How often each step settles its contacts: stacks hold firmer (Solver Iterations in Blender)", 0, 1000),
     ("b4d_dyn_smoothing", "Smoothing Iterations", "I", 0, None, False, "Extra passes that calm jitter", 0, 1000),
-    ("b4d_dyn_damping", "Damping", "P", 3.0, None, True, "Speed every body loses as it moves (Damping in Blender)"),
+    ("b4d_dyn_damping", "Damping", "P", 2.0, None, True, "Speed every body loses as it moves (Damping in Blender)"),
     ("b4d_dyn_vclamp", "Velocity Clamp", "E", "OFF",
      [("OFF", "Off", ""), ("SCENE", "Scene Scaling", ""), ("ABSOLUTE", "Absolute", ""),
       ("RADIUS", "Collision Radius", "")], False, "Caps how fast points may move"),
@@ -1439,7 +1440,7 @@ _SCENE = [
     ("b4d_dyn_show_poles", "Pole Constraints", "B", False, None, False, "Draw Soft Body poles"),
     ("b4d_dyn_show_connectors", "Connectors", "B", False, None, False, "Draw connectors"),
     ("b4d_dyn_show_centers", "Rigid Body Centers", "B", False, None, True, "Draw each body's centre (its axes)"),
-    ("b4d_dyn_show_shapes", "Rigid Body Shapes", "B", True, None, True,
+    ("b4d_dyn_show_shapes", "Rigid Body Shapes", "B", False, None, True,
      "Draw each body's collision shape (Bounds in Blender)"),
 ]
 SCENE_SPEC = {r[0]: r for r in _SCENE}
@@ -1627,7 +1628,7 @@ class BLENDA4D_OT_dyn_adopt(bpy.types.Operator):
         if rb is not None:
             key = key_of(ob)
             b.bounce, b.friction, b.mass_use, b.mass = rb.restitution, rb.friction, "MASS", rb.mass
-            b.k_bounce, b.k_friction = rb.restitution, min(rb.friction * 100.0, 100.0)
+            b.k_bounce, b.k_friction = rb.restitution, rb.friction
         elif _plain_cloth(ob):
             key = "CLOTH"
             for m in _plain_cloth(ob):

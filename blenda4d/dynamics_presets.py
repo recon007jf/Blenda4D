@@ -91,14 +91,14 @@ def _stack(context, root):
 def _pillow(context, root):
     floor = _floor(context, root)
     context.view_layer.update()
-    _tag(context, floor, "COLLIDER", k_friction=60.0)
+    _tag(context, floor, "COLLIDER", k_friction=0.6, k_thickness=0.05)
     me = _mesh("Pillow", lambda bm: _box(bm, 1.0, cuts=7))
     for f in me.polygons:
         f.use_smooth = True
     ob = _part(context, root, "Pillow", me, (0.0, 0.0, 1.6), scale=(1.2, 0.8, 0.3),
                rotation=(math.radians(12), math.radians(-8), math.radians(20)))
     context.view_layer.update()
-    _tag(context, ob, "SOFT", balloon=True, overpressure=1.3, expansion=10, softness=1.0, c_friction=0.6)
+    _tag(context, ob, "SOFT", balloon=True, overpressure=1.3, expansion=10, softness=100.0, c_friction=0.6)
 
 
 def _cloth(context, root):
@@ -112,9 +112,9 @@ def _cloth(context, root):
         f.use_smooth = True
     cloth = _part(context, root, "Cloth", me, (0.0, 0.0, 2.2))
     context.view_layer.update()
-    _tag(context, floor, "COLLIDER", k_friction=50.0)
-    _tag(context, ball, "COLLIDER", k_friction=50.0)
-    _tag(context, cloth, "CLOTH", bendiness=2.0, c_friction=0.5)
+    _tag(context, floor, "COLLIDER", k_friction=0.5)
+    _tag(context, ball, "COLLIDER", k_friction=0.5)
+    _tag(context, cloth, "CLOTH", bendiness=20.0, c_friction=0.5)
 
 
 BUILDERS = {"dyn_stack": _stack, "dyn_pillow": _pillow, "dyn_cloth": _cloth}
