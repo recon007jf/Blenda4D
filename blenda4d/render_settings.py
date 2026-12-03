@@ -836,6 +836,11 @@ class BLENDA4D_OT_render_settings(bpy.types.Operator):
         ensure(context.scene)
         wm = context.window_manager
         ensure_pages(wm)
+        from . import tabs
+        host = tabs.host_of(context.window, "RENDER") if roles.areas(context.screen, "OBJECTS") else None
+        if host is not None:                                # a manager's tab now (viewtabs.py): shown there
+            tabs.pick(context.window, host, "RENDER")
+            return {"FINISHED"}
         if roles.areas(context.screen, "PV_TOP") and roles.areas(context.screen, "OBJECTS"):      # the Render Viewer is there
             from . import build, viewer
             if build.busy():

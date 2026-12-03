@@ -1728,6 +1728,10 @@ class BLENDA4D_OT_render_queue(bpy.types.Operator):
     def execute(self, context):
         from . import tabs
         main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
+        host = tabs.host_of(main, "RENDER_QUEUE") if main is not None else None
+        if host is not None:                               # a manager's tab (viewtabs.py): shown there
+            tabs.pick(main, host, "RENDER_QUEUE")
+            return {"FINISHED"}
         if main is not None and "RENDER_QUEUE" in tabs.view_tabs(main):     # a tab now: shown there
             with context.temp_override(window=main):
                 return bpy.ops.blenda4d.rq_tab()

@@ -111,6 +111,16 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
         if win is None or not style.is_modern():
             return {"PASS_THROUGH"}
         x, y = event.mouse_x, event.mouse_y
+        from . import viewtabs
+        vt = viewtabs.hit(win, x, y)
+        if vt is not None:                                 # the viewport's tab row: click a tab, or drag one away
+            self.vtab, self.tab = vt[2], None
+            self.which = vt[2]
+            self.win, self.area, self.region = win, vt[0], vt[1]
+            self.x, self.y, self.dragging = x, y, False
+            context.window_manager.modal_handler_add(self)
+            return {"RUNNING_MODAL"}
+        self.vtab = None
         for area in win.screen.areas:
             if not (area.x <= x < area.x + area.width and area.y <= y < area.y + area.height) or manager(area) is None:
                 continue
@@ -137,7 +147,9 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
     def modal(self, context, event):
         from . import dock
         if event.type == "MOUSEMOVE":
-            if not self.dragging and dock.movable(self.which) and (not self.tab or self.tab[1] == self.which) \
+            from . import viewtabs
+            can = self.which in viewtabs.MOVABLE if self.vtab else dock.movable(self.which)
+            if not self.dragging and can and (not self.tab or self.tab[1] == self.which) \
                     and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
                 self.dragging = True
                 dock.drag_begin(self.win, self.which)
@@ -145,7 +157,10 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
                 dock.drag_to(self.win, event.mouse_x, event.mouse_y)
         elif event.type == "LEFTMOUSE" and event.value == "RELEASE":
             if not self.dragging:                          # a click: on a tab, its page; on the grip, the menu
-                if self.tab:
+                if self.vtab:
+                    from . import viewtabs
+                    viewtabs.click(self.win, self.area, self.vtab)
+                elif self.tab:
                     from . import tabs
                     tabs.pick(self.win, *self.tab)
                 else:

@@ -17,10 +17,11 @@ import bpy
 from . import roles
 
 HOSTS = ("ATTRIBUTES", "MATERIALS", "ASSETS")         # one area each: a page can be shown in it
-GUESTS = ("MATERIALS", "ASSETS", "VARIATIONS")        # what can be a tab of another manager
+GUESTS = ("MATERIALS", "ASSETS", "VARIATIONS", "RENDER", "RENDER_QUEUE")   # what can be a tab of another manager
+#        (Render Settings and the Render Queue come from the viewport's tab row: viewtabs.py)
 TITLES = {"ATTRIBUTES": "Attributes", "MATERIALS": "Materials", "ASSETS": "Asset Browser", "VARIATIONS": "Variations",
           "LAYERS": "Layers",
-          "OBJECTS": "Objects", "RENDER_QUEUE": "Render Queue"}
+          "OBJECTS": "Objects", "RENDER_QUEUE": "Render Queue", "RENDER": "Render Settings"}
 HOME = {"ATTRIBUTES": ["VARIATIONS"]}                 # the groups until something is moved
 OWN = {"ATTRIBUTES": ("LAYERS",)}                     # pages a host always shows as tabs after its guests (not movable)
 
@@ -140,6 +141,8 @@ def closed(window, host):
     if "VARIATIONS" in gone and host != "ATTRIBUTES":
         gs.setdefault("ATTRIBUTES", []).append("VARIATIONS")
     _save(window, gs)
+    if "RENDER_QUEUE" in gone:                         # back to the viewport's tab row (Render Settings is always there)
+        set_view_tab(window, "RENDER_QUEUE", True)
     _set_on(window, host, None)
 
 
@@ -333,6 +336,12 @@ def draw_page(layout, context, name):
     elif name == "ASSETS":
         from . import assets
         assets.draw(layout, context, guest=True)
+    elif name == "RENDER":
+        from . import render_settings
+        render_settings.draw_page(layout, context)
+    elif name == "RENDER_QUEUE":
+        from . import render_queue
+        render_queue.draw(layout, context)
 
 
 class BLENDA4D_OT_tab_pick(bpy.types.Operator):

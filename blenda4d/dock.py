@@ -63,7 +63,7 @@ def set_side(window, name, where):
 
 def movable(name):
     from . import tabs
-    return name in HOME or name in tabs.GUESTS
+    return name in HOME or name in tabs.GUESTS or name == "PV"
 
 
 # --- where a drop would land ----------------------------------------------------------------------------------------
@@ -82,7 +82,9 @@ def target(window, x, y, name=None):
     """Where a drop at window pixels x, y lands: (area, "TAB") on another manager's title row, which makes it a tab
     there (tabs.py); (view, "LEFT" / "RIGHT" / "BOTTOM") near the viewport's edge, the one the pointer is nearest; or
     None."""
-    from . import tabs
+    from . import tabs, viewtabs
+    if name == "PV":                                      # the Render Viewer: out of the row into a window
+        return viewtabs.target(window, x, y, name)
     for a in window.screen.areas:
         host = roles.role(a)
         if host not in tabs.HOSTS or not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height):
@@ -91,6 +93,8 @@ def target(window, x, y, name=None):
         if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host:
             return None
         return a, "TAB"
+    if name in viewtabs.GUESTS:                            # Render Settings, the Render Queue: home to the viewport's row
+        return viewtabs.target(window, x, y, name)
     if name is not None and name not in HOME:              # Variations: only ever a tab
         return None
     v = _view(window)
@@ -121,7 +125,9 @@ def move(window, name, where):
 
 def drop(window, name, hit):
     """Let go of a dragged manager over `hit` (target()): a tab of another manager, or docked at the viewport's edge."""
-    from . import build, layouts, tabs
+    from . import build, layouts, tabs, viewtabs
+    if hit is not None and name in viewtabs.MOVABLE and not layouts.locked():
+        return viewtabs.drop(window, name, hit)
     if hit is None or not movable(name) or layouts.locked():
         return False
     area, where = hit
@@ -222,9 +228,11 @@ def drag_begin(window, name):
 
 def drag_to(window, x, y):
     """The pointer moved while dragging: the band follows. Where it would land, or None."""
-    name = _drag["name"]
+    name = _drag.get("name")
+    if name is None:                                       # the drag already ended (a window opened under it)
+        return None
     hit = target(window, x, y, name)
-    own = bool(roles.areas(window.screen, name))
+    own = name in HOME and bool(roles.areas(window.screen, name))
     if hit and hit[1] != "TAB" and own and hit[1] == side(window, name):
         hit = None                                         # where it is already
     where = hit[1] if hit else None

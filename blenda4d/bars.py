@@ -298,8 +298,12 @@ def view_row(self, context):
 
 
 def view_tabs(self, context):
-    """The viewport's tab row: View | Render Settings | Render Viewer."""
+    """The viewport's tab row: View | Render Settings | Render Viewer. Modern paints it as folder tabs (viewtabs.py)."""
     layout = self.layout
+    from . import viewtabs
+    if viewtabs.draw(layout, context):
+        return
+    viewtabs.forget(context.region)
     row = layout.row(align=True)
     row.alignment = "LEFT"
     from . import render_queue, tabs

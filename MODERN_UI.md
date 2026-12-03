@@ -269,6 +269,15 @@ Next, in this order:
    becomes a palette with its own grip (Joseph): its buttons can be rearranged, and new buttons dragged into it.
 4. Saving all of it in layouts.
 
+### The viewport's tab row (viewtabs.py, built 3 December 2026)
+
+In Modern the row View | Render Settings | Render Viewer (| Render Queue) is drawn as folder tabs, like the managers'.
+- Render Settings and the Render Queue, dragged onto a manager's title row, become that manager's tabs (tabs.GUESTS);
+  dragged back onto the viewport's row, they are its tabs again and show in the viewport's place. Render > Render
+  Settings and Render > Render Queue pick their tab wherever it is.
+- Render Viewer, dragged out of the row, opens in a window of its own; clicking its tab brings it back.
+- Classic keeps the buttons. Test: `tools/tests/viewtabs_ui.py`.
+
 ## Particles (Joseph, 2 December 2026)
 
 - Every particle object has a Modern picture, drawn for Blenda in a coral family of its own (`pt_` in
