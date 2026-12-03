@@ -787,7 +787,13 @@ def apply_one(nodes, links, geo, gen, i, e, w, depth=0):
         return _group(nodes, links, geo, gen, i, e, w, depth)
     if k == "fx_reeffector":
         return _reeffector(nodes, links, geo, gen, i, e, w, depth)
-    return APPLY[k](nodes, links, geo, gen, i, e, w)
+    geo = APPLY[k](nodes, links, geo, gen, i, e, w)
+    for step in AFTER:
+        geo = step(nodes, links, geo, e, w)
+    return geo
+
+
+AFTER = []           # fn(nodes, links, geo, effector, w) -> geo, after each effector (moclone_modify.py: Modify Clone)
 
 
 

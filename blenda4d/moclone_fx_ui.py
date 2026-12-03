@@ -467,6 +467,11 @@ def page_parameter(col, ob):
     if ob.b4d_fx_color_mode == "CUSTOM":
         c.prop(ob, "b4d_fx_color")
     c.prop(ob, "b4d_fx_visibility")
+    for rows in PARAM_ROWS:
+        rows(c, ob)
+
+
+PARAM_ROWS = []      # fn(layout, effector): more rows at the end of the Parameter page (moclone_modify.py)
 
 
 def page_fields(col, ob):
