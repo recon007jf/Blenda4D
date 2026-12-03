@@ -810,21 +810,6 @@ def substeps(scene):
     return max(1, int(getattr(scene, "b4d_sim_substeps", 1)))
 
 
-def scene_gravity(b, geo, dt):
-    """The project's Gravity (Project page, Simulation): pulls every particle down, on top of any Gravity objects."""
-    if not getattr(b.scene, "b4d_sim_gravity", 0.0):
-        return geo
-    g = b.driven(b.scene, "b4d_sim_gravity", "-var * 0.01")
-    v = b.vmath("ADD", b.attr("velocity", "FLOAT_VECTOR"), b.vmath("SCALE", _down(b, g), scale=dt))
-    return b.store(geo, "velocity", "FLOAT_VECTOR", v)
-
-
-def _down(b, g):
-    c = b.new("ShaderNodeCombineXYZ")
-    b.put(c.inputs["Z"], g)
-    return c.outputs[0]
-
-
 def integrate(b, geo, dt):
     """Move every particle by its velocity, age it, and remove those past their lifetime."""
     age = b.math("ADD", b.attr("age", "FLOAT"), dt)
@@ -1151,7 +1136,6 @@ def build(group_ob, stages, scene):
                 geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
-    geo = scene_gravity(b, geo, dt)
     geo = integrate(b, geo, dt)
     if sub > 1:
         b.l.new(geo, ro.inputs["Geometry"]); b.l.new(next_id, ro.inputs["Next ID"])

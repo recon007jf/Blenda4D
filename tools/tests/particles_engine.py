@@ -1094,11 +1094,18 @@ def test_sim_settings(em, grp):
         return age[i], Vector(pos[i]), Vector(vel[i]), pc
     play_to(30)
     a, p, v, pc = oldest()
-    check(v.length < 1e-6, "Gravity 0 (the default): nothing falls")
-    sc.b4d_sim_gravity = 981.0
+    check(v.length < 1e-6, "no Gravity object: nothing falls")
+    import inspect
+    check("b4d_sim_gravity" not in inspect.getsource(particles.page_project),
+          "the project page has no Gravity row: only Gravity objects make things fall")
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    fall = next(o for o in make("pt_gravity") if o.get("b4d_type") == "pt_gravity")
+    fall.b4d_pf_accel = 981.0
+    particles.sync(sc)
     play_to(30)
     a, p, v, pc = oldest()
-    check(abs(v.z + 9.81 * a) < 0.05, f"Gravity 981: falling at 9.81 m/s each second (after {a:.2f} s: {v.z:.2f} m/s)")
+    check(abs(v.z + 9.81 * a) < 0.05, f"a Gravity object at 981: falling at 9.81 m/s each second (after {a:.2f} s: {v.z:.2f} m/s)")
     drop1 = eloc.z - p.z
     n1 = pc.n
     sc.b4d_sim_substeps = 4
@@ -1112,7 +1119,8 @@ def test_sim_settings(em, grp):
     check(len(set(ids)) == len(ids), "every particle still has its own id")
     mod = grp.modifiers[particles.MOD]
     check(all(lk.is_valid for lk in mod.node_group.links), "the substep loop's links are all valid")
-    sc.b4d_sim_gravity = 0.0
+    bpy.data.objects.remove(fall)
+    particles.sync(sc)
     # Kill, 50% per second: about half are left after one second, with or without substeps
     em.b4d_pe_mode, em.b4d_pe_count, em.b4d_pe_start = "SHOT", 4000, 1
     for x in bpy.context.view_layer.objects:

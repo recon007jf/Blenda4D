@@ -164,9 +164,9 @@ def _props():
     Sc.b4d_sim_substeps = P.IntProperty(name="Substeps", default=1, min=1, max=64, soft_max=16, **rb,
                                         description="Steps worked out within each frame: more follow fast particles "
                                                     "and strong forces more closely, and take longer")
-    Sc.b4d_sim_gravity = P.FloatProperty(name="Gravity", default=0.0, soft_min=0.0, soft_max=2000.0, **rb,
-                                         description="Pulls every particle down (cm/s per second), on top of any "
-                                                     "Gravity objects; 0 is off. 981 is Earth's")
+    # no longer used or shown (Dec 3): things fall only by Gravity objects, as across Blenda; kept so older files open
+    Sc.b4d_sim_gravity = P.FloatProperty(name="Gravity", default=0.0, options={"HIDDEN"},
+                                         description="Not used: add a Gravity object to make things fall")
     Sc.b4d_rendered_view = P.BoolProperty(name="Rendered Viewport", default=False, options={"SKIP_SAVE"},
                                           description="A 3D view shows the render (Rendered shading): the render "
                                                       "looks show there too (set by Blenda)")
@@ -532,7 +532,7 @@ def _signature(group, stages):
     from . import particles_looks as looks
     rl = group.b4d_pg_render
     look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}" if rl in looks.LOOKS else "-"
-    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(getattr(sc, 'b4d_sim_gravity', 0.0))}"]
+    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}"]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
@@ -1441,7 +1441,6 @@ def page_project(layout, context):
     c = layout.column()
     c.label(text="Simulation")
     c.prop(sc, "b4d_sim_substeps")
-    c.prop(sc, "b4d_sim_gravity", text="Gravity (cm/s\u00b2)")
     _wrapped(c, "These apply to every Particle Group in the scene")
     return True
 
