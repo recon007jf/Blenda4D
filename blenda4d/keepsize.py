@@ -483,6 +483,9 @@ def _draw():
         if not _later:
             old["margin"] = _margin(win, Corners(win))
             old["widths"] = _widths(win)                   # nothing changed: the widths as they are now are the ones to keep
+            if _bar_squeezed(win) and not _dragging(win) and time.monotonic() - old.get("bar_asked", 0) > 1.0:
+                old["bar_asked"] = time.monotonic()        # the command bar's edge was dragged (or pushed): it goes back
+                _ask(win, "STEPS", old["widths"])
         return
     same = old is not None and old["state"][3] == now[3]
     old_until = {"until": time.monotonic() + LISTEN}
@@ -496,6 +499,13 @@ def _draw():
             _ask(win, "REFRESH", widths)
     elif any(True for _ in _wrong(win, widths)):
         _ask(win, "STEPS", widths)
+
+
+def _bar_squeezed(win):
+    """Is the command bar's strip off its height? Its buttons keep their size (fitzoom), so a lower strip would cut
+    them in half (Joseph: that must never happen)."""
+    a = _one(win.screen, "PALETTE")
+    return a is not None and abs(a.height - build.px(build.palette_px()) - 1) > 8
 
 
 def _ask(win, what, widths):
