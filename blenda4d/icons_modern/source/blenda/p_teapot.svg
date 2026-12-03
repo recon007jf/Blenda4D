@@ -9,7 +9,7 @@
     </radialGradient>
   </defs>
   <!-- handle -->
-  <path fill="#7cc8f2" d="M45,27c6,-3 13,-1 13,6c0,6 -5,10 -12,12l-1,-4c5,-2 8,-4 8,-8c0,-3 -3,-4 -7,-2z"/>
+  <path fill="none" stroke="#7cc8f2" stroke-width="5" stroke-linecap="round" d="M40,30c7,-5 15,-4 15,3c0,6 -5,9 -11,11"/>
   <!-- spout -->
   <path fill="#7cc8f2" d="M17,36c-4,-1 -6,-4 -8,-9c-1,-2 -3,-3 -5,-3c2,-2 5,-1 7,1c2,2 4,4 8,5z"/>
   <!-- body -->
