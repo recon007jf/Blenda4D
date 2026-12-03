@@ -162,8 +162,10 @@ def snapshot(window):
             sizes[key] = round(a.width / s, 1)
         return a
     width("OBJECTS", "managers")
-    width("MATERIALS", "materials")
-    assets = width("ASSETS", "assets")
+    from . import dock
+    if dock.side(window, "MATERIALS") != "BOTTOM":         # a column's width: docked at the bottom it has none
+        width("MATERIALS", "materials")
+    assets = width("ASSETS", "assets") if dock.side(window, "ASSETS") != "BOTTOM" else None
     from . import dock
     if assets is not None and (roles.areas(screen, "MODES") or dock.side(window, "ASSETS") != "LEFT"):  # always kept
         from . import toolcol                                  # with the tools column's width in it

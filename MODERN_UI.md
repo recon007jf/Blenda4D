@@ -232,8 +232,10 @@ Built (`grip.py`):
   Fixed Height: one of the Object and Attribute Managers, which share a column, keeps its height and the other takes the
   difference. Both are stored on the workspace (`b4d_fixed`) and kept by `keepsize.py`.
 - Undock and Make Tab are greyed out, with the reason in their tooltip.
-- Drag the grip of the Material Manager or the Asset Browser (`dock.py`): near the viewport's left or right edge a
-  light band shows where it would go; let go there and the column docks on that side. Esc, or letting go anywhere
+- Drag the grip of the Material Manager or the Asset Browser (`dock.py`): near the viewport's left, right or bottom
+  edge a light band shows where it would go; let go there and it docks there: a column on that side, or at the bottom
+  a strip across the viewport's foot just above the Timeline (Joseph), 230 px high, kept by `keepsize.py` like any
+  strip. Both at the bottom sit side by side, the Asset Browser on the left. Esc, or letting go anywhere
   else, moves nothing; a click without a drag is still the menu. The side is kept on the workspace (`b4d_side`), saved
   with the file, and every later build of the layout (`build.add_materials` / `add_assets`) puts the column there;
   `keepsize.py` keeps its width from its inner edge. The grip is drawn as an icon, not a button, because a button acts
@@ -245,7 +247,13 @@ Next, in this order:
    two sit side by side). Dropped outside the layout, it floats as a window of its own; dragged back in, it docks again.
 2. Dropped onto another panel's grip, it becomes a tab of that panel. Tab groups are one area with a row of tabs, the
    way the Attribute Manager already holds Variations.
-3. Editable icon palettes. 4. Saving all of it in layouts.
+   The Render Queue gets a grip too (Joseph): dropped onto the viewport's tab row it becomes a tab beside Render
+   Settings and Render Viewer. And the tabs that are there already move too (Joseph): Render Viewer and Render
+   Settings (the viewport's tab row) and Variations (beside the Attribute Manager) can each be dragged out and
+   docked or grouped elsewhere.
+3. Editable icon palettes. The Object Manager's tool row (the filter, select, eye and render icons under its menus)
+   becomes a palette with its own grip (Joseph): its buttons can be rearranged, and new buttons dragged into it.
+4. Saving all of it in layouts.
 
 ## Icons for Modern: what we need from the icon designer
 

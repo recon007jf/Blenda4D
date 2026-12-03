@@ -3,7 +3,8 @@
 
 The Material Manager and the Asset Browser are columns beside the viewport: the Material Manager on its right, the Asset
 Browser on its left. Drag either by its grip (grip.py) and the viewport shows where it would go: a light band along its
-left or right edge while the pointer is near that edge. Let go there and the column moves to that side of the viewport,
+left, right or bottom edge while the pointer is near that edge. Let go there and the manager moves there: a column on
+that side, or at the bottom a strip across the viewport's foot just above the Timeline (both there: side by side),
 built by Blenda's own steps (build.py) like any column, and it stays there: the side is kept on the workspace, saved
 with the file, and every later build of the layout puts it there. Let go anywhere else, or press Esc, and nothing moves.
 A click without a drag opens the grip's menu as before.
@@ -17,6 +18,7 @@ from gpu_extras.batch import batch_for_shader
 from . import roles
 
 HOME = {"MATERIALS": "RIGHT", "ASSETS": "LEFT"}   # where each column has always been
+HEIGHT = 230                                      # pixels at scale 1, docked at the bottom: a strip above the Timeline
 KEY = "b4d_side"                                  # on the workspace: {"MATERIALS": "LEFT"}, only what was moved
 START = 6                                         # pixels the pointer moves before a press on the grip is a drag
 ZONE = 0.22                                       # the share of the viewport's width, from each edge, that takes a drop
@@ -33,11 +35,15 @@ def _workspace(where):
     return layouts.workspace_of(where)
 
 
+SIDES = ("LEFT", "RIGHT", "BOTTOM")
+
+
 def side(where, name):
-    """The side of the viewport this column is docked on: "LEFT" or "RIGHT". `where` is a window or a screen."""
+    """Where this manager is docked: "LEFT" or "RIGHT" of the viewport, a column, or "BOTTOM", a strip across its foot
+    just above the Timeline. `where` is a window or a screen."""
     ws = _workspace(where)
     got = ws.get(KEY, {}).get(name) if ws is not None else None
-    return got if got in ("LEFT", "RIGHT") else HOME[name]
+    return got if got in SIDES else HOME[name]
 
 
 def moved(screen, name):
@@ -66,16 +72,15 @@ def _view(window):
 
 
 def target(window, x, y):
-    """(view, "LEFT" / "RIGHT") for a drop at window pixels x, y, or None."""
+    """(view, "LEFT" / "RIGHT" / "BOTTOM") for a drop at window pixels x, y, or None: the edge of the viewport the
+    pointer is nearest, within its zone."""
     v = _view(window)
     if v is None or not (v.x <= x < v.x + v.width and v.y <= y < v.y + v.height):
         return None
-    zone = max(60, v.width * ZONE)
-    if x < v.x + zone:
-        return v, "LEFT"
-    if x >= v.x + v.width - zone:
-        return v, "RIGHT"
-    return None
+    near = {"LEFT": (x - v.x) / max(60, v.width * ZONE), "RIGHT": (v.x + v.width - x) / max(60, v.width * ZONE),
+            "BOTTOM": (y - v.y) / max(60, v.height * ZONE)}
+    edge = min(near, key=near.get)
+    return (v, edge) if near[edge] < 1 else None
 
 
 def move_steps(window, name, where):
@@ -122,7 +127,11 @@ def _draw():
     w = min(region.width * 0.45, build.px(build.MATERIALS_PX if _drag["name"] == "MATERIALS" else build.ASSETS_PX))
     line = max(2.0, round(3 * s))
     gpu.state.blend_set("ALPHA")
-    if _drag["side"] == "LEFT":
+    if _drag["side"] == "BOTTOM":
+        h = min(region.height * 0.45, build.px(HEIGHT))
+        _rect(0, 0, region.width, h, BAND)
+        _rect(0, 0, region.width, line, LINE)
+    elif _drag["side"] == "LEFT":
         _rect(0, 0, w, region.height, BAND)
         _rect(0, 0, line, region.height, LINE)
     else:

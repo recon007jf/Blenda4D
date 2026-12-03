@@ -260,11 +260,31 @@ def settle(window, *pairs):
         roles.hide_nav(area, window)
 
 
+def _below(window, main):
+    """A manager docked at the bottom (dock.py): a strip across the viewport's foot, just above the Timeline, or beside
+    the other manager already docked there (the Asset Browser on the left, the Material Manager on the right)."""
+    from . import dock
+    other = next((a for n in dock.HOME if n != main and dock.side(window, n) == "BOTTOM"
+                  for a in roles.areas(window.screen, n)), None)
+    if other is not None:                                  # its half by where it lies: both halves start as the other one
+        from . import footers
+        col = yield from split(window, other, "VERTICAL", round(other.width / 2), "RIGHT" if main == "MATERIALS" else "LEFT")
+        for a in roles.areas(window.screen, roles.role(other) or ""):
+            footers.show(window, a)
+        return col
+    view = biggest_view(window.screen)
+    return split_now(window, view, "HORIZONTAL", min(px(dock.HEIGHT) + EDGE, round(view.height * 0.45)), "BOTTOM")
+
+
 def _add_column(window, width_px, side, main, bar):
-    """A column beside the viewport with its bottom strip, each one its final editor from the frame it appears in."""
+    """A column beside the viewport with its bottom strip, each one its final editor from the frame it appears in.
+    Docked at the bottom (side "BOTTOM"), a strip across the viewport's foot instead."""
     view = biggest_view(window.screen)
     # Blender makes the smaller part the new area: the column stays the smaller one, or it would land on the other side
-    col = split_now(window, view, "VERTICAL", min(px(width_px) + EDGE, round(view.width * 0.45)), side)
+    if side == "BOTTOM":
+        col = yield from _below(window, main)
+    else:
+        col = split_now(window, view, "VERTICAL", min(px(width_px) + EDGE, round(view.width * 0.45)), side)
     role_now(col, main, window)
     lay_out(window, col)                                   # the column has its size before it is split
     from . import footers

@@ -42,8 +42,15 @@ def _columns(screen):
         return (0, -a.x) if edge == "LEFT" else (1, a.x)
     from . import dock
     flip = {"LEFT": "RIGHT", "RIGHT": "LEFT"}
-    cols = [(n, px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS]   # docked on the other side
+    cols = [(n, px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS   # docked on the other side,
+            if n not in dock.HOME or dock.side(screen, n) != "BOTTOM"]                    # or at the bottom: no column
     return sorted(cols, key=key)
+
+
+def _held_strips(screen):
+    """STRIPS, and the managers docked at the bottom (dock.py), which keep their height as a strip does."""
+    from . import dock
+    return STRIPS + tuple((n, dock.HEIGHT, "TOP") for n in dock.HOME if dock.side(screen, n) == "BOTTOM")
 
 
 def _height(name, px):
@@ -227,7 +234,7 @@ class Corners:
 def _solve(win, c, widths):
     """Put every strip and column at its own size. True when something moved."""
     s, screen, moved, fixed = build._scale(), win.screen, False, set()
-    for name, px, edge in STRIPS:
+    for name, px, edge in _held_strips(screen):
         a = _one(screen, name)
         if a is None:
             continue
@@ -286,7 +293,7 @@ def _move(win, area, edge, by):
 
 def _wrong(win, widths):
     s, screen = build._scale(), win.screen
-    for name, px, edge in STRIPS:
+    for name, px, edge in _held_strips(screen):
         a = _one(screen, name)
         if a is not None and abs(a.height - build.px(_height(name, px)) - 1) > 8:
             by = a.height - build.px(_height(name, px)) - 1
