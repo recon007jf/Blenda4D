@@ -271,6 +271,8 @@ def _draw():
             gpu.state.blend_set("NONE")
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
         _rect(0, region.height - _inset(), band, region.height, BG)
+    if EDGE:
+        _rect(0, 0, max(1.0, round(s)), region.height, EDGE)
 
 
 def _hit(region, x, y):
