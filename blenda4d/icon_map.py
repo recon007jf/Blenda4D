@@ -49,6 +49,7 @@ KIND = {
     "pt_collide": "pt_collide", "pt_wind": "pt_wind", "pt_rotation": "pt_rotation", "pt_attractor": "pt_attractor",
     "pt_fieldforce": "pt_fieldforce", "pt_timecondition": "pt_timecondition", "pt_fieldcondition": "pt_fieldcondition", "pt_effect": "pt_effect",
     "pt_flock": "pt_flock", "pt_followspline": "pt_followspline", "pt_vortex": "pt_vortex", "pt_surfaceflow": "pt_surfaceflow",
+    "pt_spawn": "pt_spawn", "pt_hitmarks": "pt_hitmarks",
     # volumes (v_ pictures in the volume greens)
     "volshaper": "v_shaper", "volskin": "v_skin", "volfilter": "v_filter",
     # environment
