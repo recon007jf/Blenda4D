@@ -482,7 +482,7 @@ def carried(e):
     top = e.parent
     if e.get("b4d_fx_role") == "source" and top is not None and top.get("b4d_type") == "pt_effect":
         kids += list(top.children)                   # a model dropped on a preset's top object counts as its source's
-    kids = sorted((c for c in kids if kind(c) is None and not c.get("b4d_internal")
+    kids = sorted((c for c in kids if kind(c) is None and not c.get("b4d_internal") and not c.get("b4d_fx_role")
                    and c.type in ("MESH", "CURVE", "SURFACE", "META", "FONT")), key=om_key)
     own = [c for c in kids if not c.get("b4d_standin")]
     return own or kids                               # a preset's stand-in model gives way to any model of the user's

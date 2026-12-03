@@ -828,11 +828,37 @@ def collide(b, geo, c, dt):
         bounced = b.xyz(0.0, 0.0, 0.0)
     else:
         n = b.vmath("NORMALIZE", rc.outputs["Hit Normal"])
-        into = b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", v, n))     # the part of the velocity into the surface
-        along = b.vmath("SUBTRACT", v, into)
+        # part of this step went on reaching the surface (took): the particle meets it at the speed it had then, not
+        # with the whole step's Gravity already added, and only the rest of the step is travel after the bounce. Else
+        # every bounce gains back what it loses and a dropped ball hops for ever
+        took = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("SUBTRACT", rc.outputs["Hit Distance"],
+                                                                         b.attr("radius", "FLOAT")),
+                                                          b.math("MAXIMUM", speed, 1e-6)), 0.0), dt)
+        left = b.math("SUBTRACT", dt, took)
+        fall = None                                       # this step's Gravity, as a velocity change per second
+        for gob in getattr(b, "gravities", []):
+            gv = b.vmath("SCALE", _axis(b, gob, (0.0, 0.0, -1.0)), scale=b.driven(gob, "b4d_pf_accel", "var * 0.01"))
+            fall = gv if fall is None else b.vmath("ADD", fall, gv)
+        meet = v if fall is None else b.vmath("SUBTRACT", v, b.vmath("SCALE", fall, scale=left))
+        into = b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", meet, n))  # the part of the velocity into the surface
+        along = b.vmath("SUBTRACT", meet, into)
+        keep = b.driven(c, "b4d_pc_bounce", "var / 100")
+        if fall is not None:
+            # resting contact: meeting the surface no faster than about one step of Gravity, it rests on it (still
+            # sliding along it), rather than hopping a little every step
+            rest_speed = b.math("MULTIPLY", b.math("MULTIPLY", b.vmath("LENGTH", fall), dt), 1.5)
+            hops = b.math("GREATER_THAN", b.math("ABSOLUTE", b.vmath("DOT_PRODUCT", meet, n)), rest_speed)
+            keep = b.math("MULTIPLY", keep, hops)
         bounced = b.vmath("SUBTRACT", b.vmath("SCALE", along, scale=b.driven(c, "b4d_pc_friction", "1 - var / 100")),
-                          b.vmath("SCALE", into, scale=b.driven(c, "b4d_pc_bounce", "var / 100")))
+                          b.vmath("SCALE", into, scale=keep))
+        if fall is not None:                              # Gravity for the rest of the step; resting, only along the surface
+            after = b.vmath("SCALE", fall, scale=left)
+            press = b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", after, n))
+            after = b.vmath("SUBTRACT", after, b.vmath("SCALE", press, scale=b.math("SUBTRACT", 1.0, hops)))
+            bounced = b.vmath("ADD", bounced, after)
     rest = b.vmath("SUBTRACT", rc.outputs["Hit Position"], b.vmath("SCALE", way, scale=b.attr("radius", "FLOAT")))
+    if not kill:                                          # (the step's move comes after, a whole step: start back by took)
+        rest = b.vmath("SUBTRACT", rest, b.vmath("SCALE", bounced, scale=took))
     # one evaluation of the ray for every result (a field read after a change would cast it again from the new state)
     cap = b.new("GeometryNodeCaptureAttribute", domain="POINT")
     cap.capture_items.new("BOOLEAN", "hit"); cap.capture_items.new("VECTOR", "vel"); cap.capture_items.new("VECTOR", "pos")
@@ -1168,6 +1194,7 @@ def build(group_ob, stages, scene):
     b.needs = needs(stages)
     from .particles import carried, EMITTERS
     b.carriers = [o.name for k, o in stages if k in EMITTERS and carried(o)]
+    b.gravities = [o for k, o in stages if k == "pt_gravity"]
     gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
     sim_in, sim_out = b.new("GeometryNodeSimulationInput"), b.new("GeometryNodeSimulationOutput")
     sim_in.pair_with_output(sim_out)
@@ -1201,7 +1228,9 @@ def build(group_ob, stages, scene):
         dt = b.math("DIVIDE", frame_dt, float(sub))
     else:
         dt = frame_dt
-    for kind, ob in stages:
+    # Collide goes last, whatever its place in the Object Manager: its ray must look along the velocity the particle
+    # will really move by this step (a force after it, gravity on a small slow ball, would carry it through unseen)
+    for kind, ob in [s for s in stages if s[0] != "pt_collide"] + [s for s in stages if s[0] == "pt_collide"]:
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
         elif STAGES.get(kind):

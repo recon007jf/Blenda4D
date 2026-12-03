@@ -138,6 +138,19 @@ PRESETS = {
                      ("source", "b4d_pe_pradius", "Fish Size"), ("path", "b4d_fs_radius", "Path Width"),
                      ("path", "b4d_pf_response", "Path Steering")],
     },
+    "marbles": {
+        "name": "Marbles",
+        "description": "A handful of glass marbles dropped onto a hard floor: they bounce, scatter and settle. Drop "
+                       "it on your model and the marbles land on it; drag your own model onto it to replace the marbles",
+        "tags": ("marbles", "glass", "balls", "bounce", "drop", "toys"),
+        "attach": False,
+        "floor": True,
+        "controls": [("", "@model", "Model"), None,
+                     ("source", "b4d_pe_count", "Marbles"), ("source", "b4d_pe_start", "Drop Frame"),
+                     ("source", "b4d_pe_radius", "Hand Size"), ("source", "b4d_pe_speed", "Throw Speed"), None,
+                     ("source", "b4d_pe_pradius", "Marble Size"), ("hit", "b4d_pc_bounce", "Bounce"),
+                     ("hit", "b4d_pc_friction", "Friction"), ("fall", "b4d_pf_accel", "Gravity")],
+    },
 }
 
 
@@ -226,7 +239,7 @@ def attach(root, model, at=None):
 
 def _model_poll(self, ob):
     return ob.type in ("MESH", "CURVE", "SURFACE", "META", "FONT") and effect_of(ob) in (None, self) \
-        and not ob.get("b4d_standin") and ob.get("b4d_type") is None
+        and not ob.get("b4d_standin") and not ob.get("b4d_fx_role") and ob.get("b4d_type") is None
 
 
 def _model_update(self, context):
@@ -257,7 +270,7 @@ def model_of(root):
     return shown[0] if shown else None
 
 
-def standin(context, root, name, verts, faces, color, metallic=0.0, roughness=0.5):
+def standin(context, root, name, verts, faces, color, metallic=0.0, roughness=0.5, **bsdf_inputs):
     """A stand-in model under the effect's emitter: the shape its particles show until the user drops their own
     model on the effect (or picks it as Model). verts in cm, nose along +Z (the way particles fly)."""
     src = part(root, "source")
@@ -273,6 +286,8 @@ def standin(context, root, name, verts, faces, color, metallic=0.0, roughness=0.
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
+    for k, v in bsdf_inputs.items():
+        bsdf.inputs[k.replace("_", " ").title().replace("Ior", "IOR")].default_value = v
     me.materials.append(mat)
     ob = bpy.data.objects.new(name, me)
     ob["b4d_standin"] = True
@@ -372,6 +387,12 @@ def build(context, pid, location=None, target=None):
     fs = part(root, "path")
     if fs is not None and target is not None and target.type == "CURVE" and particles.kind(target) is None:
         fs.b4d_fs_spline = target                     # dropped on a spline: the flock or school follows it
+        target = None
+    floor = part(root, "floor")
+    if floor is not None and target is not None and target.type == "MESH" and particles.kind(target) is None \
+            and effect_of(target) is None:
+        collider(target)                              # dropped on a model: the marbles land on it, not on a floor
+        bpy.data.objects.remove(floor)
         target = None
     if p.get("attach", True) and target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
             and effect_of(target) is None and particles.kind(target) is None:
@@ -725,8 +746,67 @@ def _fish(context, root):
     return [grp]
 
 
+def _ball_mesh(r, rings=8, segs=12):
+    """A ball of radius r (cm)."""
+    v = [(0.0, 0.0, r)]
+    for i in range(1, rings):
+        t = math.pi * i / rings
+        v += [(r * math.sin(t) * math.cos(2 * math.pi * j / segs), r * math.sin(t) * math.sin(2 * math.pi * j / segs),
+               r * math.cos(t)) for j in range(segs)]
+    v.append((0.0, 0.0, -r))
+    f = [(0, 1 + (j + 1) % segs, 1 + j) for j in range(segs)]
+    for i in range(rings - 2):
+        a, b = 1 + i * segs, 1 + (i + 1) * segs
+        f += [(a + j, a + (j + 1) % segs, b + (j + 1) % segs, b + j) for j in range(segs)]
+    last, a = len(v) - 1, 1 + (rings - 2) * segs
+    f += [(last, a + j, a + (j + 1) % segs) for j in range(segs)]
+    return v, f
+
+
+def collider(ob):
+    """Give ob a Collider Body tag (if it has no body yet): particles hit it."""
+    if ob.rigid_body is None:
+        with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob], selected_editable_objects=[ob]):
+            bpy.ops.rigidbody.object_add(type="PASSIVE")
+
+
+def _marbles(context, root):
+    # glass marbles (drop footage + physics): 16 mm across; on a hard floor they keep about 80% of their speed
+    # into it (70 to 90%), so each bounce is about two thirds as high as the last
+    grp, src = _start(context, root, "Marbles", "Hand")
+    src.location = (0.0, 0.0, 1.0)                    # a metre above where it is dropped
+    src.rotation_euler = (-math.pi / 2, 0.0, 0.0)     # thrown down, gently
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = 40
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "SPHERE"
+    src.b4d_pe_radius = 8.0
+    src.b4d_pe_speed = 60.0
+    src.b4d_pe_speed_var = 60.0
+    src.b4d_pe_spread = math.radians(40.0)
+    src.b4d_pe_life = 0.0
+    src.b4d_pe_pradius = 0.8
+    _gravity(context, grp, 981.0)
+    hit = _part(context, "pt_collide", "hit", grp, "Floor Hit")
+    hit.b4d_pc_bounce = 80.0
+    hit.b4d_pc_friction = 4.0
+    me = bpy.data.meshes.new("Floor")
+    me.from_pydata([(-1.5, -1.5, 0.0), (1.5, -1.5, 0.0), (1.5, 1.5, 0.0), (-1.5, 1.5, 0.0)], [], [(0, 1, 2, 3)])
+    floor = bpy.data.objects.new("Floor", me)
+    floor["b4d_fx_role"] = "floor"
+    context.collection.objects.link(floor)
+    floor.parent = root
+    collider(floor)
+    for name, tint in (("Stand-in Marble Blue", (0.25, 0.5, 0.95)), ("Stand-in Marble Green", (0.3, 0.85, 0.45)),
+                       ("Stand-in Marble Amber", (1.0, 0.6, 0.15)), ("Stand-in Marble Clear", (0.92, 0.96, 1.0))):
+        standin(context, root, name, *_ball_mesh(0.8), color=tint, roughness=0.02,
+                transmission_weight=1.0, ior=1.5)
+    return [grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
-            "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish}
+            "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
+            "marbles": _marbles}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

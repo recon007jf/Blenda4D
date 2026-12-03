@@ -152,7 +152,8 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "rain": ((9, -9, 3), (0, 0, 3), 40, (0.04, 0.05, 0.07), 1.0, False),
          # flocks: the camera is placed from the flock's middle once it has flown ("flock")
          "birds": ((-9, -16, -4), "flock", 150, (0.62, 0.66, 0.72), 1.0, False),
-         "fish": ((-2.2, -3.0, -0.6), "flock", 150, (0.02, 0.16, 0.24), 1.0, True)}
+         "fish": ((-2.2, -3.0, -0.6), "flock", 150, (0.02, 0.16, 0.24), 1.0, True),
+         "marbles": ((0.3, -0.3, 0.13), (0, 0, 0.03), 78, (0.55, 0.55, 0.58), 0.8, True)}
 
 
 def shots():
