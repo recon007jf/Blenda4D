@@ -1753,7 +1753,9 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         if fn is not None and wm.b4d_am_subject.startswith(("MAT:", "OTAG:")) and fn(layout, context, ob):
             return                                         # a material picked in the Material Manager
         if ob is None:
-            layout.label(text="Nothing selected")
+            from . import particles                        # nothing selected: the project's settings
+            if not particles.page_project(layout, context):
+                layout.label(text="Nothing selected")
             return
         if fn is not None and fn(layout, context, ob):
             return

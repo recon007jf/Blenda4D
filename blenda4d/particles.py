@@ -145,6 +145,14 @@ def _maps(self, context, edit_text):
 def _props():
     O, P = bpy.types.Object, bpy.props
     live, rb = dict(update=_live), dict(update=_rebuild)
+    # the project (Project page: nothing selected): Simulation
+    Sc = bpy.types.Scene
+    Sc.b4d_sim_substeps = P.IntProperty(name="Substeps", default=1, min=1, max=64, soft_max=16, **rb,
+                                        description="Steps worked out within each frame: more follow fast particles "
+                                                    "and strong forces more closely, and take longer")
+    Sc.b4d_sim_gravity = P.FloatProperty(name="Gravity", default=0.0, soft_min=0.0, soft_max=2000.0, **rb,
+                                         description="Pulls every particle down (cm/s per second), on top of any "
+                                                     "Gravity objects; 0 is off. 981 is Earth's")
     # emitter: Emission
     O.b4d_pe_group = P.PointerProperty(name="Group", type=bpy.types.Object, poll=lambda s, o: kind(o) == GROUP, **rb,
                                        description="The Particle Group this emitter fills")
@@ -337,6 +345,7 @@ def _props():
     O.b4d_pm_upper = P.FloatProperty(name="Upper", default=300.0, description="The value where the curve is at its top", **live)
 
 
+SCENE_PROPS = ("b4d_sim_substeps", "b4d_sim_gravity")
 PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_friction", "b4d_pe_count", "b4d_pe_interval", "b4d_pe_start", "b4d_pe_stop",
          "b4d_pe_seed", "b4d_pe_shape", "b4d_pe_size", "b4d_pe_radius", "b4d_pe_life", "b4d_pe_life_var", "b4d_pe_speed",
          "b4d_pe_speed_var", "b4d_pe_direction", "b4d_pe_spread", "b4d_pe_pradius", "b4d_pe_pradius_var",
@@ -405,7 +414,8 @@ def stages_of(group, scene):
 
 
 def _signature(group, stages):
-    sig = [f"draw:{group.b4d_pg_draw}"]
+    sc = group.users_scene[0] if group.users_scene else bpy.context.scene
+    sig = [f"draw:{group.b4d_pg_draw}", f"sim:{pn.substeps(sc)}:{bool(getattr(sc, 'b4d_sim_gravity', 0.0))}"]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
@@ -465,6 +475,8 @@ def sync(scene):
         for g in groups(scene):
             mod = g.modifiers.get(MOD)
             stages = stages_of(g, scene)
+            if g.get("b4d_baked") and mod is not None and mod.node_group is not None:
+                continue                                # baked: it plays its cache until that is cleared
             if (mod is None or mod.node_group is None or mod.node_group.get("b4d_owner") != g.name
                     or list(g.get("b4d_pt_sig", [])) != _signature(g, stages)):
                 rebuild(g, scene)
@@ -764,12 +776,14 @@ def page_group(col, ob):
     emitters = [o.name for k, o in stages_of(ob, bpy.context.scene) if k in EMITTERS]
     if not emitters:
         c.label(text="No emitter is linked to this group", icon="INFO")
+    _cache(c, ob)
 
 
 def count(group):
     try:
         dg = bpy.context.evaluated_depsgraph_get()
-        pc = group.evaluated_get(dg).evaluated_geometry().pointcloud
+        geo = group.evaluated_get(dg).evaluated_geometry()        # (kept while read: its point cloud goes with it)
+        pc = geo.pointcloud
         return len(pc.points) if pc is not None else 0
     except Exception:
         return 0
@@ -1065,7 +1079,74 @@ def _draw():
 
 # --- registration ------------------------------------------------------------------------------------------------
 
-classes = (BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group)
+class BLENDA4D_OT_pt_bake(bpy.types.Operator):
+    """Save the group's simulation for every frame of the scene to disk, next to the scene file: it then plays from
+    there, and renders (the Render Queue too) read it instead of working it out again"""
+    bl_idname = "blenda4d.pt_bake"
+    bl_label = "Bake"
+    bl_options = {"REGISTER", "UNDO"}
+    group: bpy.props.StringProperty()
+    clear: bpy.props.BoolProperty(default=False)
+
+    @classmethod
+    def description(cls, context, props):
+        return ("Throw the saved simulation away: it is worked out live again, with any changes" if props.clear
+                else cls.__doc__)
+
+    def execute(self, context):
+        g = bpy.data.objects.get(self.group)
+        mod = g.modifiers.get(MOD) if g is not None else None
+        if mod is None:
+            return {"CANCELLED"}
+        how = "EXEC_DEFAULT" if bpy.app.background else "INVOKE_DEFAULT"
+        with context.temp_override(selected_objects=[g], selected_editable_objects=[g], active_object=g, object=g):
+            if self.clear:
+                bpy.ops.object.simulation_nodes_cache_delete(selected=True)
+                g["b4d_baked"] = False
+                g["b4d_pt_sig"] = []
+                sync(context.scene)
+                return {"FINISHED"}
+            if not bpy.data.is_saved:
+                self.report({"WARNING"}, "Save the scene first: the bake is written next to it")
+                return {"CANCELLED"}
+            sync(context.scene)                         # (its nodes as they are now, before they are frozen)
+            stem = bpy.path.display_name_from_filepath(bpy.data.filepath)
+            mod.bake_target = "DISK"
+            mod.bake_directory = f"//{stem}_cache/{bpy.path.clean_name(g.name)}/"
+            g["b4d_baked"] = True
+            g["b4d_baked_range"] = (context.scene.frame_start, context.scene.frame_end)
+            bpy.ops.object.simulation_nodes_cache_bake(how, selected=True)
+        return {"FINISHED"}
+
+
+def page_project(layout, context):
+    """The Attribute Manager with nothing selected: the project's settings."""
+    sc = context.scene
+    if not hasattr(sc, "b4d_sim_substeps"):
+        return False
+    layout.label(text="Project", icon="SCENE_DATA")
+    c = layout.column()
+    c.label(text="Simulation")
+    c.prop(sc, "b4d_sim_substeps")
+    c.prop(sc, "b4d_sim_gravity", text="Gravity (cm/s\u00b2)")
+    _wrapped(c, "These apply to every Particle Group in the scene")
+    return True
+
+
+def _cache(c, ob):
+    c.separator()
+    c.label(text="Cache")
+    if ob.get("b4d_baked"):
+        a, b = ob.get("b4d_baked_range", (0, 0))
+        c.label(text=f"Baked, frames {a} to {b}", icon="CHECKMARK")
+        _wrapped(c, "It plays from the saved frames: changes show once the cache is cleared")
+        op = c.operator("blenda4d.pt_bake", text="Clear Cache", icon="TRASH"); op.group, op.clear = ob.name, True
+    else:
+        op = c.operator("blenda4d.pt_bake", text="Bake", icon="FILE_TICK"); op.group, op.clear = ob.name, False
+        _wrapped(c, "Saves every frame to disk next to the scene, so renders read it instead of working it out again")
+
+
+classes = (BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group, BLENDA4D_OT_pt_bake)
 
 
 def _force(page):
@@ -1129,6 +1210,9 @@ def unregister():
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
+    for n in SCENE_PROPS:
+        if hasattr(bpy.types.Scene, n):
+            delattr(bpy.types.Scene, n)
     for c in reversed(classes):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)

@@ -749,6 +749,106 @@ def test_tracer(em, grp):
     particles.sync(sc)
 
 
+def test_sim_settings(em, grp):
+    """Project page, Simulation: Gravity pulls every particle down; Substeps work each frame out in smaller steps
+    (emitters still make one frame's worth per frame, Kill's odds per second stay the same, Push still builds);
+    Bake saves the simulation next to the scene, a fresh Blender opening the file reads it at any frame, and the
+    group keeps playing its cache until it is cleared."""
+    import subprocess
+    from mathutils import Vector
+    sc = bpy.context.scene
+    saved = {k: getattr(em, k) for k in ("b4d_pe_shape", "b4d_pe_rate", "b4d_pe_per", "b4d_pe_life", "b4d_pe_speed", "b4d_pe_spread", "b4d_pe_direction", "b4d_pe_mode")}
+    hidden = [o for k, o in particles.stages_of(grp, sc) if o != em and not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    em.b4d_pe_shape, em.b4d_pe_rate, em.b4d_pe_per, em.b4d_pe_life, em.b4d_pe_speed = "POINT", 300.0, "SECOND", 0.0, 0.0
+    em.b4d_pe_spread, em.b4d_pe_direction = 0.0, "AXIS"
+    particles.sync(sc)
+    eloc = em.matrix_world.translation.copy()
+
+    def oldest():
+        pc = cloud(grp)
+        age, pos, vel = attr(pc, "age"), attr(pc, "position"), attr(pc, "velocity")
+        i = max(range(pc.n), key=lambda j: age[j])
+        return age[i], Vector(pos[i]), Vector(vel[i]), pc
+    play_to(30)
+    a, p, v, pc = oldest()
+    check(v.length < 1e-6, "Gravity 0 (the default): nothing falls")
+    sc.b4d_sim_gravity = 981.0
+    play_to(30)
+    a, p, v, pc = oldest()
+    check(abs(v.z + 9.81 * a) < 0.05, f"Gravity 981: falling at 9.81 m/s each second (after {a:.2f} s: {v.z:.2f} m/s)")
+    drop1 = eloc.z - p.z
+    n1 = pc.n
+    sc.b4d_sim_substeps = 4
+    play_to(30)
+    a4, p4, v4, pc4 = oldest()
+    exact = 0.5 * 9.81 * a4 * a4
+    check(pc4.n == n1, f"Substeps 4: the emitter still makes one frame's worth per frame ({pc4.n} = {n1})")
+    check(abs((eloc.z - p4.z) - exact) < abs(drop1 - exact),
+          f"and the fall comes closer to the exact one ({eloc.z - p4.z:.3f} m against {drop1:.3f} m; exact {exact:.3f} m)")
+    ids = attr(pc4, "id")
+    check(len(set(ids)) == len(ids), "every particle still has its own id")
+    mod = grp.modifiers[particles.MOD]
+    check(all(lk.is_valid for lk in mod.node_group.links), "the substep loop's links are all valid")
+    sc.b4d_sim_gravity = 0.0
+    # Kill, 50% per second: about half are left after one second, with or without substeps
+    em.b4d_pe_mode, em.b4d_pe_count, em.b4d_pe_start = "SHOT", 4000, 1
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    kl = next(o for o in make("pt_kill") if o.get("b4d_type") == "pt_kill")
+    kl.b4d_pk_chance = 50.0
+    left = {}
+    for n in (1, 4):
+        sc.b4d_sim_substeps = n
+        particles.sync(sc)
+        play_to(31)
+        left[n] = cloud(grp).n / 4000
+    check(all(0.44 < x < 0.56 for x in left.values()),
+          f"Kill 50% per second: half left after a second with 1 or 4 substeps ({left[1]:.0%}, {left[4]:.0%})")
+    bpy.data.objects.remove(kl)
+    em.b4d_pe_mode = "CONSTANT"
+    sc.b4d_sim_substeps = 1
+    particles.sync(sc)
+    # Bake: written next to the saved scene; a new Blender reads any frame straight away
+    play_to(0)
+    path = os.path.join(OUT, "particles_bake_test.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=False)
+    with bpy.context.temp_override(selected_objects=[grp], active_object=grp):
+        bpy.ops.blenda4d.pt_bake(group=grp.name)
+    folder = os.path.join(OUT, "particles_bake_test_cache")
+    files = [f for _r, _d, fs in os.walk(folder) for f in fs]
+    check(grp.get("b4d_baked") and len(files) > 10, f"Bake writes the frames to disk next to the scene ({len(files)} files)")
+    play_to(40)
+    baked = cloud(grp).n
+    em.b4d_pe_rate = 30.0
+    particles.sync(sc)
+    play_to(40)
+    check(cloud(grp).n == baked, f"baked, it plays the cache: a changed Rate shows nothing yet ({baked})")
+    bpy.ops.wm.save_mainfile()
+    probe = os.path.join(OUT, "bake_probe.py")
+    open(probe, "w").write("import bpy\nsc = bpy.context.scene\nsc.frame_set(40)\n"
+                           "g = bpy.data.objects['" + grp.name + "']\n"
+                           "geo = g.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()\n"
+                           "pc = geo.pointcloud\n"
+                           "print('PROBE', len(pc.points) if pc else 0, flush=True)\n")
+    r = subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", path, "--python", probe],
+                       capture_output=True, text=True, timeout=300)
+    got = next((int(l.split()[1]) for l in r.stdout.splitlines() if l.startswith("PROBE")), -1)
+    if got < 0:
+        print("  probe said:", r.returncode, r.stdout[-600:], r.stderr[-600:], flush=True)
+    check(got == baked, f"a fresh Blender opening the file reads frame 40 from the bake at once, as a render does ({got} of {baked})")
+    with bpy.context.temp_override(selected_objects=[grp], active_object=grp):
+        bpy.ops.blenda4d.pt_bake(group=grp.name, clear=True)
+    play_to(40)
+    check(not grp.get("b4d_baked") and cloud(grp).n < baked, f"Clear Cache: it works it out live again, with the change ({cloud(grp).n})")
+    for key, v in saved.items():
+        setattr(em, key, v)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
 def test_collide(em, grp):
     """Collide: particles fired at a floor with a Collider Body tag stop at it and bounce; Kill removes them."""
     sc = bpy.context.scene
@@ -856,6 +956,7 @@ def main():
     test_forces(em, grp)
     test_conditions(em, grp)
     test_tracer(em, grp)
+    test_sim_settings(em, grp)
     test_collide(em, grp)
     test_push(em, grp)
     timing(em, grp, 100_000, "100k")

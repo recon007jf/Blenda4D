@@ -26,6 +26,8 @@ class B:
         self.needs = set()
         self.push = []          # [(mesh of loose vertices with b4d_push, [body names])] from Collide stages
         self.mask = None        # while a stage under Conditions is built: 1 for the particles they pass
+        self.gate = None        # with Substeps: 1 on a frame's first substep (emitters make that frame's particles then)
+        self.iteration = None   # with Substeps: which substep (random draws differ from one to the next)
 
     def new(self, typ, **attrs):
         node = self.n.new(typ)
@@ -78,6 +80,8 @@ class B:
         d = node.outputs[0].driver_add("default_value").driver
         d.type = "SCRIPTED"
         v = d.variables.new(); v.name = "var"; v.type = "SINGLE_PROP"
+        if isinstance(owner, bpy.types.Scene):
+            v.targets[0].id_type = "SCENE"
         v.targets[0].id = owner
         v.targets[0].data_path = path
         for name, ident, p in extra:
@@ -358,6 +362,8 @@ def _normal_cone(b, e, ident, seed, normal):
 def emit(b, geo, next_id, e, dt):
     """geo + the particles emitter e makes this step; returns (geo, next_id)."""
     count = _count(b, e, dt)
+    if b.gate is not None:
+        count = b.math("MULTIPLY", count, b.gate)
     idx = b.new("GeometryNodeInputIndex").outputs[0]
     ident = b.imath("ADD", next_id, idx)
     seed = b.driven(e, "b4d_pe_seed")
@@ -705,6 +711,25 @@ def _hand_out(b, c, hits, cap):
 
 # --- the step ----------------------------------------------------------------------------------------------------
 
+def substeps(scene):
+    return max(1, int(getattr(scene, "b4d_sim_substeps", 1)))
+
+
+def scene_gravity(b, geo, dt):
+    """The project's Gravity (Project page, Simulation): pulls every particle down, on top of any Gravity objects."""
+    if not getattr(b.scene, "b4d_sim_gravity", 0.0):
+        return geo
+    g = b.driven(b.scene, "b4d_sim_gravity", "-var * 0.01")
+    v = b.vmath("ADD", b.attr("velocity", "FLOAT_VECTOR"), b.vmath("SCALE", _down(b, g), scale=dt))
+    return b.store(geo, "velocity", "FLOAT_VECTOR", v)
+
+
+def _down(b, g):
+    c = b.new("ShaderNodeCombineXYZ")
+    b.put(c.inputs["Z"], g)
+    return c.outputs[0]
+
+
 def integrate(b, geo, dt):
     """Move every particle by its velocity, age it, and remove those past their lifetime."""
     age = b.math("ADD", b.attr("age", "FLOAT"), dt)
@@ -732,6 +757,8 @@ def friction(b, geo, f, dt):
 
 def _frame_seed(b, salt):
     frame = b.new("GeometryNodeInputSceneTime").outputs["Frame"]
+    if b.iteration is not None:
+        frame = b.math("ADD", frame, b.math("MULTIPLY", b.iteration, 0.0137))
     return b.math("ADD", b.math("MULTIPLY", frame, 7919.0), float(salt))
 
 
@@ -984,18 +1011,49 @@ def build(group_ob, stages, scene):
     start = b.new("GeometryNodePoints")
     start.inputs["Count"].default_value = 0
     b.l.new(start.outputs[0], sim_in.inputs["Geometry"])
-    dt = sim_in.outputs["Delta Time"]
+    frame_dt = sim_in.outputs["Delta Time"]
     geo, next_id = sim_in.outputs["Geometry"], sim_in.outputs["Next ID"]
+    sub = substeps(scene)
+    if sub > 1:                                         # Substeps: the frame worked out in sub smaller steps
+        ri, ro = b.new("GeometryNodeRepeatInput"), b.new("GeometryNodeRepeatOutput")
+        ri.pair_with_output(ro)
+        ro.repeat_items.new("INT", "Next ID")
+        ri.inputs["Iterations"].default_value = sub
+        b.l.new(geo, ri.inputs["Geometry"]); b.l.new(next_id, ri.inputs["Next ID"])
+        geo, next_id = ri.outputs["Geometry"], ri.outputs["Next ID"]
+        b.iteration = ri.outputs["Iteration"]
+        b.gate = b.math("LESS_THAN", b.iteration, 0.5)
+        dt = b.math("DIVIDE", frame_dt, float(sub))
+    else:
+        dt = frame_dt
     for kind, ob in stages:
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
-            geo, next_id = emit(b, geo, next_id, ob, dt)
+            geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
         elif STAGES.get(kind):
             conds = conditions_above(ob)
             if conds:
                 geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
+    geo = scene_gravity(b, geo, dt)
     geo = integrate(b, geo, dt)
+    if sub > 1:
+        b.l.new(geo, ro.inputs["Geometry"]); b.l.new(next_id, ro.inputs["Next ID"])
+        summed = []
+        for i, (g, names) in enumerate(b.push):         # each substep's push added to the frame's
+            name = f"Push {i}"
+            ro.repeat_items.new("GEOMETRY", name)
+            acc = ri.outputs[name]
+            si = b.new("GeometryNodeSampleIndex", data_type="FLOAT_VECTOR", domain="POINT")
+            b.l.new(acc, si.inputs["Geometry"])
+            b.put(si.inputs["Value"], b.attr("b4d_push", "FLOAT_VECTOR"))
+            b.put(si.inputs["Index"], b.new("GeometryNodeInputIndex").outputs[0])
+            total = b.vmath("ADD", b.attr("b4d_push", "FLOAT_VECTOR"), si.outputs[0])
+            b.l.new(b.store(g, "b4d_push", "FLOAT_VECTOR", total), ro.inputs[name])
+            summed.append((ro.outputs[name], names))
+        b.push = summed
+        b.gate = b.iteration = None
+        geo, next_id = ro.outputs["Geometry"], ro.outputs["Next ID"]
     b.l.new(geo, sim_out.inputs["Geometry"])
     bodies = []
     if b.push:                                          # the pushes leave the zone as their own state
