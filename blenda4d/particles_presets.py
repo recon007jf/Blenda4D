@@ -151,6 +151,19 @@ PRESETS = {
                      ("source", "b4d_pe_pradius", "Marble Size"), ("hit", "b4d_pc_bounce", "Bounce"),
                      ("hit", "b4d_pc_friction", "Friction"), ("fall", "b4d_pf_accel", "Gravity")],
     },
+    "fireworks": {
+        "name": "Fireworks",
+        "description": "An aerial shell: it climbs trailing sparks, then bursts into a ball of streaking stars that "
+                       "slow, sag, twinkle and burn out. Drop it where it is launched from",
+        "tags": ("fireworks", "shell", "burst", "celebration", "new year", "explosion", "stars"),
+        "attach": False,
+        "controls": [("burst", "b4d_pe_start", "Burst Frame"), ("burst", "b4d_pe_count", "Stars"),
+                     ("burst", "b4d_pe_speed", "Burst Speed"), ("drag", "b4d_pf_friction", "Air Drag"),
+                     ("burst", "b4d_pe_life", "Burn Time"), ("fall", "b4d_pf_accel", "Gravity"), None,
+                     ("group", "b4d_pg_core", "Star Core"), ("group", "b4d_pg_glow_color", "Star Color"),
+                     ("group", "b4d_pg_glow", "Glow"), ("group", "b4d_pg_length", "Streak Length"), None,
+                     ("trail", "b4d_pg_glow_color", "Trail Color"), ("shell", "b4d_pe_rate", "Trail Sparks")],
+    },
 }
 
 
@@ -804,9 +817,85 @@ def _marbles(context, root):
     return [grp]
 
 
+def _drive(ob, path, src, src_path, expr, index=-1, fps=False):
+    """A driver on ob's path: expr of var (src's src_path), frame, and fps (the scene's frame rate) if asked."""
+    fc = ob.driver_add(path, index) if index >= 0 else ob.driver_add(path)
+    d = fc.driver
+    d.type = "SCRIPTED"
+    v = d.variables.new()
+    v.name = "var"
+    v.targets[0].id = src
+    v.targets[0].data_path = src_path
+    if fps:
+        r = d.variables.new()
+        r.name = "fps"
+        r.targets[0].id_type = "SCENE"
+        r.targets[0].id = bpy.context.scene
+        r.targets[0].data_path = "render.fps"
+    d.expression = expr
+    return fc
+
+
+def _fireworks(context, root):
+    # a 5 inch aerial shell (480 fps footage): it climbs (as thrown up: slowing all the way) for about 5.5 s to some
+    # 150 m, trailing sparks; then about 180 stars leave at over 100 m/s, but they are small and air slows them within
+    # a second (the burst swells to about 100 m across, then stops); they sag slowly, twinkle and burn out in 2 to 3 s
+    from . import particles
+    trail = _part(context, particles.GROUP, "trail", root, "Rising Trail")
+    stars = _part(context, particles.GROUP, "group", root, "Stars")
+    shell = _part(context, particles.EMITTER, "shell", root, "Shell")
+    burst = _part(context, particles.EMITTER, "burst", shell, "Burst")
+    shell.b4d_pe_group, burst.b4d_pe_group = trail, stars
+    burst.b4d_pe_start = 132                              # 5.5 s at 24 fps: 148 m up
+    # the shell's height: thrown up so it stops at the top on the Burst Frame (Gravity 9.81 m/s2), and stays there
+    _drive(shell, "location", burst, "b4d_pe_start",
+           "9.81 * min(frame / fps, var / fps) * (var / fps - min(frame / fps, var / fps) / 2)", index=2, fps=True)
+    _drive(shell, "b4d_pe_stop", burst, "b4d_pe_start", "var")
+    shell.rotation_euler = (-math.pi / 2, 0.0, 0.0)  # its sparks fall back behind it
+    shell.b4d_pe_shape = "POINT"
+    shell.b4d_pe_rate = 90.0
+    shell.b4d_pe_speed = 300.0
+    shell.b4d_pe_speed_var = 300.0
+    shell.b4d_pe_spread = math.radians(25.0)
+    shell.b4d_pe_life = 14.0
+    shell.b4d_pe_life_var = 10.0
+    shell.b4d_pe_pradius = 6.0
+    trail.b4d_pg_render = "STREAKS"
+    trail.b4d_pg_draw = "ARROWS"
+    trail.b4d_pg_core = (1.0, 0.9, 0.6)
+    trail.b4d_pg_glow_color = (1.0, 0.5, 0.1)
+    trail.b4d_pg_glow = 12.0
+    trail.b4d_pg_length = 1.0
+    tg = _gravity(context, trail, 981.0)
+    tg.name, tg["b4d_fx_role"] = "Trail Gravity", "trail_fall"
+    _fade(context, trail, [(0.0, 1.0), (0.5, 0.7), (1.0, 0.0)], "Trail Fade")["b4d_fx_role"] = "trail_fade"
+    burst.b4d_pe_mode = "SHOT"
+    burst.b4d_pe_count = 180
+    burst.b4d_pe_shape = "POINT"
+    burst.b4d_pe_direction = "RANDOM"
+    burst.b4d_pe_speed = 12500.0                       # 125 m/s; with the drag below the ball grows to ~50 m radius
+    burst.b4d_pe_speed_var = 1500.0
+    burst.b4d_pe_life = 60.0
+    burst.b4d_pe_life_var = 18.0
+    burst.b4d_pe_pradius = 55.0                       # a burning star and its flame, as the eye (and camera) sees it
+    burst.b4d_pe_pradius_var = 15.0
+    stars.b4d_pg_render = "STREAKS"
+    stars.b4d_pg_draw = "ARROWS"
+    stars.b4d_pg_core = (1.0, 0.45, 0.4)
+    stars.b4d_pg_glow_color = (1.0, 0.06, 0.12)
+    stars.b4d_pg_glow = 20.0                          # (much brighter and the red burns out to white)
+    stars.b4d_pg_length = 3.0
+    drag = _part(context, "pt_friction", "drag", stars, "Air")
+    drag.b4d_pf_friction = 92.0                       # keeps 8% of its speed a second: slows with a 0.4 s time constant
+    _gravity(context, stars, 981.0)
+    _fade(context, stars, [(0.0, 1.0), (0.62, 1.0), (0.72, 0.35), (0.78, 1.0), (0.85, 0.3), (0.9, 0.9), (1.0, 0.0)],
+          "Twinkle and Burn Out")
+    return [trail, stars]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
-            "marbles": _marbles}
+            "marbles": _marbles, "fireworks": _fireworks}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------
