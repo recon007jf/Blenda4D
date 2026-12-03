@@ -17,10 +17,10 @@ from . import roles
 
 # each manager is one or more areas (roles.py): the area its rows are in comes first
 PARTS = {"OBJECTS": ("OBJECTS", "OM_HEAD", "OM_BAR"), "ATTRIBUTES": ("ATTRIBUTES",),
-         "MATERIALS": ("MATERIALS", "MM_BAR"), "ASSETS": ("ASSETS", "AB_BAR")}
+         "MATERIALS": ("MATERIALS", "MM_BAR"), "ASSETS": ("ASSETS", "AB_BAR"), "RENDER_QUEUE": ("RENDER_QUEUE",)}
 OWNER = {part: name for name, parts in PARTS.items() for part in parts}
 NAMES = {"OBJECTS": "Object Manager", "ATTRIBUTES": "Attribute Manager", "MATERIALS": "Material Manager",
-         "ASSETS": "Asset Browser"}
+         "ASSETS": "Asset Browser", "RENDER_QUEUE": "Render Queue"}
 COLUMN = {"OBJECTS": "OBJECTS", "ATTRIBUTES": "OBJECTS", "MATERIALS": "MATERIALS", "ASSETS": "ASSETS"}  # whose width
 SHARED = ("OBJECTS", "ATTRIBUTES")       # one column, one above the other: only one of them can keep its height
 CLOSABLE = ("MATERIALS", "ASSETS")
@@ -106,7 +106,7 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
     bl_options = {"INTERNAL"}
 
     def invoke(self, context, event):
-        from . import style
+        from . import dock, style
         win = context.window
         if win is None or not style.is_modern():
             return {"PASS_THROUGH"}
@@ -115,9 +115,16 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
             if not (area.x <= x < area.x + area.width and area.y <= y < area.y + area.height) or manager(area) is None:
                 continue
             region = next((r for r in area.regions if r.type == "WINDOW"), None)
-            if region is None or region.as_pointer() not in _drawn or not _hit(region, x, y):
+            if region is None or region.as_pointer() not in _drawn:
                 return {"PASS_THROUGH"}
-            self.which, self.win, self.area, self.region = manager(area), win, area, region
+            from . import tabs
+            tab = tabs.tab_at(region, x - region.x, y - region.y) if tabs._rows.get(region.as_pointer()) else None
+            if tab is None and not _hit(region, x, y):
+                return {"PASS_THROUGH"}
+            self.tab = (tabs._rows[region.as_pointer()][0], tab) if tab else None   # a press on a tab: click or drag it
+            shown = tab or tabs.page(area)                 # the grip drags the page shown; a tab, its own page
+            self.which = shown if dock.movable(shown) else manager(area)
+            self.win, self.area, self.region = win, area, region
             self.x, self.y, self.dragging = x, y, False
             context.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
@@ -130,17 +137,22 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
     def modal(self, context, event):
         from . import dock
         if event.type == "MOUSEMOVE":
-            if not self.dragging and dock.movable(self.which) and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
+            if not self.dragging and dock.movable(self.which) and (not self.tab or self.tab[1] == self.which) \
+                    and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
                 self.dragging = True
                 dock.drag_begin(self.win, self.which)
             if self.dragging:
                 dock.drag_to(self.win, event.mouse_x, event.mouse_y)
         elif event.type == "LEFTMOUSE" and event.value == "RELEASE":
-            if not self.dragging:                          # a click: the menu, over the panel it was pressed in
-                self._menu(context)
+            if not self.dragging:                          # a click: on a tab, its page; on the grip, the menu
+                if self.tab:
+                    from . import tabs
+                    tabs.pick(self.win, *self.tab)
+                else:
+                    self._menu(context)
                 return {"FINISHED"}
-            name, where = dock.drag_end(self.win)
-            if where and dock.move(self.win, name, where):
+            name, hit = dock.drag_end(self.win)
+            if hit and dock.drop(self.win, name, hit):
                 return {"FINISHED"}
             return {"CANCELLED"}
         elif event.type in {"ESC", "RIGHTMOUSE"}:
@@ -164,6 +176,8 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
         layout.operator("blenda4d.panel_make_tab")
         layout.separator()
         layout.operator("blenda4d.panel_fill", text="Fill Window")
+        if name not in COLUMN:                             # the Render Queue: a window or a tab, no column of its own
+            return
         layout.separator()
         layout.operator("blenda4d.panel_fixed", text="Fixed Width", icon="CHECKBOX_HLT" if width_fixed(context, COLUMN[name])
                         else "CHECKBOX_DEHLT").what = "w:" + COLUMN[name]
@@ -172,29 +186,46 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
                             icon="CHECKBOX_HLT" if height_fixed() == name else "CHECKBOX_DEHLT").what = "h:" + name
 
 
-class _Later:
-    """A menu entry that is not working yet: greyed out, saying why."""
+def _queue_tab(context):
+    from . import tabs
+    main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
+    return main is not None and "RENDER_QUEUE" in tabs.view_tabs(main)
+
+
+class BLENDA4D_OT_panel_undock(bpy.types.Operator):
+    """Take this out of the layout into a window of its own"""
+    bl_idname = "blenda4d.panel_undock"
+    bl_label = "Undock"
+
     @classmethod
     def poll(cls, context):
-        cls.poll_message_set(cls.why)
+        if manager(context.area) == "RENDER_QUEUE" and _queue_tab(context):
+            return True
+        cls.poll_message_set("Floating managers are coming next")
         return False
 
     def execute(self, context):
-        return {"CANCELLED"}
+        from . import render_queue
+        render_queue.undock(context)
+        return {"FINISHED"}
 
 
-class BLENDA4D_OT_panel_undock(_Later, bpy.types.Operator):
-    """Take this manager out of the layout into a window of its own"""
-    bl_idname = "blenda4d.panel_undock"
-    bl_label = "Undock"
-    why = "Floating managers are coming next"
-
-
-class BLENDA4D_OT_panel_make_tab(_Later, bpy.types.Operator):
-    """Turn this manager into a tab that can be grouped with other managers"""
+class BLENDA4D_OT_panel_make_tab(bpy.types.Operator):
+    """Make this a tab beside Render Settings and Render Viewer, in the viewport's place.
+For the managers: drag the grip onto another manager's title row"""
     bl_idname = "blenda4d.panel_make_tab"
     bl_label = "Make Tab"
-    why = "Tab groups are coming after floating managers"
+
+    @classmethod
+    def poll(cls, context):
+        if manager(context.area) == "RENDER_QUEUE" and not _queue_tab(context):
+            return True
+        cls.poll_message_set("Drag the grip onto another manager's title row to make it a tab there")
+        return False
+
+    def execute(self, context):
+        from . import render_queue
+        return {"FINISHED"} if render_queue.make_tab(context) else {"CANCELLED"}
 
 
 class BLENDA4D_OT_panel_close(bpy.types.Operator):
@@ -206,6 +237,8 @@ class BLENDA4D_OT_panel_close(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         name = manager(context.area)
+        if name == "RENDER_QUEUE":
+            return True
         if name is not None and name not in CLOSABLE:
             cls.poll_message_set("Every layout has the Object and Attribute Managers; arranging them freely is coming")
             return False
@@ -214,6 +247,11 @@ class BLENDA4D_OT_panel_close(bpy.types.Operator):
     def execute(self, context):
         from . import build, layouts
         name = self.name or manager(context.area)
+        if name == "RENDER_QUEUE":                         # its window closes, or as a tab the viewport comes back
+            from . import render_queue, render_settings
+            render_queue._close_window()
+            render_settings.show_view(context.window.screen)
+            return {"FINISHED"}
         if name not in CLOSABLE or not roles.areas(context.window.screen, name):
             return {"CANCELLED"}
         if layouts.locked():

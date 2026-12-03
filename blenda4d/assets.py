@@ -313,9 +313,17 @@ def _draw_grid(right, context):
     _st["geom"] = {"cols": n, "keys": keys, "scale": scale, "area": context.area.as_pointer()}
 
 
-def draw(layout, context):
-    from . import toolcol
+def draw(layout, context, guest=False):
+    """The Asset Browser. `guest`: drawn as a tab of another manager (tabs.py), under that one's title row."""
+    from . import tabs, toolcol
     layout = toolcol.beside(layout, context)          # the tools column runs down the browser's left edge
+    titled = not guest and bool(tabs.groups(context.area).get("ASSETS"))
+    _st["titled"] = guest or titled                   # a row of tabs above the menus: the grid starts a row lower
+    if titled:                                        # it hosts tabs: their row, with the grip, above its menus
+        tabs.draw_title(layout, context, "ASSETS")
+        shown = tabs.page(context.area)
+        if shown != "ASSETS":
+            return tabs.draw_page(layout, context, shown)
     wm = context.window_manager
     libs = _shown_libraries(context)
     _ensure_indexed(libs)
@@ -324,7 +332,7 @@ def draw(layout, context):
             _st["home"] = False
         _st["last_tab"] = wm.b4d_ab_tab
     from . import grip
-    outer = grip.draw(layout, context)                # Modern: the grip first, before the menus (to drag or for its menu)
+    outer = None if _st["titled"] else grip.draw(layout, context)   # Modern: the grip first, before the menus
     bar = (outer or layout).row(align=True)
     menus = bar.row(align=True)
     menus.alignment = "LEFT"
@@ -711,7 +719,8 @@ def asset_at(context, x, y):
     colw = (region.width - left) / g["cols"]
     col = int((vx - left) // colw)
     tile_h = (g["scale"] + 1 + GAP_UNITS) * u
-    row = int((-vy - (TOP_UNITS + HEAD_UNITS) * u) // tile_h)
+    top = TOP_UNITS + (1 if _st.get("titled") else 0)  # a row of tabs above the menus (tabs.py)
+    row = int((-vy - (top + HEAD_UNITS) * u) // tile_h)
     if row < 0 or not 0 <= col < g["cols"]:
         return None
     i = row * g["cols"] + col
@@ -834,7 +843,7 @@ class BLENDA4D_OT_ab_asset_menu(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
     def invoke(self, context, event):
         key = asset_at(context, event.mouse_x, event.mouse_y)
@@ -854,7 +863,7 @@ class BLENDA4D_OT_ab_drag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
     def invoke(self, context, event):
         self.key = asset_at(context, event.mouse_prev_press_x, event.mouse_prev_press_y)
@@ -1024,7 +1033,7 @@ class BLENDA4D_OT_ab_folder_menu(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS" and context.region is not None and context.region.type == "WINDOW"
+        return roles.shows(context.area, "ASSETS") and context.region is not None and context.region.type == "WINDOW"
 
     def invoke(self, context, event):
         ins, free = _inset(context)
@@ -1126,7 +1135,7 @@ class BLENDA4D_FH_asset_drop(bpy.types.FileHandler):
 
     @classmethod
     def poll_drop(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
 
 # --- menus ----------------------------------------------------------------------------------------------------------

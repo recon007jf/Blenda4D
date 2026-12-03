@@ -62,7 +62,8 @@ def set_side(window, name, where):
 
 
 def movable(name):
-    return name in HOME
+    from . import tabs
+    return name in HOME or name in tabs.GUESTS
 
 
 # --- where a drop would land ----------------------------------------------------------------------------------------
@@ -71,9 +72,27 @@ def _view(window):
     return max(views, key=lambda a: a.width * a.height) if views else None
 
 
-def target(window, x, y):
-    """(view, "LEFT" / "RIGHT" / "BOTTOM") for a drop at window pixels x, y, or None: the edge of the viewport the
-    pointer is nearest, within its zone."""
+def _title_hit(region, y):
+    s = bpy.context.preferences.system.ui_scale
+    top = region.y + region.height
+    return top - 30 * s <= y <= top
+
+
+def target(window, x, y, name=None):
+    """Where a drop at window pixels x, y lands: (area, "TAB") on another manager's title row, which makes it a tab
+    there (tabs.py); (view, "LEFT" / "RIGHT" / "BOTTOM") near the viewport's edge, the one the pointer is nearest; or
+    None."""
+    from . import tabs
+    for a in window.screen.areas:
+        host = roles.role(a)
+        if host not in tabs.HOSTS or not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height):
+            continue
+        r = next((r for r in a.regions if r.type == "WINDOW"), None)
+        if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host:
+            return None
+        return a, "TAB"
+    if name is not None and name not in HOME:              # Variations: only ever a tab
+        return None
     v = _view(window)
     if v is None or not (v.x <= x < v.x + v.width and v.y <= y < v.y + v.height):
         return None
@@ -100,6 +119,35 @@ def move(window, name, where):
     return True
 
 
+def drop(window, name, hit):
+    """Let go of a dragged manager over `hit` (target()): a tab of another manager, or docked at the viewport's edge."""
+    from . import build, layouts, tabs
+    if hit is None or not movable(name) or layouts.locked():
+        return False
+    area, where = hit
+    own = bool(roles.areas(window.screen, name))           # in an area of its own, not a tab
+    if where == "TAB":
+        host = roles.role(area)
+
+        def steps():
+            if own:                                        # its column closes; its own tabs come along
+                yield from build.column_steps(window, name, False)
+            tabs.add(window, host, name)
+            for a in window.screen.areas:
+                a.tag_redraw()
+        build.run_steps(steps())
+        return True
+    if own:
+        return move(window, name, where)
+    tabs.remove(window, name)                              # a tab dragged out: a column of its own again
+
+    def out():
+        set_side(window, name, where)
+        yield from build.column_steps(window, name, True)
+    build.run_steps(out())
+    return True
+
+
 # --- the light band while dragging ------------------------------------------------------------------------------------
 def _rect(x0, y0, x1, y1, color):
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
@@ -110,7 +158,7 @@ def _rect(x0, y0, x1, y1, color):
 
 
 def _draw():
-    if not _drag.get("side"):
+    if _drag.get("side") in (None, "TAB"):
         return
     context = bpy.context
     area, region = context.area, context.region
@@ -142,29 +190,53 @@ def _draw():
 
 def _redraw(window):
     for a in window.screen.areas:
-        if a.type == "VIEW_3D":
+        if a.type in {"VIEW_3D", "PROPERTIES"}:
             a.tag_redraw()
+
+
+def _draw_title():
+    """The band over a manager's title row: let go here and it is a tab there."""
+    if _drag.get("side") != "TAB":
+        return
+    context = bpy.context
+    area, region, view = context.area, context.region, _drag.get("view")
+    try:
+        if area is None or region is None or view is None or area.as_pointer() != view.as_pointer():
+            return
+    except ReferenceError:
+        return
+    s = context.preferences.system.ui_scale
+    h = 30 * s
+    line = max(2.0, round(3 * s))
+    gpu.state.blend_set("ALPHA")
+    _rect(0, region.height - h, region.width, region.height, BAND)
+    _rect(0, region.height - h, region.width, region.height - h + line, LINE)
+    gpu.state.blend_set("NONE")
 
 
 def drag_begin(window, name):
     _drag.clear()
-    _drag.update(name=name, side=None, view=None)
+    _drag.update(name=name, side=None, view=None, hit=None)
     window.cursor_modal_set("HAND")
 
 
 def drag_to(window, x, y):
-    """The pointer moved while dragging: the band follows. The side it would land on, or None."""
-    hit = target(window, x, y)
-    where = hit[1] if hit and hit[1] != side(window, _drag["name"]) else None
-    _drag["view"] = hit[0] if where else None
-    if where != _drag.get("side"):
-        _drag["side"] = where
+    """The pointer moved while dragging: the band follows. Where it would land, or None."""
+    name = _drag["name"]
+    hit = target(window, x, y, name)
+    own = bool(roles.areas(window.screen, name))
+    if hit and hit[1] != "TAB" and own and hit[1] == side(window, name):
+        hit = None                                         # where it is already
+    where = hit[1] if hit else None
+    old = (_drag.get("side"), _drag.get("view"))
+    _drag["view"], _drag["side"], _drag["hit"] = (hit[0] if hit else None), where, hit
+    if (where, _drag["view"]) != old:
         _redraw(window)
-    return where
+    return hit
 
 
 def drag_end(window):
-    where = _drag.get("side")
+    where = _drag.get("hit")
     name = _drag.get("name")
     _drag.clear()
     try:
@@ -176,10 +248,12 @@ def drag_end(window):
 
 
 def register():
-    _handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_PIXEL"))
+    _handles.append((bpy.types.SpaceView3D, bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_PIXEL")))
+    _handles.append((bpy.types.SpaceProperties, bpy.types.SpaceProperties.draw_handler_add(_draw_title, (), "WINDOW", "POST_PIXEL")))
 
 
 def unregister():
     _drag.clear()
     while _handles:
-        bpy.types.SpaceView3D.draw_handler_remove(_handles.pop(), "WINDOW")
+        cls, h = _handles.pop()
+        cls.draw_handler_remove(h, "WINDOW")

@@ -302,16 +302,21 @@ def view_tabs(self, context):
     layout = self.layout
     row = layout.row(align=True)
     row.alignment = "LEFT"
+    from . import render_queue, tabs
     docked = bool(roles.areas(context.screen, "RENDER"))
     viewer = bool(roles.areas(context.screen, "PV_TOP"))
-    row.operator("blenda4d.view_tab", text="View", depress=not docked and not viewer)
+    queue = render_queue.docked(context.screen) is not None
+    row.operator("blenda4d.view_tab", text="View", depress=not docked and not viewer and not queue)
     row.operator("blenda4d.render_settings", text="Render Settings", depress=docked)
     row.operator("blenda4d.render_viewer", text="Render Viewer", depress=viewer)
+    if "RENDER_QUEUE" in tabs.view_tabs(context.window):  # made a tab here (its grip's Make Tab)
+        row.operator("blenda4d.rq_tab", text="Render Queue", depress=queue)
 
 
 def properties_header(self, context):
     """Render Settings shown in the viewport's place keeps the viewport's tab row in its header."""
-    if roles.role(context.area) == "RENDER":
+    from . import render_queue
+    if roles.role(context.area) == "RENDER" or (context.area is not None and render_queue.docked(context.screen) == context.area):
         if roles.areas(context.screen, "VIEW_TABS"):      # four views: their one row of tabs is above all of them
             self.layout.operator("blenda4d.title", text="Render Settings", depress=True).what = "Render Settings"
             return None
@@ -687,7 +692,7 @@ CREATE_GROUPS = (
     ("fields", [(n, i, None, {}) for n, i in (("Linear Field", "FORCE_FORCE"), ("Spherical Field", "FORCE_FORCE"),
                 ("Box Field", "FORCE_FORCE"), ("Random Field", "FORCE_TURBULENCE"))]),
     None,
-    ("particles", [(n, i, None, {}) for n, i in (("Basic Emitter", "PARTICLES"), ("Mesh Emitter", "MOD_PARTICLES"),
+    ("particles", [(n, i, None, {}) for n, i in (("Basic Emitter", "PARTICLES"), ("Mesh Emitter", "MOD_PARTICLES"), ("Spline Emitter", "PARTICLE_PATH"),
                    ("Particle Group", "PARTICLE_POINT"),
                    ("Gravity", "FORCE_FORCE"), ("Turbulence", "FORCE_TURBULENCE"), ("Friction", "FORCE_DRAG"),
                    ("Color Mapper", "COLOR"), ("Data Mapper", "FCURVE"), ("Collide", "MOD_PHYSICS"))]),

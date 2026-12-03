@@ -226,7 +226,10 @@ def columns(window):
         return []
     left = min(a.x for a in views)
     out = []
-    hosts = [a for a in areas if roles.role(a) in HOSTS and a.x < left]
+    from . import tabs
+    browser = [a for a in areas if roles.role(a) == "ASSETS"]
+    away = any(tabs.page(a) != "ASSETS" for a in browser)   # it shows another manager's page as a tab (tabs.py)
+    hosts = [a for a in areas if roles.role(a) in HOSTS and a.x < left and not (away and roles.role(a) != "MODES")]
     own = [a for a in hosts if roles.role(a) == "MODES"]  # four views, or the Timeline open: an area of its own, full height
     hosts = own or hosts
     if not hosts:

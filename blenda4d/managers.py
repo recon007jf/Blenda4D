@@ -74,7 +74,15 @@ MANAGER_TIPS = {"Objects": "Object Manager: every object in the scene, how they 
 
 def manager_title(layout, title, right_tabs=None):
     """The manager's own tab strip: its name (and the other managers grouped with it)."""
-    from . import grip
+    from . import grip, style, tabs
+    area = bpy.context.area
+    host = roles.role(area)
+    if style.is_modern() and grip.manager(area) is not None:
+        tabs.draw_title(layout, bpy.context, grip.manager(area))   # Modern: folder tabs, the grip first
+        return
+    if host in tabs.HOSTS and tabs.groups(area).get(host, []) != tabs.HOME.get(host, []):
+        tabs.draw_title(layout, bpy.context, host)        # tabs moved here or away (dock.py): the group's tab row
+        return
     outer = grip.draw(layout, bpy.context)               # Modern: the grip and its menu (Undock, Close, Fill Window...)
     row = (outer or layout).row(align=True)
     row.alignment = "LEFT"
@@ -1675,8 +1683,10 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         layout = self.layout
         wm = context.window_manager
         manager_title(layout, "Attributes", right_tabs="b4d_right_tab")
-        if wm.b4d_right_tab == "VARIATIONS":
-            return draw_variations(layout, context)
+        from . import tabs
+        shown = tabs.page(context.area)
+        if shown != "ATTRIBUTES":                          # Variations, or a manager grouped here as a tab
+            return tabs.draw_page(layout, context, shown)
         bar = layout.row(align=True)
         bar.label(text="", icon="COLLAPSEMENU")
         menus.menu_bar(bar, AM_MENUS, avail=menus.panel_width(1.0, _icon_px()))
@@ -1810,12 +1820,21 @@ class BLENDA4D_PT_materials(roles.RolePanel, bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         manager_title(layout, "Materials")
-        bar = layout.row(align=True)
-        bar.label(text="", icon="COLLAPSEMENU")
-        menus.menu_bar(bar, MM_MENUS, avail=menus.panel_width(1.0, _icon_px()))
-        matman.draw_tools(layout, context)
-        layout.separator(factor=0.4)
-        matman.draw_materials(layout, context)
+        from . import tabs
+        shown = tabs.page(context.area)
+        if shown != "MATERIALS":                           # another manager grouped here as a tab
+            return tabs.draw_page(layout, context, shown)
+        materials_page(layout, context)
+
+
+def materials_page(layout, context):
+    """The Material Manager under its title: in its own area, or as a tab of another manager (tabs.py)."""
+    bar = layout.row(align=True)
+    bar.label(text="", icon="COLLAPSEMENU")
+    menus.menu_bar(bar, MM_MENUS, avail=menus.panel_width(1.0, _icon_px()))
+    matman.draw_tools(layout, context)
+    layout.separator(factor=0.4)
+    matman.draw_materials(layout, context)
 
 
 # --- Asset Browser (layout per the approved mock-up; Blender's asset libraries underneath) ------------------------
@@ -2264,7 +2283,8 @@ def register():
                                             update=_om_zoom)
     W.b4d_am_tab = bpy.props.EnumProperty(description='The page of settings the Attribute Manager shows', items=_tab_items, name="Page")
     W.b4d_right_tab = bpy.props.EnumProperty(description='Show the Attribute Manager or the Variations', items=[("ATTRIBUTES", "Attributes", "The selected object's, tag's or material's settings"),
-                                                ("VARIATIONS", "Variations", "Versions of the scene to switch between")])
+                                                ("VARIATIONS", "Variations", "Versions of the scene to switch between")],
+                                             update=lambda wm, ctx: __import__("blenda4d.tabs", fromlist=["x"]).right_tab_changed(wm, ctx))
     W.b4d_material = bpy.props.StringProperty(description='The material selected in the Material Manager', )
     W.b4d_am_subject = bpy.props.StringProperty(description='What the Attribute Manager shows besides the object: a tag or a material', )      # what the Attribute Manager shows besides the object (a tag)
     W.b4d_ab_tab = bpy.props.EnumProperty(description='Which kind of asset the Asset Browser lists', items=[(k, l, AB_TIPS.get(k, f"Show {l.lower()}")) for k, l in AB_TABS], default="ALL")

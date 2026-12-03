@@ -479,8 +479,7 @@ def _change_tree(scene, x0, x1, top, bottom, c):
 
 
 def shows(area):
-    return area is not None and roles.role(area) == "ATTRIBUTES" and \
-        getattr(bpy.context.window_manager, "b4d_right_tab", "") == "VARIATIONS"
+    return roles.shows(area, "VARIATIONS")              # in the Attribute Manager, or a tab of another (tabs.py)
 
 
 def top_of(region):

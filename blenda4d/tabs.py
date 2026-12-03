@@ -1,0 +1,367 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Modern: tab groups. A manager dropped onto another manager's title row (dock.py) becomes a tab there.
+
+A group is one area: the host's (the Attribute Manager, the Material Manager or the Asset Browser) with a row of tabs at
+its top, the host's own name first, then its guests. The area keeps its role (roles.py) and shows one page at a time;
+clicking a tab shows that page. The Attribute Manager has always held Variations this way: Variations is its guest from
+the start, and can be dragged to another group like any guest.
+
+The guest's own column is closed while it is a tab. Dragging the grip drags the page shown: a guest dragged to the
+viewport's edge is a column of its own again (dock.py), dragged onto another title row it joins that group. Showing a
+manager from Blenda's menus (build.toggle) takes it out of its group first, and closing a host sends its guests home
+(Variations back to the Attribute Manager, the others closed with it).
+
+The groups are kept on the workspace (KEY, ON), saved with the file."""
+import bpy
+
+from . import roles
+
+HOSTS = ("ATTRIBUTES", "MATERIALS", "ASSETS")         # one area each: a page can be shown in it
+GUESTS = ("MATERIALS", "ASSETS", "VARIATIONS")        # what can be a tab of another manager
+TITLES = {"ATTRIBUTES": "Attributes", "MATERIALS": "Materials", "ASSETS": "Asset Browser", "VARIATIONS": "Variations",
+          "OBJECTS": "Objects", "RENDER_QUEUE": "Render Queue"}
+HOME = {"ATTRIBUTES": ["VARIATIONS"]}                 # the groups until something is moved
+KEY = "b4d_tabs"                                      # on the workspace: {host: [guest, ...]}
+ON = "b4d_tab_on"                                     # on the workspace: {host: the guest shown}; none: the host's own page
+
+
+def _workspace(where):
+    from . import layouts
+    if isinstance(where, bpy.types.Window):
+        return where.workspace
+    if isinstance(where, bpy.types.Screen):
+        return layouts.workspace_of(where)
+    if isinstance(where, bpy.types.Area):
+        return layouts.workspace_of(where.id_data)
+    return getattr(bpy.context, "workspace", None)
+
+
+def groups(where):
+    ws = _workspace(where)
+    got = ws.get(KEY) if ws is not None else None
+    if got is None:
+        return {k: list(v) for k, v in HOME.items()}
+    return {k: [g for g in v if g in GUESTS] for k, v in got.to_dict().items() if k in HOSTS}
+
+
+def _save(where, gs):
+    ws = _workspace(where)
+    if ws is not None:
+        ws[KEY] = {k: list(v) for k, v in gs.items() if v}
+
+
+def _on(where):
+    ws = _workspace(where)
+    got = ws.get(ON) if ws is not None else None
+    return got.to_dict() if got is not None else {}
+
+
+def _set_on(where, host, guest):
+    ws = _workspace(where)
+    if ws is None:
+        return
+    on = _on(where)
+    if guest:
+        on[host] = guest
+    else:
+        on.pop(host, None)
+    ws[ON] = on
+
+
+def host_of(where, guest):
+    """The manager whose group this guest is a tab in, or None."""
+    return next((h for h, gs in groups(where).items() if guest in gs), None)
+
+
+def page(area):
+    """What this area shows: a guest's page when its tab is the one picked, else the area's own role."""
+    host = roles.role(area)
+    if host not in HOSTS:
+        return host
+    gs = groups(area).get(host, [])
+    on = _on(area).get(host)
+    if on in gs:
+        return on
+    if host == "ATTRIBUTES" and "VARIATIONS" in gs and getattr(bpy.context.window_manager, "b4d_right_tab", "") == "VARIATIONS":
+        return "VARIATIONS"
+    return host
+
+
+def shows(area, name):
+    """Does this area show this manager's page (its own, or as a tab of another)?"""
+    return area is not None and page(area) == name
+
+
+# --- moving pages between groups -----------------------------------------------------------------------------------------
+def remove(where, guest):
+    """Take a guest out of whatever group it is in."""
+    gs = groups(where)
+    for host, members in gs.items():
+        if guest in members:
+            members.remove(guest)
+            if _on(where).get(host) == guest:
+                _set_on(where, host, None)
+    _save(where, gs)
+
+
+def add(where, host, guest):
+    """Make guest a tab of host, shown. A guest that hosted a group brings its tabs along."""
+    gs = groups(where)
+    for members in gs.values():
+        if guest in members:
+            members.remove(guest)
+    moving = gs.pop(guest, []) if guest in HOSTS else []
+    members = gs.setdefault(host, [])
+    for g in [guest] + moving:
+        if g != host and g not in members:
+            members.append(g)
+    _save(where, gs)
+    for g in moving:
+        _set_on(where, guest, None)
+    _set_on(where, host, guest)
+
+
+def closed(window, host):
+    """A host's area was closed: its guests go home (Variations to the Attribute Manager)."""
+    gs = groups(window)
+    gone = gs.pop(host, [])
+    if not gone:
+        return
+    if "VARIATIONS" in gone and host != "ATTRIBUTES":
+        gs.setdefault("ATTRIBUTES", []).append("VARIATIONS")
+    _save(window, gs)
+    _set_on(window, host, None)
+
+
+# --- the viewport's tab row: View | Render Settings | Render Viewer, and what was made a tab there -------------------------
+VIEW = "b4d_view_tabs"                                # on the workspace: ["RENDER_QUEUE"]
+
+
+def view_tabs(where):
+    ws = _workspace(where)
+    got = ws.get(VIEW) if ws is not None else None
+    return [n for n in (list(got) if got is not None else []) if n == "RENDER_QUEUE"]
+
+
+def set_view_tab(where, name, on):
+    ws = _workspace(where)
+    if ws is None:
+        return
+    now = [n for n in view_tabs(where) if n != name] + ([name] if on else [])
+    ws[VIEW] = now
+
+
+# --- the tab row ------------------------------------------------------------------------------------------------------------
+def draw_title(layout, context, host):
+    """The title row of a manager: its grip and its tabs, its own name first, then its guests. Modern draws real folder
+    tabs (_draw_tabs: the one shown joined to the page under it, the others set back); a press on one is taken with
+    the grip's (grip.py), so a tab can be clicked or dragged out by itself. True when drawn."""
+    from . import grip, style
+    gs = groups(context.area).get(host, []) if host in HOSTS else []
+    outer = grip.draw(layout, context)
+    row = (outer or layout).row(align=True)
+    row.alignment = "LEFT"
+    names = [host] + gs
+    if style.is_modern() and context.region is not None:
+        row.label(text="")                                 # the row's height: the tabs are drawn over it
+        _rows[context.region.as_pointer()] = (host, names, roles.role(context.area))
+        return True
+    _rows.pop(context.region.as_pointer(), None) if context.region is not None else None
+    shown = page(context.area)
+    for name in names:
+        op = row.operator("blenda4d.tab_pick", text=TITLES[name], depress=(shown == name) or (len(gs) == 0))
+        op.host, op.name = host, name
+    return True
+
+
+# --- Modern's folder tabs -------------------------------------------------------------------------------------------------
+_rows = {}                                            # region -> (host, [names]): a tab row was laid out there this redraw
+TAB_TEXT = 12
+STRIP = (0.105, 0.105, 0.11, 1.0)                     # the strip behind the tabs; the shown tab is the page's colour
+GRIP = (0.62, 0.62, 0.66, 1.0)
+TEXT_ON = (0.95, 0.95, 0.95, 1.0)
+TEXT_OFF = (0.62, 0.62, 0.64, 1.0)
+
+
+def _page_back():
+    try:
+        c = bpy.context.preferences.themes[0].properties.space.back
+        return (c[0], c[1], c[2], 1.0)
+    except (AttributeError, IndexError):
+        return (0.16, 0.16, 0.16, 1.0)
+
+
+def tab_rects(region):
+    """[(name, x0, y0, x1, y1)] in region pixels for the tabs drawn in this region, left to right; [] when none."""
+    got = _rows.get(region.as_pointer())
+    if got is None:
+        return []
+    import blf
+    from . import grip
+    s = bpy.context.preferences.system.ui_scale
+    unit = 20 * s
+    left = grip._drawn.get(region.as_pointer(), 0)
+    x = left + min((region.width - left) * 0.3, unit * 1.35) + 2 * s
+    try:
+        top = region.view2d.view_to_region(0, 0, clip=False)[1]   # follows the panel when it is scrolled
+    except (AttributeError, ValueError):
+        top = region.height
+    top = min(top, region.height) - 3 * s
+    y0, y1 = top - unit - 4 * s, top
+    blf.size(0, TAB_TEXT * s)
+    out = []
+    for name in got[1]:
+        w = blf.dimensions(0, TITLES[name])[0] + 22 * s
+        out.append((name, x, y0, x + w, y1))
+        x += w + 8 * s                                     # room for the shown tab's curved foot
+    return out
+
+
+def tab_at(region, x, y):
+    """The tab under region pixels x, y, or None."""
+    return next((n for n, x0, y0, x1, y1 in tab_rects(region) if x0 <= x <= x1 and y0 <= y <= y1), None)
+
+
+def _tris(tris, color):
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    batch = batch_for_shader(sh, "TRIS", {"pos": [p for t in tris for p in t]})
+    sh.bind()
+    sh.uniform_float("color", color)
+    batch.draw(sh)
+
+
+def _rect(x0, y0, x1, y1):
+    return [((x0, y0), (x1, y0), (x1, y1)), ((x0, y0), (x1, y1), (x0, y1))]
+
+
+def _fan(c, pts):
+    return [(c, pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+
+
+def _arc(cx, cy, r, a0, a1, n=8):
+    import math
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+            for i in range(n + 1)]
+
+
+def _tab(x0, y0, x1, y1, r, color):
+    """The shown tab, as Cinema 4D draws it (Joseph): rounded at the top, its foot curving outwards into the page."""
+    tris = _rect(x0, y0, x1, y1 - r) + _rect(x0 + r, y1 - r, x1 - r, y1)
+    tris += _fan((x0 + r, y1 - r), _arc(x0 + r, y1 - r, r, 90, 180)) + _fan((x1 - r, y1 - r), _arc(x1 - r, y1 - r, r, 0, 90))
+    tris += _fan((x0, y0), _arc(x0 - r, y0 + r, r, 270, 360))      # the foot: filled under a curve bowed inwards
+    tris += _fan((x1, y0), _arc(x1 + r, y0 + r, r, 180, 270))
+    _tris(tris, color)
+
+
+def _grip(x, y, s):
+    """The grip's six dots, drawn again over the darker strip."""
+    for i in range(2):
+        for j in range(3):
+            cx, cy = x + (i - 0.5) * 5 * s, y + (j - 1) * 5 * s
+            _tris(_fan((cx, cy), _arc(cx, cy, 1.3 * s, 0, 360, 12)), GRIP)
+
+
+def _draw_tabs():
+    import blf
+    import gpu
+    context = bpy.context
+    region, area = context.region, context.area
+    if region is None or area is None or region.type != "WINDOW":
+        return
+    got = _rows.get(region.as_pointer())
+    from . import style
+    if got is None or not style.is_modern() or got[2] != roles.role(area):
+        return
+    rects = tab_rects(region)
+    if not rects:
+        return
+    from . import grip
+    s = context.preferences.system.ui_scale
+    shown = page(area)
+    if shown not in got[1]:
+        shown = got[0]
+    base, top = rects[0][2], region.height
+    gpu.state.blend_set("ALPHA")
+    _tris(_rect(0, base, region.width, top), STRIP)        # the strip the tabs sit in, darker than the page
+    left = grip._drawn.get(region.as_pointer(), 0)
+    _grip(left + min((region.width - left) * 0.3, 20 * s * 1.35) / 2, (base + rects[0][4]) / 2, s)
+    blf.size(0, TAB_TEXT * s)
+    for name, x0, y0, x1, y1 in rects:
+        on = name == shown
+        if on:
+            _tab(x0, y0, x1, y1, 6 * s, _page_back())
+        blf.color(0, *(TEXT_ON if on else TEXT_OFF))
+        tw, th = blf.dimensions(0, TITLES[name])
+        blf.position(0, (x0 + x1 - tw) / 2, (y0 + y1 - th) / 2 + 1 * s, 0)
+        blf.draw(0, TITLES[name])
+    gpu.state.blend_set("NONE")
+
+
+def pick(window, host, name):
+    """Show this tab's page (as a click on it does)."""
+    wm = bpy.context.window_manager
+    if host == "ATTRIBUTES" and name in ("ATTRIBUTES", "VARIATIONS"):
+        _set_on(window, host, None)
+        wm.b4d_right_tab = name
+    elif host in HOSTS:
+        _set_on(window, host, None if name == host else name)
+    for a in window.screen.areas:
+        a.tag_redraw()
+
+
+def draw_page(layout, context, name):
+    """A guest's page, under the host's title row."""
+    from . import managers
+    if name == "VARIATIONS":
+        managers.draw_variations(layout, context)
+    elif name == "MATERIALS":
+        managers.materials_page(layout, context)
+    elif name == "ASSETS":
+        from . import assets
+        assets.draw(layout, context, guest=True)
+
+
+class BLENDA4D_OT_tab_pick(bpy.types.Operator):
+    """Show this page"""
+    bl_idname = "blenda4d.tab_pick"
+    bl_label = "Tab"
+    bl_options = {"INTERNAL"}
+    host: bpy.props.StringProperty(options={"SKIP_SAVE"})
+    name: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, properties):
+        from . import managers
+        return managers.MANAGER_TIPS.get(TITLES.get(properties.name, ""), "Show " + TITLES.get(properties.name, "this page"))
+
+    def execute(self, context):
+        pick(context.window, self.host, self.name)
+        return {"FINISHED"}
+
+
+def right_tab_changed(wm, _context):
+    """Something picked the Attribute Manager's own pages (b4d_right_tab): its guest tab is no longer the one shown."""
+    for w in wm.windows:
+        if _on(w).get("ATTRIBUTES"):
+            _set_on(w, "ATTRIBUTES", None)
+            for a in w.screen.areas:
+                a.tag_redraw()
+
+
+classes = (BLENDA4D_OT_tab_pick,)
+_handles = []
+
+
+def register():
+    for c in classes:
+        bpy.utils.register_class(c)
+    _handles.append(bpy.types.SpaceProperties.draw_handler_add(_draw_tabs, (), "WINDOW", "POST_PIXEL"))
+
+
+def unregister():
+    while _handles:
+        bpy.types.SpaceProperties.draw_handler_remove(_handles.pop(), "WINDOW")
+    for c in reversed(classes):
+        bpy.utils.unregister_class(c)

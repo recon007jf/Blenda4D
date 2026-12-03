@@ -532,7 +532,7 @@ class BLENDA4D_OT_mm_double(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
@@ -561,7 +561,7 @@ class BLENDA4D_OT_mm_click(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
@@ -622,7 +622,7 @@ def _signature(mat):
 def _watch():
     """While a Material Manager is open: a material whose nodes changed gets a new preview render."""
     wm = bpy.context.window_manager
-    if wm is None or not any(roles.role(a) == "MATERIALS" for w in wm.windows for a in w.screen.areas):
+    if wm is None or not any(roles.shows(a, "MATERIALS") for w in wm.windows for a in w.screen.areas):
         return 1.0
     for mat in bpy.data.materials:
         if mat.is_grease_pencil:
@@ -692,7 +692,7 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS" and context.window_manager.b4d_mm_view == "ICONS"
+        return roles.shows(context.area, "MATERIALS") and context.window_manager.b4d_mm_view == "ICONS"
 
     def invoke(self, context, event):
         self.region = context.region
@@ -910,7 +910,7 @@ class BLENDA4D_OT_mm_context(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
@@ -1006,7 +1006,7 @@ class BLENDA4D_OT_mm_rename(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return current(context) is not None and (context.area is None or roles.role(context.area) == "MATERIALS"
+        return current(context) is not None and (context.area is None or roles.shows(context.area, "MATERIALS")
                                                  or context.area.type != "PROPERTIES")
 
     def invoke(self, context, event):

@@ -754,7 +754,13 @@ def dress_view(area):
 
 
 def toggle(window, name, on):
-    """Show or hide an optional column (Material Manager, Asset Browser): only that column changes."""
+    """Show or hide an optional column (Material Manager, Asset Browser): only that column changes. Shown, it leaves
+    the tab group it was in; closed, the tabs it held go home (tabs.py)."""
+    from . import tabs
+    if on:
+        tabs.remove(window, name)
+    else:
+        tabs.closed(window, name)
     run_steps(column_steps(window, name, on))
 
 

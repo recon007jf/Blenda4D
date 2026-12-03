@@ -36,7 +36,10 @@ def apart():
 def footed(area):
     """The manager whose bottom header is the strip, or None."""
     name = roles.role(area)
-    return name if name in FOOTED and area.spaces.active.show_region_header else None
+    if name not in FOOTED or not area.spaces.active.show_region_header:
+        return None
+    from . import tabs
+    return name if tabs.page(area) == name else None   # another manager's page shown here as a tab: no slider
 
 
 def bars_ok(screen):

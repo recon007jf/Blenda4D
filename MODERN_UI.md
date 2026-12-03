@@ -242,6 +242,20 @@ Built (`grip.py`):
   only on release: its press is taken from the window's keys over the spot it is drawn in. The Asset Browser's grip
   is first in its menu row, right of the tools column.
 
+Tabs (`tabs.py`), built:
+- In Modern every manager's title row is a row of folder tabs drawn as Cinema 4D draws them (Joseph): the tab shown is
+  the page's colour, rounded at the top, its foot curving outwards into the page; the others are plain text on the
+  darker strip. A click on a tab shows its page; the grip stays first.
+- Drag a manager's grip, or a tab, onto another manager's title row (a band shows over it): it becomes a tab there.
+  Groups live in the Attribute Manager, the Material Manager or the Asset Browser; the Material Manager, the Asset
+  Browser and Variations can be tabs. Dragged out to the viewport's edge, a tab is a column again. The groups are kept
+  on the workspace (`b4d_tabs`, `b4d_tab_on`); showing a manager from the menus takes it out of its group, and closing
+  a host sends its tabs home (Variations to the Attribute Manager).
+- The Render Queue has a grip. Its Make Tab puts it in the viewport's tab row beside Render Viewer, shown in the
+  viewport's place as Render Settings is; Undock gives it its own window again (`b4d_view_tabs`).
+- Still to do: Render Settings and Render Viewer dragged out of the viewport's tab row; a tab group in the Object
+  Manager; dragging the Render Queue's grip from its window (it is the menu for now).
+
 Next, in this order:
 1. Drag the grip, more of it: the Object and Attribute Managers too, and beside panels other than the viewport (the
    two sit side by side). Dropped outside the layout, it floats as a window of its own; dragged back in, it docks again.

@@ -231,6 +231,8 @@ def open_docked(context):
     main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
     if main is None:
         return open_window(context)
+    from . import render_queue
+    render_queue.undock_view(main.screen)                # the Render Queue was in the viewport's place, as a tab
     if not build.busy():
         build.run_steps(dock_steps(main))
     return True

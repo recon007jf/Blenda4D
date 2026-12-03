@@ -877,6 +877,8 @@ def dock(window):
     screen = window.screen
     if roles.areas(screen, ROLE):
         return True
+    from . import render_queue
+    render_queue.undock_view(screen)                     # the Render Queue was there, as a tab
     views = [a for a in screen.areas if a.type == "VIEW_3D"]
     if not views:
         return False
@@ -922,7 +924,9 @@ def _header(area):
 
 
 def show_view(screen):
-    """Put the viewport back where Render Settings is shown."""
+    """Put the viewport back where Render Settings (or the Render Queue, as a tab) is shown."""
+    from . import render_queue
+    render_queue.undock_view(screen)
     for a in roles.areas(screen, ROLE):
         a.type = "VIEW_3D"
     for a in screen.areas:
