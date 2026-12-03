@@ -202,6 +202,38 @@ PRESETS = {
                      ("group", "b4d_pg_density", "Density"), ("heat", "@ramp", "Color over Life"),
                      ("fire", "b4d_pm_upper", "Fireball Glow"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
+    "tire_smoke": {
+        "name": "Tire Smoke",
+        "description": "A burnout: a spinning tire throwing out dense white smoke from where it meets the road, "
+                       "billowing back and rolling out low along the ground, with bits of rubber first. Drop it on "
+                       "your wheel (or car) where the tire meets the road: it rides along, without turning as the "
+                       "wheel spins. The smoke goes out backward (the emitter's arrow)",
+        "tags": ("tire", "tyre", "smoke", "burnout", "drift", "car", "wheel", "skid", "peel out"),
+        "no_spin": True,
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Throw Speed"),
+                     ("source", "b4d_pe_life", "Linger"), ("source", "b4d_pe_pradius", "Puff Size"), None,
+                     ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Billow Size"),
+                     ("swirl", "b4d_pf_strength", "Turbulence"), ("drag", "b4d_pf_friction", "Air Drag"),
+                     ("heat", "@ramp", "Color over Life"), None,
+                     ("bits_source", "b4d_pe_rate", "Rubber Bits"),
+                     ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
+    "tornado": {
+        "name": "Tornado",
+        "description": "A tornado: a dark funnel of cloud turning down from the cloud base, the air in it racing "
+                       "round and up, debris whirling round its foot. At its real size (some 600 m to the cloud base); "
+                       "move or animate it to make it travel. Reshape Funnel Shape to change the funnel",
+        "tags": ("tornado", "twister", "storm", "vortex", "funnel", "weather", "wind"),
+        "attach": False,
+        "controls": [("vortex", "b4d_vx_speed", "Wind Speed"), ("vortex", "b4d_vx_updraft", "Updraft"),
+                     ("vortex", "b4d_vx_core", "Core Radius"), ("vortex", "b4d_vx_top", "Top Radius"),
+                     ("vortex", "b4d_vx_inflow", "Inflow"), None,
+                     ("source", "b4d_pe_rate", "Funnel Cloud"), ("group", "b4d_pg_density", "Density"),
+                     ("source", "b4d_pe_color", "Cloud Color"), ("dust_source", "b4d_pe_rate", "Dust"), None,
+                     ("debris_source", "b4d_pe_rate", "Debris"), ("debris_source", "b4d_pe_pradius", "Debris Size"),
+                     ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
 }
 
 
@@ -280,6 +312,8 @@ def attach(root, model, at=None):
     c = src.constraints.new("CHILD_OF")
     c.name = "Attach"
     c.target = model
+    if PRESETS.get(root.get("b4d_effect"), {}).get("no_spin"):
+        c.use_rotation_x = False                     # on a wheel: ride along, but not round as it spins (its X axle)
     c.inverse_matrix = model.matrix_world.inverted()
     i = list(src.constraints).index(c)
     if i:
@@ -1112,10 +1146,231 @@ def _explosion_nuclear(context, root):
     return [grp, stem_grp, skirt_grp]
 
 
+def _funnel_mesh(name, r0, r1, height, segs=32, rings=12, flare=3.0):
+    """The side of a funnel (no ends), in m: radius r0 at the bottom, widening ever faster to r1 at height (a
+    trumpet, as tornado funnels flare into the cloud above)."""
+    v = []
+    for j in range(rings + 1):
+        t = j / rings
+        r = r0 + (r1 - r0) * t ** flare
+        v += [(r * math.cos(2 * math.pi * i / segs), r * math.sin(2 * math.pi * i / segs), height * t) for i in range(segs)]
+    f = [(j * segs + i, j * segs + (i + 1) % segs, (j + 1) * segs + (i + 1) % segs, (j + 1) * segs + i)
+         for j in range(rings) for i in range(segs)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(v, [], f)
+    me.validate()
+    return me
+
+
+def _tire_smoke(context, root):
+    # a burnout (2400 fps footage, and drag-racing burnouts): the tire's surface slips at some 30 to 50 m/s; burning
+    # rubber leaves the contact patch as dense white smoke with a blue cast, thrown back at about 10 m/s, stopped by
+    # the air within a metre or two; it billows to metres across and rolls out low along the ground (warm, but
+    # heavy with oil: it barely rises), lingering for seconds; specks of rubber fly back first, fast and low
+    from . import particles
+    grp, src = _start(context, root, "Smoke", "Contact Patch")
+    src.rotation_euler = (math.radians(16.0), 0.0, math.pi)     # backward (-Y), a little up off the road
+    src.location.z = 0.05
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (25.0, 12.0, 100.0)                       # a car tire's footprint, in cm
+    src.b4d_pe_rate = 300.0
+    src.b4d_pe_speed = 1000.0
+    src.b4d_pe_speed_var = 600.0
+    src.b4d_pe_spread = math.radians(24.0)
+    src.b4d_pe_life = 120.0
+    src.b4d_pe_life_var = 60.0
+    src.b4d_pe_pradius = 15.0
+    src.b4d_pe_pradius_var = 6.0
+    _cloud(context, grp, density=6.0, voxel=6.0, noise_scale=60.0, drag=95.0, rise=-15.0,
+           swirl=(100.0, 120.0, 0.5),
+           spread=(100.0, 900.0, [(0.0, 0.0), (0.1, 0.4), (0.4, 0.8), (1.0, 1.0)]),
+           colors=[(0.0, (0.9, 0.92, 0.95)), (0.5, (0.82, 0.85, 0.9)), (1.0, (0.78, 0.8, 0.83))],
+           fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 0.6), (0.1, 1.0), (0.6, 0.7), (1.0, 0.0)], size=80.0)
+    bits = _part(context, particles.GROUP, "bits", root, "Rubber Bits")
+    bsrc = _part(context, particles.EMITTER, "bits_source", root, "Bits Source")
+    bsrc.b4d_pe_group = bits
+    bsrc.rotation_euler = (math.radians(15.0), 0.0, math.pi)
+    bsrc.location.z = 0.05
+    bsrc.b4d_pe_shape = "RECTANGLE"
+    bsrc.b4d_pe_size = (25.0, 12.0, 100.0)
+    bsrc.b4d_pe_rate = 80.0
+    bsrc.b4d_pe_speed = 1600.0
+    bsrc.b4d_pe_speed_var = 800.0
+    bsrc.b4d_pe_spread = math.radians(25.0)
+    bsrc.b4d_pe_life = 22.0                           # about as long as a speck flies before it lands
+    bsrc.b4d_pe_life_var = 6.0
+    bsrc.b4d_pe_pradius = 0.4
+    bsrc.b4d_pe_pradius_var = 0.2
+    bsrc.b4d_pe_color = (0.03, 0.03, 0.03)
+    bits.b4d_pg_render = "SOLID"
+    bits.b4d_pg_draw = "DOTS"
+    g = _gravity(context, bits, 981.0)
+    g["b4d_fx_role"] = "bits_fall"
+    return [grp, bits]
+
+
+def _cloud_base(context, root):
+    """The storm's dark cloud deck over a tornado: a flat round volume some 600 to 720 m up, thinning at its edge."""
+    import bmesh
+    me = bpy.data.meshes.new("Cloud Base")
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=900.0, radius2=900.0, depth=140.0)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("Cloud Base", me)
+    ob["b4d_fx_role"] = "cloud_base"
+    ob.location = (0.0, 0.0, 690.0)
+    ob.display_type = "WIRE"
+    context.collection.objects.link(ob)
+    ob.parent = root
+    m = bpy.data.materials.new("Cloud Base")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = (0.3, 0.31, 0.33, 1.0)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.004
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.6
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+    # thick in the middle and at mid height, thinning to nothing at the rim, top and bottom, broken up by the noise
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tc.outputs["Object"], sep.inputs[0])
+    def mathn(op, a, b=None):
+        n = nt.nodes.new("ShaderNodeMath")
+        n.operation = op
+        for i, x in enumerate((a, b)):
+            if x is None:
+                continue
+            if isinstance(x, (int, float)):
+                n.inputs[i].default_value = x
+            else:
+                nt.links.new(x, n.inputs[i])
+        return n.outputs[0]
+    rim = mathn("SUBTRACT", 1.0, mathn("DIVIDE", mathn("SQRT", mathn("ADD", mathn("MULTIPLY", sep.outputs["X"], sep.outputs["X"]),
+                                                                         mathn("MULTIPLY", sep.outputs["Y"], sep.outputs["Y"]))), 900.0))
+    mid = mathn("SUBTRACT", 1.0, mathn("ABSOLUTE", mathn("DIVIDE", sep.outputs["Z"], 70.0)))
+    shape = mathn("MULTIPLY", mathn("POWER", mathn("MAXIMUM", rim, 0.0), 0.5), mathn("MAXIMUM", mid, 0.0))
+    dens = mathn("MULTIPLY", mathn("MAXIMUM", mathn("SUBTRACT", mathn("ADD", noise.outputs["Fac"], mathn("MULTIPLY", shape, 0.9)), 0.85), 0.0), 0.15)
+    nt.links.new(dens, vol.inputs["Density"])
+    nt.links.new(vol.outputs[0], out.inputs["Volume"])
+    me.materials.append(m)
+    return ob
+
+
+def _tornado(context, root):
+    # a strong tornado (Canton, Texas 2017 footage; Doppler-radar measurements of real tornadoes): cloud base some
+    # 600 m up; the funnel's core a few tens of metres across at the ground, widening upward; the wind 60 to 90 m/s at
+    # the core's edge, slowing as 1/distance outside it (a Rankine vortex); air spiralling in along the ground and
+    # rising tens of m/s in the core; dark grey condensation funnel; debris whirling round its foot
+    from . import particles
+    vx = _part(context, "pt_vortex", "vortex", root, "Vortex")
+    vx.b4d_vx_speed = 7000.0
+    vx.b4d_vx_core = 4000.0
+    vx.b4d_vx_top = 15000.0
+    vx.b4d_vx_height = 60000.0
+    vx.b4d_vx_inflow = 40.0
+    vx.b4d_vx_updraft = 3000.0
+    vx.b4d_pf_response = 90.0
+    shape = bpy.data.objects.new("Funnel Shape", _funnel_mesh("Funnel Shape", 30.0, 220.0, 650.0))
+    shape["b4d_fx_role"] = "funnel"
+    shape.display_type = "WIRE"
+    shape.hide_render = True
+    context.collection.objects.link(shape)
+    shape.parent = root
+    grp = _part(context, particles.GROUP, "group", root, "Funnel Cloud")
+    src = _part(context, particles.MESH_EMITTER, "source", root, "Funnel Source")
+    src.b4d_pe_group = grp
+    src.b4d_pe_object = shape
+    src.b4d_pe_osource = "SURFACE"
+    src.b4d_pe_rate = 2000.0
+    src.b4d_pe_speed = 0.0
+    src.b4d_pe_life = 60.0
+    src.b4d_pe_life_var = 18.0
+    src.b4d_pe_pradius = 700.0
+    src.b4d_pe_pradius_var = 200.0
+    src.b4d_pe_color = (0.3, 0.31, 0.33)
+    grp.b4d_pg_render = "VOLUME"
+    grp.b4d_pg_draw = "RADIUS"
+    grp.b4d_pg_density = 1.0
+    grp.b4d_pg_vol_size = 150.0
+    grp.b4d_pg_vol_grow = 60.0
+    grp.b4d_pg_voxel = 250.0
+    grp.b4d_pg_noise = 20.0
+    grp.b4d_pg_noise_scale = 4000.0
+    cyc = getattr(context.scene, "cycles", None)
+    if cyc is not None and cyc.volume_bounces < 4:
+        cyc.volume_bounces = 4
+    _fade(context, grp, [(0.0, 0.0), (0.2, 1.0), (0.75, 1.0), (1.0, 0.0)], "Form and Fade")
+    # the debris cloud: dust whirled up round the funnel's foot
+    dust = _part(context, particles.GROUP, "dust", root, "Dust Whirl")
+    dsr = _part(context, particles.EMITTER, "dust_source", root, "Dust Source")
+    dsr.b4d_pe_group = dust
+    dsr.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    dsr.location.z = 2.0
+    dsr.b4d_pe_shape = "CIRCLE"
+    dsr.b4d_pe_radius = 8000.0
+    dsr.b4d_pe_rate = 250.0
+    dsr.b4d_pe_speed = 300.0
+    dsr.b4d_pe_life = 72.0
+    dsr.b4d_pe_life_var = 48.0
+    dsr.b4d_pe_pradius = 1100.0
+    dsr.b4d_pe_pradius_var = 600.0
+    dsr.b4d_pe_color = (0.36, 0.31, 0.26)
+    dust.b4d_pg_render = "VOLUME"
+    dust.b4d_pg_draw = "RADIUS"
+    dust.b4d_pg_density = 0.35
+    dust.b4d_pg_vol_size = 150.0
+    dust.b4d_pg_vol_grow = 80.0
+    dust.b4d_pg_voxel = 250.0
+    dust.b4d_pg_noise = 85.0
+    dust.b4d_pg_noise_scale = 2000.0
+    _fade(context, dust, [(0.0, 0.0), (0.1, 1.0), (0.4, 0.6), (1.0, 0.0)], "Settle")
+    _cloud_base(context, root)
+    debris = _part(context, particles.GROUP, "debris", root, "Debris")
+    dsrc = _part(context, particles.EMITTER, "debris_source", root, "Debris Source")
+    dsrc.b4d_pe_group = debris
+    dsrc.rotation_euler = (math.pi / 2, 0.0, 0.0)     # a level disc round its foot, thrown up a little
+    dsrc.location.z = 2.0                             # just above the ground, so nothing starts in it
+    dsrc.b4d_pe_shape = "CIRCLE"
+    dsrc.b4d_pe_radius = 15000.0
+    dsrc.b4d_pe_rate = 300.0
+    dsrc.b4d_pe_speed = 800.0
+    dsrc.b4d_pe_speed_var = 600.0
+    dsrc.b4d_pe_spread = math.radians(30.0)
+    dsrc.b4d_pe_life = 192.0
+    dsrc.b4d_pe_life_var = 48.0
+    dsrc.b4d_pe_pradius = 60.0
+    dsrc.b4d_pe_pradius_var = 45.0
+    dsrc.b4d_pe_color = (0.2, 0.16, 0.12)
+    debris.b4d_pg_render = "SOLID"
+    debris.b4d_pg_draw = "DOTS"
+    g = _gravity(context, debris, 981.0)
+    g["b4d_fx_role"] = "debris_fall"
+    hit = _part(context, "pt_collide", "debris_hit", debris, "Ground Hit")
+    hit.b4d_pc_bounce = 20.0
+    hit.b4d_pc_friction = 60.0
+    me = bpy.data.meshes.new("Ground")
+    me.from_pydata([(-400.0, -400.0, 0.0), (400.0, -400.0, 0.0), (400.0, 400.0, 0.0), (-400.0, 400.0, 0.0)], [], [(0, 1, 2, 3)])
+    ground = bpy.data.objects.new("Ground", me)
+    ground["b4d_fx_role"] = "floor"
+    ground.display_type = "WIRE"
+    ground.hide_render = True                         # only what the debris lands on; drop the tornado on your ground
+    context.collection.objects.link(ground)
+    ground.parent = root
+    collider(ground)
+    return [grp, dust, debris]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
-            "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear}
+            "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear,
+            "tornado": _tornado, "tire_smoke": _tire_smoke}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

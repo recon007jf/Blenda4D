@@ -578,6 +578,43 @@ def rotation(b, geo, f, dt):
     return _push(b, geo, b.vmath("SCALE", tangent, scale=b.driven(f, "b4d_pf_strength", "var * 0.01")), dt, f)
 
 
+def vortex(b, geo, f, dt):
+    """The air of a tornado (or whirlpool, dust devil), round the Vortex object's Y axis (shown), counter-clockwise
+    seen from above; particles take on its speed, Response % of the difference each second (as with Wind). A
+    Rankine vortex, as measured in real tornadoes: inside the core the air turns as one (faster further out), at the
+    core's edge it is at Speed, outside it slows as 1/distance. The core is Core Radius wide at the bottom and Top
+    Radius at Height, a funnel. Outside the core the air also spirals in (Inflow, a share of the turning speed);
+    inside it rises (Updraft), less and less away from it; above Height the vortex fades out."""
+    pos = b.new("GeometryNodeInputPosition").outputs[0]
+    a = _axis(b, f, (0.0, 0.0, 1.0))
+    d = b.vmath("SUBTRACT", pos, _centre(b, f))
+    h = b.vmath("DOT_PRODUCT", d, a)
+    rv = b.vmath("SUBTRACT", d, b.vmath("SCALE", a, scale=h))
+    r = b.math("MAXIMUM", b.vmath("LENGTH", rv), 1e-4)
+    height = b.driven(f, "b4d_vx_height", "max(var * 0.01, 1e-3)")
+    up_to = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", h, height), 0.0), 1.0)
+    r0, r1 = b.driven(f, "b4d_vx_core", "max(var * 0.01, 1e-3)"), b.driven(f, "b4d_vx_top", "max(var * 0.01, 1e-3)")
+    core = b.math("MULTIPLY_ADD", b.math("SUBTRACT", r1, r0), up_to, r0)
+    inside = b.math("LESS_THAN", r, core)
+    shape = b.math("MINIMUM", b.math("DIVIDE", r, core), b.math("DIVIDE", core, r))      # r/R inside, R/r outside
+    vt = b.math("MULTIPLY", shape, b.driven(f, "b4d_vx_speed", "var * 0.01"))
+    turn = b.vmath("SCALE", b.vmath("NORMALIZE", b.vmath("CROSS_PRODUCT", a, rv)), scale=vt)
+    inward = b.vmath("SCALE", b.vmath("NORMALIZE", rv),
+                     scale=b.math("MULTIPLY", b.math("MULTIPLY", vt, b.driven(f, "b4d_vx_inflow", "-var / 100")),
+                                  b.math("SUBTRACT", 1.0, inside)))
+    lift = b.math("MULTIPLY", b.driven(f, "b4d_vx_updraft", "var * 0.01"), b.math("MULTIPLY", shape, shape))
+    air = b.vmath("ADD", b.vmath("ADD", turn, inward), b.vmath("SCALE", a, scale=lift))
+    fade = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("SUBTRACT", b.math("MULTIPLY", height, 1.25), h),
+                                                                b.math("MULTIPLY", height, 0.25)), 0.0), 1.0)
+    air = b.vmath("SCALE", air, scale=fade)
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    rate = b.math("SUBTRACT", 1.0, b.math("POWER", b.driven(f, "b4d_pf_response", "max(1 - var / 100, 0)"), dt))
+    w = _fields(b, f)
+    if w is not None:
+        rate = b.math("MULTIPLY", rate, w)
+    return b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", air, v), scale=rate)))
+
+
 def attractor(b, geo, f, dt):
     """Pulls particles towards its centre (pushes them away with a negative Strength), no faster than Speed Limit."""
     pos = b.new("GeometryNodeInputPosition").outputs[0]
@@ -851,7 +888,7 @@ def collide(b, geo, c, dt):
                                                                          b.attr("radius", "FLOAT")),
                                                           b.math("MAXIMUM", speed, 1e-6)), 0.0), dt)
         left = b.math("SUBTRACT", dt, took)
-        fall = None                                       # this step's Gravity, as a velocity change per second
+        fall = _scene_fall(b) if project_gravity(b.scene) else None   # this step's Gravity, per second
         for gob in getattr(b, "gravities", []):
             gv = b.vmath("SCALE", _axis(b, gob, (0.0, 0.0, -1.0)), scale=b.driven(gob, "b4d_pf_accel", "var * 0.01"))
             fall = gv if fall is None else b.vmath("ADD", fall, gv)
@@ -924,6 +961,26 @@ def _hand_out(b, c, hits, cap):
 
 def substeps(scene):
     return max(1, int(getattr(scene, "b4d_sim_substeps", 1)))
+
+
+def scene_gravity(b, geo, dt):
+    """The project's Gravity (Project Settings > Simulation, shared with Dynamics; m/s per second, 0 by default):
+    pulls every particle straight down, on top of any Gravity objects, as in C4D."""
+    if not project_gravity(b.scene):
+        return geo
+    v = b.vmath("ADD", b.attr("velocity", "FLOAT_VECTOR"), b.vmath("SCALE", _scene_fall(b), scale=dt))
+    return b.store(geo, "velocity", "FLOAT_VECTOR", v)
+
+
+def project_gravity(scene):
+    """The project's Gravity, m/s per second (0: none; things fall only by Gravity objects)."""
+    return float(getattr(scene, "b4d_dyn_gravity", 0.0) or 0.0)
+
+
+def _scene_fall(b):
+    c = b.new("ShaderNodeCombineXYZ")
+    b.put(c.inputs["Z"], b.driven(b.scene, "b4d_dyn_gravity", "-var"))
+    return c.outputs[0]
 
 
 def integrate(b, geo, dt):
@@ -1067,7 +1124,7 @@ def within(b, geo, conds, run, split=False):
 
 
 STAGES = {"pt_emitter": None, "pt_kill": kill, "pt_spin": spin, "pt_wind": wind, "pt_rotation": rotation,
-          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline,
+          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline, "pt_vortex": vortex,
           "pt_colormapper": color_mapper, "pt_datamapper": data_mapper, "pt_collide": collide}
 
 
@@ -1257,7 +1314,11 @@ def build(group_ob, stages, scene):
         dt = frame_dt
     # Collide goes last, whatever its place in the Object Manager: its ray must look along the velocity the particle
     # will really move by this step (a force after it, gravity on a small slow ball, would carry it through unseen)
-    for kind, ob in [s for s in stages if s[0] != "pt_collide"] + [s for s in stages if s[0] == "pt_collide"]:
+    for kind, ob in [s for s in stages if s[0] != "pt_collide"] + [("scene_gravity", None)] + \
+            [s for s in stages if s[0] == "pt_collide"]:
+        if kind == "scene_gravity":
+            geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
+            continue
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
         elif STAGES.get(kind):

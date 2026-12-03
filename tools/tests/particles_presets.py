@@ -3,6 +3,7 @@
 # born); Tracer Fire aims at its Target and follows another object picked as Aim At; Rocket Smoke Trail makes smoke.
 # With B4D_SHOTS set, renders each preset's Asset Browser picture into blenda4d/presets.
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> Blender -b --factory-startup --python tools/tests/particles_presets.py
+import math
 import os
 import sys
 
@@ -157,7 +158,9 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "fireworks": ((0, -190, 70), (0, 0, 135), 146, (0.004, 0.005, 0.012), 1.0, False),
          "explosion_ground": ((0, -48, 8), (0, 0, 11), 36, (0.35, 0.42, 0.55), 0.6, True),
          "explosion_air": ((0, -48, 18), (0, 0, 20), 36, (0.35, 0.42, 0.55), 0.6, True),
-         "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True)}
+         "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True),
+         "tornado": ((0, -1300, 40), (0, 0, 290), 120, (0.3, 0.33, 0.33), 0.7, True),
+         "tire_smoke": ((6.5, 0.6, 1.5), (0, -1.6, 0.6), 96, (0.3, 0.34, 0.4), 0.6, True)}
 
 
 def shots():
@@ -187,6 +190,17 @@ def shots():
             rocket.keyframe_insert("location", frame=0)
             rocket.location.z = 12.0; rocket.keyframe_insert("location", frame=60)
             presets.attach(root, rocket)
+        if pid == "tire_smoke":                       # a tire on a road
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.24, minor_radius=0.09, location=(0, 0, 0.33),
+                                             rotation=(0, math.pi / 2, 0))
+            tire = bpy.context.active_object
+            tm = bpy.data.materials.new("tire"); tm.diffuse_color = (0.02, 0.02, 0.02, 1)
+            tm.use_nodes = True; tm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.02, 0.02, 0.02, 1)
+            tire.data.materials.append(tm)
+            bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
+            rm = bpy.data.materials.new("road"); rm.use_nodes = True
+            rm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.08, 0.08, 0.085, 1)
+            bpy.context.active_object.data.materials.append(rm)
         if sun:
             light = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sc.collection.objects.link(light)
             light.rotation_euler = (0.7, 0.2, 0.9); light.data.energy = 3

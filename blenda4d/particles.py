@@ -27,7 +27,7 @@ EMITTER = "pt_emitter"
 MESH_EMITTER = "pt_meshemitter"
 SPLINE_EMITTER = "pt_splineemitter"
 EMITTERS = (EMITTER, MESH_EMITTER, SPLINE_EMITTER)
-FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline")
+FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline")
 MAPPERS = ("pt_colormapper", "pt_datamapper")
 CONDITIONS = pn.CONDITIONS
 TAKES_FIELDS = FORCES + ("pt_fieldcondition",)          # these have a Fields tab
@@ -35,7 +35,7 @@ MOD = "Blenda Particles"
 LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_timecondition": "Time Condition",
           "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
           "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_group": "Particle Group", "pt_gravity": "Gravity",
-          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_colormapper": "Color Mapper",
+          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_vortex": "Vortex", "pt_colormapper": "Color Mapper",
           "pt_datamapper": "Data Mapper"}
 TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which way they go, how long they live",
         "pt_meshemitter": "Makes particles from an object: on its surface, at its points or inside it",
@@ -54,13 +54,15 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_turbulence": "Pushes particles around in a swirling noise",
         "pt_friction": "Slows particles down, as air does: it tames turbulence",
         "pt_flock": "Makes particles fly as a flock or swim as a school: they keep apart, turn together and stay together",
+        "pt_vortex": "The air of a tornado or whirlpool: it turns round its Y axis, fastest at the edge of its core, "
+                     "spirals in from outside and rises inside; particles are carried along",
         "pt_followspline": "Particles fly along a spline, heading the way it runs, and come back to it when they stray",
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
         "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
          "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
-         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
-ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
+         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
+ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex",
          "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
 
 
@@ -166,9 +168,10 @@ def _props():
     Sc.b4d_sim_substeps = P.IntProperty(name="Substeps", default=1, min=1, max=64, soft_max=16, **rb,
                                         description="Steps worked out within each frame: more follow fast particles "
                                                     "and strong forces more closely, and take longer")
-    # no longer used or shown (Dec 3): things fall only by Gravity objects, as across Blenda; kept so older files open
+    # replaced (Dec 3) by the one project Gravity shared with Dynamics (b4d_dyn_gravity, Project Settings >
+    # Simulation, m/s per second); kept so files saved with it open the same (moved over on load, _carry_gravity)
     Sc.b4d_sim_gravity = P.FloatProperty(name="Gravity", default=0.0, options={"HIDDEN"},
-                                         description="Not used: add a Gravity object to make things fall")
+                                         description="Not used: the project's Gravity is under Simulation")
     Sc.b4d_rendered_view = P.BoolProperty(name="Rendered Viewport", default=False, options={"SKIP_SAVE"},
                                           description="A 3D view shows the render (Rendered shading): the render "
                                                       "looks show there too (set by Blenda)")
@@ -391,6 +394,18 @@ def _props():
                                      description="The fastest it lets particles go, in cm per second (0: no limit)", **live)
     O.b4d_pf_scale = P.FloatProperty(name="Scale", default=100.0, min=0.01, description="The size of the swirls, in cm", **live)
     O.b4d_pf_frequency = P.FloatProperty(name="Frequency", default=1.0, min=0.0, description="How fast the swirls change over time", **live)
+    O.b4d_vx_speed = P.FloatProperty(name="Speed", default=6000.0, min=0.0,
+                                     description="How fast the air turns at the edge of the core, in cm per second", **live)
+    O.b4d_vx_core = P.FloatProperty(name="Core Radius", default=3000.0, min=0.0,
+                                    description="The core's radius at the bottom, in cm: the air turns fastest at its edge", **live)
+    O.b4d_vx_top = P.FloatProperty(name="Top Radius", default=12000.0, min=0.0,
+                                   description="The core's radius at Height, in cm: wider than the bottom makes a funnel", **live)
+    O.b4d_vx_height = P.FloatProperty(name="Height", default=60000.0, min=0.0,
+                                      description="How tall the vortex is, in cm; above it, it fades out", **live)
+    O.b4d_vx_inflow = P.FloatProperty(name="Inflow", default=40.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
+                                      description="How fast the air outside the core spirals in, as a share of its turning speed", **live)
+    O.b4d_vx_updraft = P.FloatProperty(name="Updraft", default=3000.0, min=0.0,
+                                       description="How fast the air rises in the core, in cm per second", **live)
     O.b4d_fl_speed = P.FloatProperty(name="Speed", default=1000.0, min=0.0, description="The speed they cruise at, in cm per second", **live)
     O.b4d_fl_space = P.FloatProperty(name="Personal Space", default=40.0, min=0.0, description="How close a neighbour may come before it moves away, in cm", **live)
     O.b4d_fl_separate = P.FloatProperty(name="Separation", default=1500.0, min=0.0, description="How hard they keep apart, in cm per second per second", **live)
@@ -431,7 +446,7 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
          "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
          "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
-         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius",
+         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
          "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
@@ -556,7 +571,7 @@ def _signature(group, stages):
     from . import particles_looks as looks
     rl = group.b4d_pg_render
     look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}" if rl in looks.LOOKS else "-"
-    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}"]
+    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}"]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
@@ -1099,6 +1114,12 @@ def page_friction(col, ob):
     col.column().prop(ob, "b4d_pf_friction")
 
 
+def page_vortex(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_vx_speed"); c.prop(ob, "b4d_vx_core"); c.prop(ob, "b4d_vx_top"); c.prop(ob, "b4d_vx_height")
+    c.prop(ob, "b4d_vx_inflow"); c.prop(ob, "b4d_vx_updraft"); c.prop(ob, "b4d_pf_response")
+
+
 def page_flock(col, ob):
     c = col.column()
     c.prop(ob, "b4d_fl_speed"); c.prop(ob, "b4d_fl_space")
@@ -1488,7 +1509,10 @@ def page_project(layout, context):
     c = layout.column()
     c.label(text="Simulation")
     c.prop(sc, "b4d_sim_substeps")
-    _wrapped(c, "These apply to every Particle Group in the scene")
+    if hasattr(sc, "b4d_dyn_gravity"):               # the one project Gravity, shared with Dynamics
+        c.prop(sc, "b4d_dyn_gravity", text="Gravity (m/s\u00b2)")
+    _wrapped(c, "These apply to every Particle Group in the scene. Gravity pulls everything down on top of any "
+                "Gravity objects; at 0 things fall only by Gravity objects")
     return True
 
 
@@ -1620,6 +1644,18 @@ def _watch_shading():
     return 0.4
 
 
+@bpy.app.handlers.persistent
+def _carry_gravity(*_args):
+    """A file saved with the particles' own project Gravity (cm/s per second, Dec 3 builds) opens the same: it moves
+    to the one project Gravity (m/s per second), unless that is already set."""
+    for sc in bpy.data.scenes:
+        old = sc.get("b4d_sim_gravity", 0.0)
+        if old and hasattr(sc, "b4d_dyn_gravity"):
+            if not sc.b4d_dyn_gravity:
+                sc.b4d_dyn_gravity = old / 100.0
+            sc["b4d_sim_gravity"] = 0.0
+
+
 def register():
     global _handle
     for c in classes:
@@ -1646,7 +1682,7 @@ def register():
              "pt_gravity": _force(page_gravity), "pt_wind": _force(page_wind), "pt_turbulence": _force(page_turbulence),
              "pt_rotation": _force(page_rotation), "pt_attractor": _force(page_attractor),
              "pt_fieldforce": _force(page_fieldforce), "pt_friction": _force(page_friction),
-             "pt_flock": _force(page_flock), "pt_followspline": _force(page_followspline),
+             "pt_flock": _force(page_flock), "pt_followspline": _force(page_followspline), "pt_vortex": _force(page_vortex),
              "pt_colormapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_colormapper)}),
              "pt_datamapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_datamapper)})}
     from . import bars
@@ -1664,6 +1700,8 @@ def register():
         bpy.app.handlers.depsgraph_update_post.append(_bump)
     if _push_bodies not in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.append(_push_bodies)
+    if _carry_gravity not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_carry_gravity)
     if _handle is None:
         _handle = bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_VIEW")
     if not bpy.app.background and not bpy.app.timers.is_registered(_watch_shading):
@@ -1682,6 +1720,8 @@ def unregister():
         bpy.app.handlers.depsgraph_update_post.remove(_bump)
     if _push_bodies in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.remove(_push_bodies)
+    if _carry_gravity in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_carry_gravity)
     if _handle is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_handle, "WINDOW")
         _handle = None
