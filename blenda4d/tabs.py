@@ -222,12 +222,35 @@ def tab_rects(region):
     top = min(top, region.height) - 3 * s
     y0, y1 = top - unit - 4 * s, top
     blf.size(0, TAB_TEXT * s)
+    names = got[1]
+    room = region.width - x - 4 * s
+    pad, gap = 22 * s, 8 * s
+    texts = {n: TITLES[n] for n in names}
+
+    def need():
+        return sum(blf.dimensions(0, texts[n])[0] + pad for n in names) + gap * (len(names) - 1)
+    if need() > room:                                      # too many to fit: tighter tabs first
+        pad, gap = 12 * s, 4 * s
+    while need() > room:                                   # then the longest name is shortened, a letter at a time
+        n = max(names, key=lambda k: len(texts[k]))
+        t = texts[n].rstrip("\u2026")
+        if len(t) <= 3:
+            break
+        texts[n] = t[:-1].rstrip() + "\u2026"
+    _texts[region.as_pointer()] = texts
     out = []
-    for name in got[1]:
-        w = blf.dimensions(0, TITLES[name])[0] + 22 * s
+    for name in names:
+        w = blf.dimensions(0, texts[name])[0] + pad
         out.append((name, x, y0, x + w, y1))
-        x += w + 8 * s                                     # room for the shown tab's curved foot
+        x += w + gap                                       # room for the shown tab's curved foot
     return out
+
+
+_texts = {}                                           # region -> {name: the text its tab shows (shortened to fit)}
+
+
+def tab_text(region, name):
+    return _texts.get(region.as_pointer(), {}).get(name, TITLES[name])
 
 
 def tab_at(region, x, y):
@@ -306,9 +329,10 @@ def _draw_tabs():
         if on:
             _tab(x0, y0, x1, y1, 6 * s, _page_back())
         blf.color(0, *(TEXT_ON if on else TEXT_OFF))
-        tw, th = blf.dimensions(0, TITLES[name])
+        text = tab_text(region, name)
+        tw, th = blf.dimensions(0, text)
         blf.position(0, (x0 + x1 - tw) / 2, (y0 + y1 - th) / 2 + 1 * s, 0)
-        blf.draw(0, TITLES[name])
+        blf.draw(0, text)
     gpu.state.blend_set("NONE")
 
 

@@ -269,6 +269,31 @@ Next, in this order:
    becomes a palette with its own grip (Joseph): its buttons can be rearranged, and new buttons dragged into it.
 4. Saving all of it in layouts.
 
+### Palettes you arrange (palettes.py, catalog.py, built 3 December 2026)
+
+The command bar, the tools column and the create column each have a gripper (six dots at their start). Its menu:
+- Edit Palette: drag a button to a new place (a lavender line shows where it lands), or off the palette to take it
+  away. Right-click a button for a gap before or after it. Esc, Enter or the gripper again when done.
+- Add Buttons: every button the palette can hold that it does not show. Command bar: more commands (Frame All, Frame
+  Selected, Camera View, X-Ray, Play, New, Open, Save, Search, Duplicate, Delete). Tools column: more of Blender's tools
+  (Loop Cut, Spin, Smooth, Shear...). Create column: any single object as a button of its own (Sphere, Spot Light...).
+  Click one, then click where it goes.
+- Reset Palette: back to Blenda's arrangement.
+What you arrange is kept with the workspace. Classic shows the palettes as Blenda made them, with no gripper.
+Test: `tools/tests/palettes_ui.py`.
+
+### Layouts keep everything (layouts.py)
+
+Save Layout as, Save as Startup Layout and a layouts file carry the whole arrangement: palettes, where the managers are
+docked, which managers are tabs of which, and Fixed Width / Height. Each layout tab comes back as you last left it in
+the file; a saved layout opened in another file brings its own. Test: `tools/tests/layout_arrange_ui.py`.
+
+### Small fixes (3 December 2026)
+- A manager's title row fits all its tabs: tighter tabs first, then the longest name shortened ("Render Setti...").
+- The create column shows an arrow when it has more buttons below or above, as the tools column does. The blank slot
+  seen with a manager docked at the bottom no longer appears (checked at three window heights).
+- tools/tests/assets_ui.py opens the folder with the most objects when this machine has no "Props" folder.
+
 ### The viewport's tab row (viewtabs.py, built 3 December 2026)
 
 In Modern the row View | Render Settings | Render Viewer (| Render Queue) is drawn as folder tabs, like the managers'.

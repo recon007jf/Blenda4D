@@ -285,6 +285,23 @@ def _draw():
             gpu.state.blend_set("NONE")
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
         _rect(0, region.height - _inset(), band, region.height, BG)
+    if _state.get("max_scroll", 0) > 1:                   # more buttons above or below: an arrow says so, as in
+        mid, aw = band / 2, 7 * s                         # the tools column
+        sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+        top = region.height - _inset()
+
+        def tri(pts):
+            gpu.state.blend_set("ALPHA")
+            sh.bind()
+            sh.uniform_float("color", MARK)
+            batch_for_shader(sh, "TRIS", {"pos": pts}).draw(sh)
+            gpu.state.blend_set("NONE")
+        if _state["scroll"] > 1:
+            _rect(0, top - 11 * s, band, top, BG)
+            tri([(mid - aw, top - 9 * s), (mid + aw, top - 9 * s), (mid, top - 3 * s)])
+        if _state["scroll"] < _state["max_scroll"] - 1:
+            _rect(0, 0, band, 11 * s, BG)
+            tri([(mid - aw, 9 * s), (mid + aw, 9 * s), (mid, 3 * s)])
     if GRIP:
         from . import palettes
         y1 = region.height - _inset() - TOP * s + _state["scroll"]
