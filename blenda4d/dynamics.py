@@ -105,10 +105,11 @@ _SPEC = [
     ("direction", "Direction", "V", (1.0, 0.0, 0.0), None, True, "Which way it is launched"),
     ("speed", "Speed", "L", 10.0, None, True, "How fast it is launched, per second"),
     ("shoot_at", "Shoot At", "O", None, None, True, "Launch it towards this object instead of along Direction"),
-    ("use_spin", "Custom Initial Angular Velocity", "B", False, None, False, "Launch it spinning"),
-    ("local_spin", "Object Coordinates", "B", False, None, False, "Spin axis along its own axes"),
-    ("spin_axis", "Axis", "V", (0.0, 0.0, 1.0), None, False, "The axis it spins round"),
-    ("spin_speed", "Speed", "A", 0.0, None, False, "How fast it spins, per second"),
+    ("use_spin", "Custom Initial Angular Velocity", "B", False, None, True,
+     "Launch it spinning (in Blender a motor turns it up to speed in its first step, then lets go)"),
+    ("local_spin", "Object Coordinates", "B", True, None, True, "Spin axis along its own axes (off: the world's)"),
+    ("spin_axis", "Axis", "V", (0.0, 1.0, 0.0), None, True, "The axis it spins round"),
+    ("spin_speed", "Speed", "A", math.radians(360.0), None, True, "How fast it spins, per second"),
     ("draw", "Draw", "B", True, None, True, "Draw the launch direction in the viewport before it starts"),
     ("sleep_linear", "Linear Velocity Threshold", "L", 0.1, None, True,
      "Below this speed it goes to sleep and stops being worked out (Deactivation in Blender)"),
@@ -550,6 +551,60 @@ def launch_vector(ob, frame=None, b=None):
     return d.normalized() * b.speed if d.length > 1e-9 else Vector((0.0, 0.0, 0.0))
 
 
+def spin_vector(ob, frame=None, b=None):
+    """Custom Initial Angular Velocity as a world axis times its speed (radians a second); b as in mass_of."""
+    b = b or ob.b4d_body
+    from . import moclone_dyn
+    d = Vector(b.spin_axis)
+    if b.local_spin:
+        d = moclone_dyn.matrix_at(ob, frame if frame is not None else bpy.context.scene.frame_start).to_quaternion() @ d
+    return d.normalized() * b.spin_speed if d.length > 1e-9 else Vector((0.0, 0.0, 0.0))
+
+
+SPIN = "b4d spin"
+
+
+def _drop_spin(ob):
+    m = bpy.data.objects.get(f"{SPIN} [{ob.name}]")
+    if m is not None:
+        bpy.data.objects.remove(m)
+
+
+def _spin_motor(ob, scene, w, start):
+    """A motor between the body and a still anchor turns it up to w (world axis x radians a second) in the step after
+    start, then lets go: Blender's rigid bodies can't be given a starting spin of their own."""
+    from . import moclone_dyn
+    anchor = moclone_dyn._anchor(scene)
+    name = f"{SPIN} [{ob.name}]"
+    m = bpy.data.objects.get(name)
+    if m is None:
+        m = bpy.data.objects.new(name, None)
+        m["b4d_internal"] = True
+        m.hide_select = True
+        m.hide_render = True
+        m.empty_display_size = 0.001
+        scene.collection.objects.link(m)
+        m.hide_set(True)
+        with bpy.context.temp_override(scene=scene, object=m, active_object=m, selected_objects=[m]):
+            bpy.ops.rigidbody.constraint_add(type="MOTOR")
+    pos = moclone_dyn.matrix_at(ob, start).translation
+    m.matrix_world = Matrix.LocRotScale(pos, w.normalized().to_track_quat("X", "Z"), None)
+    c = m.rigid_body_constraint
+    c.type = "MOTOR"
+    c.object1, c.object2 = anchor, ob
+    c.use_motor_lin, c.use_motor_ang = False, True
+    c.motor_ang_target_velocity = -w.length              # the body is the second object: it turns the other way
+    c.motor_ang_max_impulse = 1e6
+    if m.animation_data is not None:
+        m.animation_data_clear()
+    lo = frame_range(scene)[0]
+    keys = ([(lo, False)] if start > lo else []) + [(start, True), (start + 1, True), (start + 2, False)]
+    for frame, on in keys:
+        c.enabled = on
+        c.keyframe_insert("enabled", frame=frame)
+    _constant(m, "rigid_body_constraint.enabled")
+
+
 def _kick_field(ob, scene):
     name = f"{KICK} [{ob.name}]"
     f = bpy.data.objects.get(name)
@@ -592,6 +647,11 @@ def _sync_start(ob, b, scene, rb, mass):
             rb.kinematic = False
             rb.keyframe_insert("kinematic", frame=start + 1)
             _constant(ob, "rigid_body.kinematic")
+    w = spin_vector(ob, start, b) if b.use_spin else Vector((0.0, 0.0, 0.0))
+    if w.length > 1e-6 and b.enabled:
+        _spin_motor(ob, scene, w, start)
+    else:
+        _drop_spin(ob)
     if b.use_velocity:
         v = v + launch_vector(ob, start, b)
     if v.length < 1e-6 or not b.enabled:
@@ -689,6 +749,7 @@ def _sync_rigid(ob, b, scene):
         _drop_fcurve(ob, "rigid_body.kinematic")
         rb.use_start_deactivated = False
         _drop_kick(ob)
+        _drop_spin(ob)
     else:
         _sync_start(ob, b, scene, rb, mass)
     return rb
@@ -824,6 +885,7 @@ def _group(ob, name):
 def _sync_cloth(ob, b, scene):
     _rb_remove(ob, scene)
     _drop_kick(ob)
+    _drop_spin(ob)
     _drop_proxy(ob)
     m = _mod(ob, SOFT_MOD, "CLOTH")
     m.show_viewport = m.show_render = b.enabled
@@ -1093,6 +1155,7 @@ def remove(context, ob, key):
     _drop_proxy(ob)
     _drop_pin(ob)
     _drop_kick(ob)
+    _drop_spin(ob)
     for k in _kids(ob):
         if k.get("b4d_body_part") == ob.name:
             _rb_remove(k, scene)
@@ -1136,12 +1199,12 @@ def _keep_page(context, ob):
 
 
 # --- the tag's pages -------------------------------------------------------------------------------------------------
-RIGID_TABS = [("BASIC", "Basic", ""), ("DYNAMICS", "Dynamics", ""), ("COLLIDER", "Collider", ""),
+RIGID_TABS = [("BASIC", "Basic", ""), ("DYNAMICS", "Dynamics", ""), ("COLLIDER", "Collision", ""),
               ("MASS", "Mass", ""), ("FORCES", "Forces", ""), ("CACHE", "Cache", "")]
 # Plastic Deformation is hidden: Blender can do none of its rows (they stay in SPEC, and _cloth_page draws them, for
 # the day it can: put the tab back here)
-CLOTH_TABS = [("BASIC", "Basic", ""), ("SURFACE", "Surface", ""), ("SOFT", "Soft Body", ""), ("FORCES", "Forces", ""),
-              ("MIX", "Mix Animation", ""), ("BALLOON", "Balloon", ""), ("CACHE", "Cache", "")]
+CLOTH_TABS = [("BASIC", "Basic", ""), ("SURFACE", "Surface", ""), ("BALLOON", "Balloon", ""), ("SOFT", "Soft Body", ""),
+              ("MIX", "Mix Animation", ""), ("CACHE", "Cache", ""), ("FORCES", "Forces", "")]
 COLLIDER_TABS = [("BASIC", "Basic", ""), ("TAG", "Tag", "")]
 TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS)]
 
@@ -1290,6 +1353,7 @@ def _rigid_page(col, ob, b, sc, tab, cloner=False):
             moclone_dyn.trigger_rows(col, ob)
         _row(col, b, "trigger")
         _row(col, b, "trigger_speed", show=b.trigger == "COLLISION")
+        _heading(col, "Custom Initial Velocity")
         _row(col, b, "use_velocity")
         for n in ("local_velocity", "direction", "speed", "shoot_at"):
             _row(col, b, n, indent=True, active=b.use_velocity and (n == "shoot_at" or b.shoot_at is None
@@ -1778,8 +1842,8 @@ class BLENDA4D_OT_dyn_force_add(bpy.types.Operator):
 
 # --- registration ----------------------------------------------------------------------------------------------------
 NEW_TAGS = {"RIGID": ("Simulation", "Rigid Body", "RIGID_BODY", "Rigid body, active"),
-            "SOFT": ("Simulation", "Soft Body", "MOD_SOFT", "Cloth modifier with internal springs"),
             "CLOTH": ("Simulation", "Cloth", "MOD_CLOTH", "Cloth modifier"),
+            "SOFT": ("Simulation", "Soft Body", "MOD_SOFT", "Cloth modifier with internal springs"),
             "BALLOON": ("Simulation", "Balloon", "MESH_UVSPHERE", "Cloth modifier with pressure"),
             "COLLIDER": ("Simulation", "Collider", "RIGID_BODY_CONSTRAINT", "Rigid body, passive and animated")}
 _saved_tags = {}

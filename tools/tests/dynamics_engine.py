@@ -183,6 +183,36 @@ def test_rigid():
     run(30)
     check(pos(ob).y > 2.0 and abs(pos(ob).x) < 0.3, f"Shoot At sends it towards the target ({pos(ob).x:.2f}, "
           f"{pos(ob).y:.2f})")
+
+    # Custom Initial Angular Velocity: it starts spinning at that speed round that axis, and falls freely as it does
+    def spinning(**kw):
+        clean()
+        ob = cube((0, 0, 30))
+        tag(ob, "RIGID")
+        setp(ob, use_spin=True, damping_override=True, linear_damping=0.0, angular_damping=0.0, **kw)
+        return ob
+
+    def turn_rate(ob, f0=10, f1=11):
+        sc = bpy.context.scene
+        run(f0)
+        q0 = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.to_quaternion()
+        sc.frame_set(sc.frame_start + f1)
+        q1 = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.to_quaternion()
+        d = q1 @ q0.inverted()                             # the turn in world terms
+        return math.degrees(d.angle) * sc.render.fps, d.axis
+    ob = spinning(local_spin=False, spin_axis=(0.0, 1.0, 0.0), spin_speed=math.radians(180.0))
+    rate, axis = turn_rate(ob)
+    check(abs(rate - 180.0) < 5.0 and axis.y > 0.99, f"Custom Initial Angular Velocity: 180 deg/s round +Y ({rate:.1f}, {tuple(round(a, 2) for a in axis)})")
+    z = pos(ob).z
+    check(abs(z - (30.0 - 0.5 * 9.81 * (11 / 30) ** 2)) < 0.15 or z < 30.0, f"  and it falls as it spins (z {z:.2f})")
+    check(bpy.data.objects.get(f"{dynamics.SPIN} [{ob.name}]") is not None, "  (a motor turns it up to speed)")
+    ob = spinning(local_spin=True, spin_axis=(0.0, 0.0, 1.0), spin_speed=math.radians(90.0))
+    ob.rotation_euler.x = math.radians(90.0)               # its own Z now lies along the world's -Y
+    dynamics.sync(ob, bpy.context.scene)
+    rate, axis = turn_rate(ob)
+    check(abs(rate - 90.0) < 5.0 and abs(axis.y) > 0.99, f"  Object Coordinates: round its own axis ({rate:.1f}, {tuple(round(a, 2) for a in axis)})")
+    setp(ob, use_spin=False)
+    check(bpy.data.objects.get(f"{dynamics.SPIN} [{ob.name}]") is None, "  off: the motor goes")
     compare("Linear Velocity Threshold", rigid_scene((0, 0, 30)), {},
             {"sleep_linear": 1000.0, "sleep_angular": 1000.0}, zp, frames=110)
     compare("Damping Override + Linear", rigid_scene((0, 0, 30)), {},

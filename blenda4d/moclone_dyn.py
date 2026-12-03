@@ -420,6 +420,7 @@ def rebuild(gen):
         from . import dynamics
         for ob in have[len(clones):]:                          # fewer clones now: their bodies go
             dynamics._drop_kick(ob)
+            dynamics._drop_spin(ob)
             me = ob.data
             bpy.data.objects.remove(ob)
             if me is not None and me.users == 0:
@@ -461,6 +462,7 @@ def clear(gen):
     _drop_springs(gen)
     for ob in bodies(gen):
         dynamics._drop_kick(ob)
+        dynamics._drop_spin(ob)
         me = ob.data
         bpy.data.objects.remove(ob)
         if me is not None and me.users == 0:
@@ -580,7 +582,10 @@ def page(col, gen):
 
 def _restart(self, context):
     self.pop("b4d_dyn_sig", None)
-    _sync(context.scene)
+    if _at_start(context.scene):
+        _sync(context.scene)
+    else:                                   # away from the start: the bodies stay, and take the new Trigger now
+        refresh(self)
 
 
 PROPS = ("b4d_dyn_follow", "b4d_dyn_start", "b4d_dyn_mass", "b4d_dyn_friction", "b4d_dyn_bounce", "b4d_dyn_shape", "b4d_dyn_dynamic")

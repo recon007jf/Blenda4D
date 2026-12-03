@@ -103,6 +103,17 @@ def main():
     sc.frame_set(sc.frame_start)
     check(not dynamics.launches(sc), "Draw off: no arrows")
     b.use_velocity = False
+    b.use_spin = True
+    check(all(bpy.data.objects.get(f"{dynamics.SPIN} [{o.name}]") for o in bs),
+          "Custom Initial Angular Velocity: a motor spins up each clone")
+    sc.frame_set(sc.frame_start)
+    q0 = [o.matrix_world.to_quaternion() for o in bs]
+    run(5)
+    turned = [(wq.inverted() @ o.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.to_quaternion()).angle
+              for o, wq in zip(bs, q0)]
+    check(all(t > 0.3 for t in turned), f"  and they turn ({[round(t, 2) for t in turned]})")
+    b.use_spin = False
+    check(not any(bpy.data.objects.get(f"{dynamics.SPIN} [{o.name}]") for o in bs), "  off: the motors go")
 
     # the Cloner's Trigger
     gen.b4d_dyn_start = "COLLISION"
