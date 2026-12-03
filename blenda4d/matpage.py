@@ -155,7 +155,41 @@ def _shader_set(self, i):
 def _socket(col, mat, node, name):
     sock = node.inputs.get(name)
     if sock is not None and getattr(sock, "enabled", True):
-        _with_texture_button(col, mat, node, sock, lambda c: c.template_node_view(mat.node_tree, node, sock))
+        _with_texture_button(col, mat, node, sock, lambda c: _socket_view(c, mat.node_tree, node, sock))
+
+
+def _socket_view(c, tree, node, sock):
+    """Blender's own control for the setting; a picture plugged in is drawn here without Blender's second Open
+    button, so the setting's one folder button is the only way to pick a file (Joseph, 3 December 2026)."""
+    src = sock.links[0].from_node if sock.is_linked else None
+    nm = src if src is not None and src.type == "NORMAL_MAP" else None
+    if nm is not None:
+        cin = nm.inputs.get("Color")
+        src = cin.links[0].from_node if cin is not None and cin.is_linked else None
+    if src is None or src.type != "TEX_IMAGE" or len(sock.links) != 1:
+        c.template_node_view(tree, node, sock)
+        return
+    split = c.split(factor=0.4, align=True)
+    lab = split.row()
+    lab.alignment = "RIGHT"
+    lab.label(text=sock.name)
+    split.template_node_link(tree, node, sock)
+    if nm is not None:
+        c.prop(nm, "space", text="Space")
+        st = nm.inputs.get("Strength")
+        if st is not None and not st.is_linked:
+            c.prop(st, "default_value", text="Strength")
+    c.prop(src, "image", text="Picture")                    # pick another picture already in the file
+    for attr, label in (("interpolation", "Interpolation"), ("projection", "Projection"), ("extension", "Extension")):
+        c.prop(src, attr, text=label)
+    img = src.image
+    if img is not None:
+        c.prop(img, "source", text="Source")
+        c.prop(img.colorspace_settings, "name", text="Color Space")
+        c.prop(img, "alpha_mode", text="Alpha")
+    vec = src.inputs.get("Vector")
+    if vec is not None:
+        c.template_node_view(tree, src, vec)
 
 
 def _with_texture_button(col, mat, node, sock, draw):
@@ -329,6 +363,15 @@ class BLENDA4D_OT_mat_node_editor(bpy.types.Operator):
         return {"FINISHED"} if nodewin.open_window(context, mat) else {"CANCELLED"}
 
 
+def _picture(sock):
+    """The picture already driving this setting (straight in, or through a Normal Map), or None."""
+    src = sock.links[0].from_node if sock is not None and sock.is_linked else None
+    if src is not None and src.type == "NORMAL_MAP":
+        c = src.inputs.get("Color")
+        src = c.links[0].from_node if c is not None and c.is_linked else None
+    return src.image if src is not None and src.type == "TEX_IMAGE" else None
+
+
 class BLENDA4D_OT_mat_texture(bpy.types.Operator):
     bl_idname = "blenda4d.mat_texture"
     bl_label = "Load Texture"
@@ -342,15 +385,23 @@ class BLENDA4D_OT_mat_texture(bpy.types.Operator):
     filter_image: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
     filter_folder: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
 
-    def invoke(self, context, event):
-        context.window_manager.fileselect_add(self)
-        return {"RUNNING_MODAL"}
-
-    def execute(self, context):
+    def _sock(self):
         mat = bpy.data.materials.get(self.mat)
         tree = mat.node_tree if mat is not None else None
         node = tree.nodes.get(self.node) if tree is not None else None
         sock = next((i for i in node.inputs if i.identifier == self.socket), None) if node is not None else None
+        return tree, node, sock
+
+    def invoke(self, context, event):
+        _tree, _node, sock = self._sock()
+        img = _picture(sock)
+        if img is not None and img.filepath:                  # open where the current picture is (Joseph, 3 December 2026)
+            self.filepath = bpy.path.abspath(img.filepath, library=img.library)
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        tree, node, sock = self._sock()
         if sock is None or not self.filepath:
             return {"CANCELLED"}
         normal = sock.type == "VECTOR" and "normal" in sock.name.lower()
