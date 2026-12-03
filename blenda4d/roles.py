@@ -56,7 +56,7 @@ def shows(area, name):
     """Does this area show this manager (its own area, or as a tab of another manager: tabs.py)?"""
     if area is None:
         return False
-    if name in ("MATERIALS", "ASSETS", "VARIATIONS", "ATTRIBUTES"):
+    if name in ("MATERIALS", "ASSETS", "VARIATIONS", "ATTRIBUTES", "LAYERS"):
         from . import tabs
         return tabs.shows(area, name)
     return role(area) == name

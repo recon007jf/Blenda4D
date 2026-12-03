@@ -19,8 +19,15 @@ from . import roles
 HOSTS = ("ATTRIBUTES", "MATERIALS", "ASSETS")         # one area each: a page can be shown in it
 GUESTS = ("MATERIALS", "ASSETS", "VARIATIONS")        # what can be a tab of another manager
 TITLES = {"ATTRIBUTES": "Attributes", "MATERIALS": "Materials", "ASSETS": "Asset Browser", "VARIATIONS": "Variations",
+          "LAYERS": "Layers",
           "OBJECTS": "Objects", "RENDER_QUEUE": "Render Queue"}
 HOME = {"ATTRIBUTES": ["VARIATIONS"]}                 # the groups until something is moved
+OWN = {"ATTRIBUTES": ("LAYERS",)}                     # pages a host always shows as tabs after its guests (not movable)
+
+
+def own_pages(host):
+    """The host's fixed tabs: the Layer Manager in the Attribute Manager while layers are on (layers_ui.py)."""
+    return [n for n in OWN.get(host, ()) if n != "LAYERS" or hasattr(bpy.types.Scene, "b4d_layers")]
 KEY = "b4d_tabs"                                      # on the workspace: {host: [guest, ...]}
 ON = "b4d_tab_on"                                     # on the workspace: {host: the guest shown}; none: the host's own page
 
@@ -82,8 +89,11 @@ def page(area):
     on = _on(area).get(host)
     if on in gs:
         return on
-    if host == "ATTRIBUTES" and "VARIATIONS" in gs and getattr(bpy.context.window_manager, "b4d_right_tab", "") == "VARIATIONS":
+    right = getattr(bpy.context.window_manager, "b4d_right_tab", "")
+    if host == "ATTRIBUTES" and "VARIATIONS" in gs and right == "VARIATIONS":
         return "VARIATIONS"
+    if right in own_pages(host):
+        return right
     return host
 
 
@@ -161,7 +171,7 @@ def draw_title(layout, context, host):
     outer = grip.draw(layout, context)
     row = (outer or layout).row(align=True)
     row.alignment = "LEFT"
-    names = [host] + gs
+    names = [host] + gs + own_pages(host)
     if style.is_modern() and context.region is not None:
         row.label(text="")                                 # the row's height: the tabs are drawn over it
         _rows[context.region.as_pointer()] = (host, names, roles.role(context.area))
@@ -302,7 +312,7 @@ def _draw_tabs():
 def pick(window, host, name):
     """Show this tab's page (as a click on it does)."""
     wm = bpy.context.window_manager
-    if host == "ATTRIBUTES" and name in ("ATTRIBUTES", "VARIATIONS"):
+    if host == "ATTRIBUTES" and name in ("ATTRIBUTES", "VARIATIONS") + OWN["ATTRIBUTES"]:
         _set_on(window, host, None)
         wm.b4d_right_tab = name
     elif host in HOSTS:
@@ -316,6 +326,8 @@ def draw_page(layout, context, name):
     from . import managers
     if name == "VARIATIONS":
         managers.draw_variations(layout, context)
+    elif name == "LAYERS":
+        layout.separator(factor=0.2)                       # layers_ui draws the Layer Manager under the tab row
     elif name == "MATERIALS":
         managers.materials_page(layout, context)
     elif name == "ASSETS":
