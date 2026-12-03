@@ -30,6 +30,7 @@ class B:
         self.gate = None        # with Substeps: 1 on a frame's first substep (emitters make that frame's particles then)
         self.iteration = None   # with Substeps: which substep (random draws differ from one to the next)
         self.carriers = []      # names of the emitters with objects under them: their particles show those objects
+        self.last = {}          # emitter name -> where it was on the last frame (a simulation state): births between
 
     def new(self, typ, **attrs):
         node = self.n.new(typ)
@@ -483,6 +484,14 @@ def emit(b, geo, next_id, e, dt):
         for i, ch in enumerate(("Red", "Green", "Blue")):
             b.put(col.inputs[ch], b.driven(e, f"b4d_pe_color[{i}]"))
         color = col.outputs[0]
+    last = b.last.get(e.name) if h is None and k == "pt_emitter" else None
+    if last is not None:                     # spread along the way the emitter went since the last frame (a still
+        t = b.rand(ident, seed, 71)          # emitter: no change)
+        back = b.vmath("SCALE", b.vmath("SUBTRACT", last, oi.outputs["Location"]), scale=t)
+        sp = b.new("GeometryNodeSetPosition")
+        b.l.new(new, sp.inputs["Geometry"])
+        b.put(sp.inputs["Offset"], back)
+        new = sp.outputs[0]
     new = b.store(new, "velocity", "FLOAT_VECTOR", vel)
     new = b.store(new, "Color", "FLOAT_COLOR", color)
     new = b.store(new, "radius", "FLOAT", rad)
@@ -1098,6 +1107,17 @@ def build(group_ob, stages, scene):
     sim_in, sim_out = b.new("GeometryNodeSimulationInput"), b.new("GeometryNodeSimulationOutput")
     sim_in.pair_with_output(sim_out)
     sim_out.state_items.new("INT", "Next ID")
+    # a Basic Emitter's place on the last frame, so a steady stream from a moving emitter is born all along the way it
+    # went since then, not in one clump per frame
+    from .particles import host
+    for i, (kind, ob) in enumerate(stages):
+        if kind == "pt_emitter" and host(ob) is None and ob.b4d_pe_mode == "CONSTANT":
+            name = f"Emitter Place {i}"
+            sim_out.state_items.new("VECTOR", name)
+            here = b.object_info(ob).outputs["Location"]
+            b.put(sim_in.inputs[name], here)              # the first frame: where it is
+            b.put(sim_out.inputs[name], here)
+            b.last[ob.name] = sim_in.outputs[name]
     start = b.new("GeometryNodePoints")
     start.inputs["Count"].default_value = 0
     b.l.new(start.outputs[0], sim_in.inputs["Geometry"])

@@ -21,7 +21,7 @@ from . import roles
 TABS = (("AUTO", "Auto"), ("ALL", "All"), ("MODELS", "Models"), ("MATERIALS", "Materials"), ("MEDIA", "Media"),
         ("NODES", "Nodes"), ("OPERATORS", "Operators"), ("SCENES", "Scenes"), ("PRESETS", "Presets"),
         ("HDRIS", "HDRIs"), ("POSES", "Poses"), ("BRUSHES", "Brushes"))
-GREY_TABS = {"MEDIA", "OPERATORS", "PRESETS"}
+GREY_TABS = {"MEDIA", "OPERATORS"}
 HOME = (("MATERIAL", "Materials", "MATERIALS"), ("MESH_CUBE", "Models", "MODELS"), ("WORLD", "HDRIs", "HDRIS"),
         ("FILE_BLEND", "Templates", "SCENES"), ("ARMATURE_DATA", "Motion Capture", "POSES"), ("NODETREE", "Nodes", "NODES"),
         ("BRUSH_DATA", "Brushes", "BRUSHES"), ("ASSET_MANAGER", "All Assets", "ALL"))
@@ -128,8 +128,19 @@ def _shown_libraries(context):
 
 
 def _catalog_paths(libs):
-    """{library path: {uuid: catalog path}}"""
-    return {path: {u: p for u, p, _s in lib.read_catalogs(path)} for _n, path, _w in libs}
+    """{library path: {uuid: catalog path}}; Blenda's presets keep their folder's path as its id."""
+    from . import particles_presets as presets
+    out = {path: {u: p for u, p, _s in lib.read_catalogs(path)} for _n, path, _w in libs}
+    out[presets.LIBRARY] = {presets.FOLDER: presets.FOLDER}
+    return out
+
+
+def _presets(context):
+    """Blenda's own presets, shown with every library (they are part of Blenda, not of a library)."""
+    from . import particles_presets as presets
+    if context.window_manager.b4d_ab_library != "ALL" and context.window_manager.b4d_ab_tab != "PRESETS":
+        return []
+    return presets.rows()
 
 
 _indexed = set()
@@ -148,7 +159,7 @@ def shown_assets(context):
     wm = context.window_manager
     libs = _shown_libraries(context)
     cats = _catalog_paths(libs)
-    rows = [a for _n, path, _w in libs for a in lib.assets(path)]
+    rows = [a for _n, path, _w in libs for a in lib.assets(path)] + _presets(context)
     tab = wm.b4d_ab_tab
     if tab in lib.TAB_TYPES:
         rows = [a for a in rows if a["type"] in lib.TAB_TYPES[tab]]
@@ -212,7 +223,11 @@ def _draw_tree(col, context, libs):
             r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
                        depress=_st["folder"] == key).folder = key
     col.separator()
-    paths = sorted({p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}, key=str.lower)
+    paths = {p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}
+    if _presets(context):
+        from . import particles_presets as presets
+        paths |= {presets.FOLDER.split("/")[0], presets.FOLDER}
+    paths = sorted(paths, key=str.lower)
     u = _unit()
     tree_w = max(4.0 * u, (context.region.width if context.region else 300) * SPLIT - 0.5 * u)
     have = set(paths)
@@ -635,6 +650,13 @@ def _give_material(ob, mat):
 def place(context, a, location=None, target=None):
     """Bring an asset into the scene. location: where an object goes (else the 3D cursor); target: the object a
     material, node group or animation goes onto (else the selected objects)."""
+    if a["type"] == "presets":                       # Blenda's own presets are built, not loaded from a file
+        from . import particles_presets as presets
+        out = presets.place(context, a, location=location, target=target)
+        m = _marks()
+        m["used"][lib.key_of(a)] = time.time()
+        _save_marks(m)
+        return out
     block = _load(a)
     scene = context.scene
     coll = context.collection or scene.collection

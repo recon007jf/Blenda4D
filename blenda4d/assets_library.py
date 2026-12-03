@@ -32,11 +32,11 @@ SKIES = (".hdr", ".exr")
 EXTENSIONS = MODELS + PICTURES + SKIES + (".blend", ".vdb")
 
 # What each tab shows, by the bpy.data collection the asset lives in.
-TAB_TYPES = {"MODELS": ("objects", "collections"), "MATERIALS": ("materials",), "NODES": ("node_groups",),
+TAB_TYPES = {"PRESETS": ("presets",), "MODELS": ("objects", "collections"), "MATERIALS": ("materials",), "NODES": ("node_groups",),
              "SCENES": ("scenes",), "HDRIS": ("worlds",), "POSES": ("actions",), "BRUSHES": ("brushes",)}
 TYPE_ICON = {"objects": "OBJECT_DATA", "collections": "OUTLINER_COLLECTION", "materials": "MATERIAL",
              "node_groups": "NODETREE", "scenes": "SCENE_DATA", "worlds": "WORLD", "actions": "ACTION",
-             "brushes": "BRUSH_DATA"}
+             "brushes": "BRUSH_DATA", "presets": "PRESET"}
 
 
 # --- libraries ------------------------------------------------------------------------------------------------------
@@ -231,6 +231,9 @@ def key_of(a):
 
 def find(key):
     blend, typ, name = key.split("|", 2)
+    from . import particles_presets as presets
+    if blend == presets.LIBRARY:                     # Blenda's own presets: built by code, not read from a file
+        return presets.find(name)
     for _n, path, _w in libraries():
         for a in assets(path):
             if a["blend"] == blend and a["type"] == typ and a["name"] == name:
