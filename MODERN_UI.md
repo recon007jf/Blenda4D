@@ -315,6 +315,23 @@ In Modern the row View | Render Settings | Render Viewer (| Render Queue) is dra
 - Render Viewer, dragged out of the row, opens in a window of its own; clicking its tab brings it back.
 - Classic keeps the buttons. Test: `tools/tests/viewtabs_ui.py`.
 
+### Floating managers (floating.py, built 3 December 2026)
+
+Joseph: any manager can be undocked into a window of its own, left floating, and docked back.
+- **Undock** (the grip's menu) takes the Material Manager or the Asset Browser out of the layout, which closes up
+  behind it, into a small window you can place anywhere. A manager shown as another manager's tab floats too.
+- In that window the grip's menu offers **Dock** (back where it was docked, dock.py) and **Close**. Closing the window
+  closes the manager. Its command bar button is pressed while it floats, and closes it.
+- Which managers float is kept on the workspace (`b4d_float`), so it is saved with the file and with each layout
+  (layouts.ARRANGE): a layout you arranged comes back with its own floating managers, the others close. A layout never
+  arranged keeps what is shown, as for every other part of the arrangement.
+- Switching the style dresses the window again (Classic: the strip with the Size slider under it).
+- The Object and Attribute Managers stay in the layout (Undock is greyed out): many parts of Blenda find them there,
+  and moving them is not safe before the freeze. The Render Queue floats as before.
+- The window is Blender's small floating window; its title bar shows Blender's name for it, which Blender does not let
+  an add-on change. Undock and Dock are in the grip's menu, which only Modern has.
+- Test: `tools/tests/floating_ui.py` (29 checks, both styles).
+
 ## Particles (Joseph, 2 December 2026)
 
 - Every particle object has a Modern picture, drawn for Blenda in a coral family of its own (`pt_` in

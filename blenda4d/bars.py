@@ -357,6 +357,12 @@ class BLENDA4D_OT_axis_lock(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _column_on(screen, name):
+    """Is this manager shown: in the layout, or floating in a window of its own (floating.py)?"""
+    from . import floating
+    return bool(roles.areas(screen, name)) or floating.window_of(name) is not None
+
+
 class BLENDA4D_OT_toggle_column(bpy.types.Operator):
     bl_idname = "blenda4d.toggle_column"
     bl_label = "Show / Hide"
@@ -369,7 +375,10 @@ class BLENDA4D_OT_toggle_column(bpy.types.Operator):
                 "ASSETS": "Show or hide the Asset Browser"}.get(properties.name, cls.bl_description)
 
     def execute(self, context):
-        from . import build
+        from . import build, floating
+        if floating.window_of(self.name) is not None:     # floating in a window of its own: that closes it
+            floating.close(self.name)
+            return {"FINISHED"}
         shown = bool(roles.areas(context.window.screen, self.name))
         build.toggle(context.window, self.name, not shown)
         return {"FINISHED"}
@@ -578,12 +587,20 @@ def palette_groups(context):
     if cur:
         out.append(cur)
     if style.is_modern():
-        out.insert(0, [(GRIP_W, lambda g: g.operator("blenda4d.palette_menu", text="", depress=palettes.editing("COMMANDS"),
-                                                       **style.pic_kw("grip", icon="GRIP")).__setattr__("palette", "COMMANDS"))])
+        out.insert(0, [(GRIP_W, _command_grip)])
     return out
 
 
 GRIP_W = 1                   # the command bar's gripper, in buttons
+
+
+def _command_grip(g):
+    """The command bar's gripper. Just after a switch to Modern its operator can still be unregistered: Blender then
+    hands back no button properties, and the bar is drawn without the gripper for that one frame."""
+    from . import palettes, style
+    props = g.operator("blenda4d.palette_menu", text="", depress=palettes.editing("COMMANDS"), **style.pic_kw("grip", icon="GRIP"))
+    if props is not None:
+        props.palette = "COMMANDS"
 
 
 def _command_groups(context):
@@ -610,7 +627,7 @@ def _command_groups(context):
         out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK")), "undo"),
                     (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")), "redo")])
     out += [
-        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"), "assets")],
+        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=_column_on(screen, "ASSETS"), name="ASSETS"), "assets")],
         [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"), "select")],
         [(1, axis(i, c), "lock_" + c.lower()) for i, c in enumerate("XYZ")] +
         [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True), "orientation")],
@@ -633,7 +650,7 @@ def _command_groups(context):
                                                   engine="CYCLES", **pic("engine_cycles", "EVENT_C")), "cycles"),
                     (1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == octane_live.NAME,
                                                   engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")), "octane")])
-    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS"), "materials"),
+    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=_column_on(screen, "MATERIALS"), name="MATERIALS"), "materials"),
                 (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES", pic="preferences"), "preferences")])
     return out
 

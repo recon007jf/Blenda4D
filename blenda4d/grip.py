@@ -149,6 +149,8 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
         if event.type == "MOUSEMOVE":
             from . import viewtabs
             can = self.which in viewtabs.MOVABLE if self.vtab else dock.movable(self.which)
+            from . import floating
+            can = can and not floating.is_float(self.win)      # a floating manager docks from its menu
             if not self.dragging and can and (not self.tab or self.tab[1] == self.which) \
                     and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
                 self.dragging = True
@@ -185,13 +187,18 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
         name = manager(context.area)
         if name is None:
             return
+        from . import floating
         layout.label(text=NAMES[name])
-        layout.operator("blenda4d.panel_undock")
+        afloat = floating.is_float(context.window)
+        if afloat:                                         # a floating manager (floating.py): back into the layout
+            layout.operator("blenda4d.panel_dock")
+        else:
+            layout.operator("blenda4d.panel_undock")
         layout.operator("blenda4d.panel_close").name = name
         layout.operator("blenda4d.panel_make_tab")
         layout.separator()
         layout.operator("blenda4d.panel_fill", text="Fill Window")
-        if name not in COLUMN:                             # the Render Queue: a window or a tab, no column of its own
+        if name not in COLUMN or afloat:                   # the Render Queue, or a floating manager: no column here
             return
         layout.separator()
         layout.operator("blenda4d.panel_fixed", text="Fixed Width", icon="CHECKBOX_HLT" if width_fixed(context, COLUMN[name])
@@ -207,21 +214,57 @@ def _queue_tab(context):
     return main is not None and "RENDER_QUEUE" in tabs.view_tabs(main)
 
 
+def _shown(area):
+    """The manager whose page this area shows: a guest's when its tab is picked (tabs.py)."""
+    from . import tabs
+    return tabs.page(area) if area is not None else None
+
+
 class BLENDA4D_OT_panel_undock(bpy.types.Operator):
-    """Take this out of the layout into a window of its own"""
+    """Take this out of the layout into a window of its own (floating.py)"""
     bl_idname = "blenda4d.panel_undock"
     bl_label = "Undock"
 
     @classmethod
     def poll(cls, context):
-        if manager(context.area) == "RENDER_QUEUE" and _queue_tab(context):
-            return True
-        cls.poll_message_set("Floating managers are coming next")
-        return False
+        from . import floating, layouts
+        if manager(context.area) == "RENDER_QUEUE":
+            if _queue_tab(context):
+                return True
+            cls.poll_message_set("The Render Queue has a window of its own already")
+            return False
+        if floating.is_float(context.window):
+            return False
+        if not floating.can_undock(_shown(context.area)):
+            cls.poll_message_set("The Object and Attribute Managers stay in the layout")
+            return False
+        if layouts.locked():
+            cls.poll_message_set("The layout is locked")
+            return False
+        return True
 
     def execute(self, context):
-        from . import render_queue
-        render_queue.undock(context)
+        if manager(context.area) == "RENDER_QUEUE":
+            from . import render_queue
+            render_queue.undock(context)
+            return {"FINISHED"}
+        from . import floating
+        return {"FINISHED"} if floating.undock(context.window, _shown(context.area)) else {"CANCELLED"}
+
+
+class BLENDA4D_OT_panel_dock(bpy.types.Operator):
+    """Put this back into the layout, where it was docked; its window closes"""
+    bl_idname = "blenda4d.panel_dock"
+    bl_label = "Dock"
+
+    @classmethod
+    def poll(cls, context):
+        from . import floating
+        return floating.is_float(context.window) and manager(context.area) in floating.NAMES
+
+    def execute(self, context):
+        from . import floating
+        floating.dock(manager(context.area))
         return {"FINISHED"}
 
 
@@ -266,6 +309,10 @@ class BLENDA4D_OT_panel_close(bpy.types.Operator):
             from . import render_queue, render_settings
             render_queue._close_window()
             render_settings.show_view(context.window.screen)
+            return {"FINISHED"}
+        from . import floating
+        if floating.is_float(context.window):              # a floating manager: its window closes
+            floating.close(name)
             return {"FINISHED"}
         if name not in CLOSABLE or not roles.areas(context.window.screen, name):
             return {"CANCELLED"}
@@ -364,18 +411,22 @@ def _drop_keys():
     _keys.clear()
 
 
-classes = (BLENDA4D_MT_grip, BLENDA4D_OT_grip, BLENDA4D_OT_panel_undock, BLENDA4D_OT_panel_make_tab, BLENDA4D_OT_panel_close,
+classes = (BLENDA4D_MT_grip, BLENDA4D_OT_grip, BLENDA4D_OT_panel_undock, BLENDA4D_OT_panel_dock, BLENDA4D_OT_panel_make_tab, BLENDA4D_OT_panel_close,
            BLENDA4D_OT_panel_fill, BLENDA4D_OT_panel_fixed)
 
 
 def register():
     for c in classes:
         bpy.utils.register_class(c)
+    from . import floating
+    floating.register()
     if not bpy.app.background:
         bpy.app.timers.register(lambda: refresh() and None, first_interval=1.0)
 
 
 def unregister():
     _drop_keys()
+    from . import floating
+    floating.unregister()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

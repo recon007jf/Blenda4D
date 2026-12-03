@@ -770,8 +770,10 @@ def dress_view(area):
 def toggle(window, name, on):
     """Show or hide an optional column (Material Manager, Asset Browser): only that column changes. Shown, it leaves
     the tab group it was in; closed, the tabs it held go home (tabs.py)."""
-    from . import tabs
+    from . import floating, tabs
     if on:
+        if name in floating.floating(window.workspace):   # floating: shown in the layout instead (its window closes)
+            floating.close(name)
         tabs.remove(window, name)
     else:
         tabs.closed(window, name)
