@@ -160,7 +160,8 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "explosion_air": ((0, -48, 18), (0, 0, 20), 36, (0.35, 0.42, 0.55), 0.6, True),
          "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True),
          "tornado": ((0, -1300, 40), (0, 0, 290), 120, (0.3, 0.33, 0.33), 0.7, True),
-         "tire_smoke": ((6.5, 0.6, 1.5), (0, -1.6, 0.6), 96, (0.3, 0.34, 0.4), 0.6, True)}
+         "tire_smoke": ((6.5, 0.6, 1.5), (0, -1.6, 0.6), 96, (0.3, 0.34, 0.4), 0.6, True),
+         "rain_objects": ((0.7, -1.7, 1.15), (0.05, 0, 0.5), 96, (0.05, 0.06, 0.08), 1.0, True)}
 
 
 def shots():
@@ -204,6 +205,12 @@ def shots():
         if sun:
             light = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sc.collection.objects.link(light)
             light.rotation_euler = (0.7, 0.2, 0.9); light.data.energy = 3
+        sc.render.use_motion_blur = pid == "rain_objects"   # (falling rain reads as streaks, as a camera sees it)
+        if pid == "rain_objects":                     # a rim light so the clear water catches highlights
+            rim = bpy.data.objects.new("rim", bpy.data.lights.new("rim", "AREA")); sc.collection.objects.link(rim)
+            rim.data.energy = 600; rim.data.size = 2.0; rim.location = (0.3, 2.0, 2.2)
+            rim.rotation_euler = (Vector((0, 0, 0.5)) - rim.location).to_track_quat("-Z", "Y").to_euler()
+            presets.part(root, "source").b4d_pe_rate = 6000.0   # (a downpour, so the picture shows it)
         bg.inputs[0].default_value = (*color, 1)
         bg.inputs[1].default_value = strength
         play_to(frame)

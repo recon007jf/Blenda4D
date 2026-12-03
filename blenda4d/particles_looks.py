@@ -195,8 +195,14 @@ def blobs(b, group_ob, pts):
     st = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT_COLOR", domain="POINT")
     b.l.new(v2m.outputs[0], st.inputs["Geometry"]); st.inputs["Name"].default_value = "Color"
     b.l.new(si.outputs[0], st.inputs["Value"])
+    sv = b.new("GeometryNodeSampleIndex", data_type="FLOAT_VECTOR", domain="POINT")   # and moving with it, so motion
+    b.l.new(pts, sv.inputs["Geometry"]); b.put(sv.inputs["Value"], b.attr("velocity", "FLOAT_VECTOR"))  # blur streaks it
+    b.l.new(near.outputs["Index"], sv.inputs["Index"])
+    stv = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT_VECTOR", domain="POINT")
+    b.l.new(st.outputs[0], stv.inputs["Geometry"]); stv.inputs["Name"].default_value = "velocity"
+    b.l.new(sv.outputs[0], stv.inputs["Value"])
     sm = b.new("GeometryNodeShadeSmooth") if hasattr(bpy.types, "GeometryNodeShadeSmooth") else b.new("GeometryNodeSetShadeSmooth")
-    b.l.new(st.outputs[0], sm.inputs[0])
+    b.l.new(stv.outputs[0], sm.inputs[0])
     return sm.outputs[0]
 
 
@@ -268,6 +274,10 @@ def material_nodes(nt, out, group_ob, mdriven, mmath):
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
         nt.links.new(a.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.25
+        if group_ob.b4d_pg_clear:                     # water: light passes through and bends
+            bsdf.inputs["Roughness"].default_value = 0.02
+            bsdf.inputs["Transmission Weight"].default_value = 1.0
+            bsdf.inputs["IOR"].default_value = 1.33
         nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
         return
     u, v = _uv(nt)

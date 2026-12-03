@@ -202,6 +202,21 @@ PRESETS = {
                      ("group", "b4d_pg_density", "Density"), ("heat", "@ramp", "Color over Life"),
                      ("fire", "b4d_pm_upper", "Fireball Glow"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
+    "rain_objects": {
+        "name": "Rain on Objects",
+        "description": "Rain falling on your model: each drop splashes where it hits into a few droplets that arc up and "
+                       "land back, then they bead and run down its surface and drip from its edges and corners. Drop "
+                       "it on your model (3D text works too) and the rain falls on it instead of the stand-in letters",
+        "tags": ("rain", "water", "drops", "splash", "wet", "drip", "droplets", "letters", "surface"),
+        "attach": False,
+        "floor": True,
+        "controls": [("source", "b4d_pe_rate", "Rain"), ("source", "b4d_pe_speed", "Fall Speed"),
+                     ("source", "b4d_pe_pradius", "Drop Size"), None,
+                     ("hit", "b4d_pc_splash_count", "Droplets"), ("hit", "b4d_pc_splash_speed", "Splash Speed"),
+                     ("hit", "b4d_pc_splash_angle", "Splash Angle"), None,
+                     ("flow", "b4d_sf_cling", "Surface Tension"), ("flow", "b4d_sf_drip", "Drip Angle"), None,
+                     ("group", "b4d_pg_size", "Blob Size"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
     "tire_smoke": {
         "name": "Tire Smoke",
         "description": "A burnout: a spinning tire throwing out dense white smoke from where it meets the road, "
@@ -476,10 +491,14 @@ def build(context, pid, location=None, target=None):
     if fs is not None and target is not None and target.type == "CURVE" and particles.kind(target) is None:
         fs.b4d_fs_spline = target                     # dropped on a spline: the flock or school follows it
         target = None
+    from . import particles_nodes as pn
     floor = part(root, "floor")
-    if floor is not None and target is not None and target.type == "MESH" and particles.kind(target) is None \
+    if floor is not None and target is not None and target.type in pn.SURFACE_TYPES and particles.kind(target) is None \
             and effect_of(target) is None:
-        collider(target)                              # dropped on a model: the marbles land on it, not on a floor
+        collider(target)                              # dropped on a model: they land on it, not on the stand-in
+        flow = part(root, "flow")
+        if flow is not None:
+            flow.b4d_sf_object = target               # and flow along it
         bpy.data.objects.remove(floor)
         target = None
     if p.get("attach", True) and target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
@@ -852,7 +871,11 @@ def _ball_mesh(r, rings=8, segs=12):
 
 
 def collider(ob):
-    """Give ob a Collider Body tag (if it has no body yet): particles hit it."""
+    """Make particles hit ob: a Collider Body tag on a mesh (if it has no body yet); other objects with a surface (3D
+    text, an extruded curve) are marked as particle colliders, as Blender's bodies take only meshes."""
+    if ob.type != "MESH":
+        ob["b4d_collider"] = True
+        return
     if ob.rigid_body is None:
         with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob], selected_editable_objects=[ob]):
             bpy.ops.rigidbody.object_add(type="PASSIVE")
@@ -1162,6 +1185,62 @@ def _funnel_mesh(name, r0, r1, height, segs=32, rings=12, flare=3.0):
     return me
 
 
+def _rain_objects(context, root):
+    # rain on a surface (raindrop impact footage at up to 12,500 fps, MIT 2025; lab rain at 5.6 m/s impact, JFM 2024;
+    # rain beading and running on coated car paint): drops 1 to 5 mm across falling at 5 to 9 m/s; each hit sheds a
+    # crown of droplets a fraction of its size that fly out low, a few cm up; on the surface the water beads, creeps
+    # downhill a few tens of cm/s, and drips where the surface turns sharply away or from underneath
+    from . import particles
+    grp, src = _start(context, root, "Rain", "Rain Cloud")
+    src.location = (0.0, 0.0, 4.0)
+    src.rotation_euler = (-math.pi / 2, 0.0, 0.0)     # falling straight down
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (360.0, 160.0, 100.0)
+    src.b4d_pe_rate = 400.0
+    src.b4d_pe_speed = 700.0
+    src.b4d_pe_speed_var = 200.0
+    src.b4d_pe_spread = math.radians(4.0)
+    src.b4d_pe_life = 240.0
+    src.b4d_pe_pradius = 0.15
+    src.b4d_pe_pradius_var = 0.1
+    src.b4d_pe_color = (0.85, 0.9, 1.0)
+    _gravity(context, grp, 981.0)
+    hit = _part(context, "pt_collide", "hit", grp, "Splash")
+    hit.b4d_pc_mode = "SPLASH"
+    flow = _part(context, "pt_surfaceflow", "flow", grp, "Run Off")
+    flow.b4d_pf_response = 100.0
+    flow.b4d_sf_catch = 0.3
+    flow.b4d_sf_cling = 40.0
+    flow.b4d_sf_drip = math.radians(70.0)
+    grp.b4d_pg_render = "BLOBS"
+    grp.b4d_pg_draw = "DOTS"
+    grp.b4d_pg_size = 160.0
+    grp.b4d_pg_voxel = 0.06
+    grp.b4d_pg_clear = True
+    # the stand-in: letters to rain on (drop the preset on your own model and it takes their place)
+    cu = bpy.data.curves.new("Stand-in Letters", "FONT")
+    cu.body = "RAIN"
+    cu.size = 1.0
+    cu.extrude = 0.12
+    cu.bevel_depth = 0.01
+    cu.align_x = "CENTER"
+    letters = bpy.data.objects.new("Stand-in Letters", cu)
+    letters["b4d_fx_role"] = "floor"
+    letters.rotation_euler = (math.pi / 2, 0.0, 0.0)  # standing up
+    m = bpy.data.materials.new("Stand-in Letters")
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    if b is not None:
+        b.inputs["Base Color"].default_value = (0.08, 0.09, 0.11, 1.0)
+        b.inputs["Roughness"].default_value = 0.35
+    cu.materials.append(m)
+    context.collection.objects.link(letters)
+    letters.parent = root
+    collider(letters)
+    flow.b4d_sf_object = letters
+    return [grp]
+
+
 def _tire_smoke(context, root):
     # a burnout (2400 fps footage, and drag-racing burnouts): the tire's surface slips at some 30 to 50 m/s; burning
     # rubber leaves the contact patch as dense white smoke with a blue cast, thrown back at about 10 m/s, stopped by
@@ -1370,7 +1449,7 @@ BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
             "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear,
-            "tornado": _tornado, "tire_smoke": _tire_smoke}
+            "tornado": _tornado, "tire_smoke": _tire_smoke, "rain_objects": _rain_objects}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

@@ -27,7 +27,7 @@ EMITTER = "pt_emitter"
 MESH_EMITTER = "pt_meshemitter"
 SPLINE_EMITTER = "pt_splineemitter"
 EMITTERS = (EMITTER, MESH_EMITTER, SPLINE_EMITTER)
-FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline")
+FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow")
 MAPPERS = ("pt_colormapper", "pt_datamapper")
 CONDITIONS = pn.CONDITIONS
 TAKES_FIELDS = FORCES + ("pt_fieldcondition",)          # these have a Fields tab
@@ -35,7 +35,7 @@ MOD = "Blenda Particles"
 LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_timecondition": "Time Condition",
           "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
           "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_group": "Particle Group", "pt_gravity": "Gravity",
-          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_vortex": "Vortex", "pt_colormapper": "Color Mapper",
+          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_surfaceflow": "Surface Flow", "pt_vortex": "Vortex", "pt_colormapper": "Color Mapper",
           "pt_datamapper": "Data Mapper"}
 TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which way they go, how long they live",
         "pt_meshemitter": "Makes particles from an object: on its surface, at its points or inside it",
@@ -57,13 +57,14 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_vortex": "The air of a tornado or whirlpool: it turns round its Y axis, fastest at the edge of its core, "
                      "spirals in from outside and rises inside; particles are carried along",
         "pt_followspline": "Particles fly along a spline, heading the way it runs, and come back to it when they stray",
+        "pt_surfaceflow": "Particles that reach a surface stay on it and flow along it, wherever they came from",
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
         "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
          "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
-         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
+         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_surfaceflow": "MOD_SHRINKWRAP", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
 ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex",
-         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
+         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
 
 
 def kind(ob):
@@ -259,7 +260,20 @@ def _props():
     # Collide
     O.b4d_pc_mode = P.EnumProperty(name="Mode", items=[
         ("BOUNCE", "Bounce", "Particles bounce off what they hit"),
-        ("KILL", "Kill", "Particles die where they hit")], default="BOUNCE", **rb)
+        ("KILL", "Kill", "Particles die where they hit"),
+        ("SPLASH", "Splash", "Particles burst where they hit into a few small droplets, thrown out in gentle arcs "
+                             "(rain on a surface)")], default="BOUNCE", **rb)
+    O.b4d_pc_splash_count = P.IntProperty(name="Droplets", default=6, min=1, soft_max=40,
+                                          description="How many droplets each particle bursts into", **live)
+    O.b4d_pc_splash_speed = P.FloatProperty(name="Splash Speed", default=150.0, min=0.0,
+                                            description="How fast the droplets fly out, in cm per second (raindrops "
+                                                        "on a hard surface: one to two m/s)", **live)
+    O.b4d_pc_splash_angle = P.FloatProperty(name="Splash Angle", default=math.radians(50.0), min=math.radians(10.0),
+                                            max=math.radians(90.0), subtype="ANGLE",
+                                            description="How steeply up from the surface they may fly: low gives flat, "
+                                                        "skimming droplets, high a tall crown", **live)
+    O.b4d_pc_splash_size = P.FloatProperty(name="Droplet Size", default=40.0, min=1.0, max=100.0, subtype="PERCENTAGE",
+                                           description="The droplets' size, as a share of the particle's", **live)
     O.b4d_pc_bounce = P.FloatProperty(name="Bounce", default=50.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
                                       description="How much of its speed into the surface a particle keeps, coming back out", **live)
     O.b4d_pc_friction = P.FloatProperty(name="Friction", default=10.0, min=0.0, max=100.0, subtype="PERCENTAGE",
@@ -365,6 +379,8 @@ def _props():
                                         description="Each particle's puff of smoke, as a share of its radius", **live)
     O.b4d_pg_vol_grow = P.FloatProperty(name="Grow", default=150.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE",
                                         description="How much each puff spreads over its life: 100% doubles its radius by the end", **live)
+    O.b4d_pg_clear = P.BoolProperty(name="Clear", default=False, description="Blobs are see-through, as water "
+                                    "(light passes through them and bends, as in water)", **rb)
     O.b4d_pg_voxel = P.FloatProperty(name="Voxel Size", default=2.0, min=0.05, soft_max=20.0,
                                      description="The cloud's detail, in cm: smaller is finer and slower to render", **live)
     O.b4d_pg_noise = P.FloatProperty(name="Noise", default=60.0, min=0.0, max=100.0, subtype="PERCENTAGE",
@@ -413,6 +429,23 @@ def _props():
     O.b4d_fl_cohere = P.FloatProperty(name="Cohesion", default=60.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE", description="How strongly they move to their neighbours' middle (per second)", **live)
     O.b4d_fs_spline = P.PointerProperty(name="Spline", type=bpy.types.Object, poll=lambda s, o: o.type == "CURVE", **rb, description="The path they follow")
     O.b4d_fs_speed = P.FloatProperty(name="Speed", default=800.0, min=0.0, description="How fast they go along the spline, in cm per second", **live)
+    O.b4d_sf_object = P.PointerProperty(name="Surface", type=bpy.types.Object,
+                                         poll=lambda s, o: o.type in pn.SURFACE_TYPES and kind(o) is None,
+                                         **rb, description="The object whose surface the particles flow along")
+    O.b4d_sf_catch = P.FloatProperty(name="Catch Distance", default=5.0, min=0.0, description="Particles this close to "
+                                     "the surface (in cm, beyond their own size) are caught and stay on it", **live)
+    O.b4d_sf_offset = P.FloatProperty(name="Height", default=0.0, description="How far above the surface they flow, in cm", **live)
+    O.b4d_sf_speed = P.FloatProperty(name="Flow Speed", default=0.0, min=0.0, description="Caught particles keep "
+                                     "moving along the surface at least this fast, in cm per second; 0: only as the "
+                                     "forces move them", **rb)
+    O.b4d_sf_cling = P.FloatProperty(name="Surface Tension", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                     description="How much the surface holds them back, as surface tension holds water. "
+                                                 "0: they slide freely; 50%: drops creep down a slope at some 25 cm/s, "
+                                                 "as rivulets on a window", **live)
+    O.b4d_sf_drip = P.FloatProperty(name="Drip Angle", default=math.radians(60.0), min=0.0, max=math.pi, subtype="ANGLE",
+                                    description="Where the surface turns away more sharply than this (a corner or "
+                                                "edge), they let go and drip off; gentler bends they follow round. "
+                                                "180: they never let go (open edges aside)", **live)
     O.b4d_fs_radius = P.FloatProperty(name="Path Radius", default=150.0, min=0.0, description="How far from the spline they may roam freely, in cm", **live)
     O.b4d_pf_friction = P.FloatProperty(name="Friction", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                         description="How much of its speed a particle loses every second", **live)
@@ -446,11 +479,11 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
          "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
          "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
-         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius",
+         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pg_clear", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius", "b4d_sf_object", "b4d_sf_catch", "b4d_sf_offset", "b4d_sf_speed", "b4d_sf_cling", "b4d_sf_drip",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
          "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
-         "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass",
+         "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass", "b4d_pc_splash_count", "b4d_pc_splash_speed", "b4d_pc_splash_angle", "b4d_pc_splash_size",
          "b4d_pk_area", "b4d_pk_radius", "b4d_pk_size", "b4d_pk_chance", "b4d_ps_time", "b4d_ps_var", "b4d_ps_friction",
          "b4d_ps_axis", "b4d_ps_vector",
          "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert")
@@ -570,7 +603,7 @@ def _signature(group, stages):
     sc = group.users_scene[0] if group.users_scene else bpy.context.scene
     from . import particles_looks as looks
     rl = group.b4d_pg_render
-    look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}" if rl in looks.LOOKS else "-"
+    look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}:{group.b4d_pg_clear}" if rl in looks.LOOKS else "-"
     sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}"]
     for k, o in stages:
         extra = ""
@@ -594,6 +627,9 @@ def _signature(group, stages):
                 f"{c.name}{'+' if pn.pushable(c) else ''}" for c in pn.colliders(group.users_scene[0] if group.users_scene else bpy.context.scene))
         elif k == "pt_kill":
             extra = o.b4d_pk_area
+        elif k == "pt_surfaceflow":
+            src = o.b4d_sf_object
+            extra = f"{src.name if src else ''}:{o.b4d_sf_cling > 0}:{o.b4d_sf_speed > 0}:{o.animation_data is not None}"
         if k in EMITTERS:
             extra += "|shows " + ",".join(c.name for c in carried(o))
         conds = pn.conditions_above(o) if k not in EMITTERS else []
@@ -832,6 +868,11 @@ def create(context, k):
             ob.b4d_pe_spline = picked
             ob.location = picked.matrix_world.translation
     elif k != GROUP:
+        if k == "pt_surfaceflow":
+            ob.b4d_pf_response = 100.0                 # Grip: held firmly on the surface
+        if k == "pt_surfaceflow" and picked is not None and picked.type in pn.SURFACE_TYPES and kind(picked) is None \
+                and picked.select_get():
+            ob.b4d_sf_object = picked                  # made with a model selected: they flow along it
         sel = context.view_layer.objects.active
         if sel is not None and kind(sel) in (GROUP,) + CONDITIONS and sel.select_get():   # made with a group or condition selected: under it
             from . import managers
@@ -1034,6 +1075,7 @@ def _page_look(c, ob):
         c.prop(ob, "b4d_pg_falloff", text="Softness")
     if r == "BLOBS":
         c.prop(ob, "b4d_pg_voxel", text="Detail (cm)")
+        c.prop(ob, "b4d_pg_clear")
     else:
         if r != "STREAKS":
             _seg(c, ob, "b4d_pg_shading", "Shading")
@@ -1126,6 +1168,16 @@ def page_flock(col, ob):
     c.prop(ob, "b4d_fl_separate"); c.prop(ob, "b4d_fl_align"); c.prop(ob, "b4d_fl_cohere")
 
 
+def page_surfaceflow(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_sf_object")
+    c.prop(ob, "b4d_sf_catch"); c.prop(ob, "b4d_sf_offset"); c.prop(ob, "b4d_sf_speed")
+    c.prop(ob, "b4d_sf_cling"); c.prop(ob, "b4d_sf_drip")
+    c.prop(ob, "b4d_pf_response", text="Grip")
+    if ob.b4d_sf_object is None:
+        _wrapped(c, "Pick the object (or drag it here) whose surface the particles flow along")
+
+
 def page_followspline(col, ob):
     c = col.column()
     c.prop(ob, "b4d_fs_spline")
@@ -1191,6 +1243,9 @@ def page_collide(col, ob):
     _seg(c, ob, "b4d_pc_mode", "Mode")
     if ob.b4d_pc_mode == "BOUNCE":
         c.prop(ob, "b4d_pc_bounce"); c.prop(ob, "b4d_pc_friction")
+    if ob.b4d_pc_mode == "SPLASH":
+        c.prop(ob, "b4d_pc_splash_count"); c.prop(ob, "b4d_pc_splash_speed"); c.prop(ob, "b4d_pc_splash_angle")
+        c.prop(ob, "b4d_pc_splash_size")
     c.prop(ob, "b4d_pc_push")
     if ob.b4d_pc_push:
         c.prop(ob, "b4d_pc_mass")
@@ -1696,7 +1751,7 @@ def register():
              "pt_gravity": _force(page_gravity), "pt_wind": _force(page_wind), "pt_turbulence": _force(page_turbulence),
              "pt_rotation": _force(page_rotation), "pt_attractor": _force(page_attractor),
              "pt_fieldforce": _force(page_fieldforce), "pt_friction": _force(page_friction),
-             "pt_flock": _force(page_flock), "pt_followspline": _force(page_followspline), "pt_vortex": _force(page_vortex),
+             "pt_flock": _force(page_flock), "pt_followspline": _force(page_followspline), "pt_surfaceflow": _force(page_surfaceflow), "pt_vortex": _force(page_vortex),
              "pt_colormapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_colormapper)}),
              "pt_datamapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_datamapper)})}
     from . import bars

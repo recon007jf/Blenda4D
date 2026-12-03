@@ -720,6 +720,107 @@ def follow_spline(b, geo, f, dt):
     return b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", want, v), scale=rate)))
 
 
+def surface_flow(b, geo, f, dt):
+    """Particles flow along a surface, wherever they came from: any particle that comes within Catch Distance of the
+    Surface object (or would pass through it this step) is held on it from then on, at Height above it on the side it
+    came from, and of its velocity only the part along the surface is kept, so Gravity runs it downhill, Wind and
+    Turbulence push it about, and it follows the surface round curves. Surface Tension slows it as water creeps on a
+    surface. Where the surface turns away more sharply than Drip Angle just ahead of it (a corner, an edge), or at an
+    open edge, or under an overhang, it lets go and falls, as water drips; gentler bends it follows round. Flow Speed (if set) keeps held
+    particles moving at least that fast; Grip is how firmly they are held. Splash droplets (from a Collide's Splash)
+    are caught only as they come back down onto it. Runs after the other forces, so it works on what they did."""
+    ob = f.b4d_sf_object
+    if ob is None or ob.type not in SURFACE_TYPES:
+        return geo
+    mesh = b.object_info(ob).outputs["Geometry"]
+    normal = b.new("GeometryNodeInputNormal").outputs["Normal"]
+
+    def normal_at(p):
+        sn = b.new("GeometryNodeSampleNearestSurface", data_type="FLOAT_VECTOR")
+        b.l.new(mesh, sn.inputs["Mesh"]); b.put(sn.inputs["Value"], normal); b.put(sn.inputs["Sample Position"], p)
+        return b.vmath("NORMALIZE", sn.outputs["Value"])
+
+    pos = b.new("GeometryNodeInputPosition").outputs[0]
+    prox = b.new("GeometryNodeProximity", target_element="FACES")
+    b.l.new(mesh, prox.inputs["Geometry"]); b.put(prox.inputs["Sample Position"], pos)
+    near = prox.outputs["Position"]
+    raw = normal_at(pos)
+    side = b.math("SIGN", b.math("ADD", b.vmath("DOT_PRODUCT", b.vmath("SUBTRACT", pos, near), raw), 1e-6))
+    n = b.vmath("SCALE", raw, scale=side)             # the normal on the particle's own side of the surface
+    height = b.driven(f, "b4d_sf_offset", "var * 0.01")
+    catch = b.math("ADD", b.driven(f, "b4d_sf_catch", "var * 0.01"), b.math("ADD", height, b.attr("radius", "FLOAT")))
+    off = b.vmath("SUBTRACT", pos, near)
+    sideways = b.vmath("LENGTH", b.vmath("SUBTRACT", off, b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", off, n))))
+    on_face = b.math("LESS_THAN", sideways, b.math("MAXIMUM", b.math("MULTIPLY", b.vmath("LENGTH", off), 0.2), 0.002))
+    v0 = b.attr("velocity", "FLOAT_VECTOR")
+    # how sharply the surface turns just ahead, the way it is going: the normal a little further on (and a little in,
+    # so past a corner it is the next face's) against this one's
+    slide = b.vmath("SUBTRACT", v0, b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", v0, n)))
+    look = b.math("MAXIMUM", b.math("MULTIPLY", b.vmath("LENGTH", slide), b.math("MULTIPLY", dt, 1.5)), 0.02)
+    moving = b.math("GREATER_THAN", b.vmath("LENGTH", slide), 1e-4)
+    probe = b.vmath("ADD", near, b.vmath("SCALE", b.vmath("SUBTRACT", b.vmath("NORMALIZE", slide),
+                                                                  b.vmath("SCALE", n, scale=0.5)), scale=look))
+    bend = b.math("MULTIPLY", moving, b.math("SUBTRACT", 1.0, b.vmath("DOT_PRODUCT", n, b.vmath("SCALE", normal_at(probe), scale=side))))
+    drip_at = b.driven(f, "b4d_sf_drip", "1 - cos(min(var, 3.14159))")       # (bend: 1 - cos of the turn)
+    sharp = b.math("GREATER_THAN", bend, drip_at)
+    open_rim = b.math("MULTIPLY", b.math("SUBTRACT", 1.0, on_face), b.math("LESS_THAN", bend, 0.015))
+    # under an overhang (a face turned more than 45 degrees towards the way Gravity pulls) a drop hangs and drips,
+    # unless Drip Angle is 180 (never let go)
+    pull = None                                       # the way Gravity pulls (Gravity objects and the project's)
+    for gob in getattr(b, "gravities", []):
+        gv = b.vmath("SCALE", _axis(b, gob, (0.0, 0.0, -1.0)), scale=b.driven(gob, "b4d_pf_accel", "var * 0.01"))
+        pull = gv if pull is None else b.vmath("ADD", pull, gv)
+    if project_gravity(b.scene):
+        pull = _scene_fall(b) if pull is None else b.vmath("ADD", pull, _scene_fall(b))
+    lets_go = b.math("MAXIMUM", sharp, open_rim)
+    if pull is not None:
+        under = b.math("MULTIPLY", b.math("GREATER_THAN", b.vmath("DOT_PRODUCT", n, b.vmath("NORMALIZE", pull)), 0.7071),
+                       b.driven(f, "b4d_sf_drip", "1.0 if var < 3.14 else 0.0"))
+        lets_go = b.math("MAXIMUM", lets_go, under)
+    # caught when close, or when it would pass through the surface within this step (a fast drop moves further in a
+    # step than Catch Distance); splash droplets only as they come back down onto it
+    ahead = b.vmath("DOT_PRODUCT", b.vmath("ADD", off, b.vmath("SCALE", v0, scale=dt)), n)
+    through = b.math("MULTIPLY", b.math("LESS_THAN", ahead, 0.0),
+                     b.math("LESS_THAN", prox.outputs["Distance"],
+                            b.math("ADD", catch, b.math("MULTIPLY", b.vmath("LENGTH", v0), dt))))
+    near_now = b.math("MAXIMUM", b.math("LESS_THAN", prox.outputs["Distance"], catch), through)
+    rising = b.math("MULTIPLY", b.attr("b4d_splash", "FLOAT"), b.math("GREATER_THAN", b.vmath("DOT_PRODUCT", v0, n), 0.0))
+    caught = b.math("MULTIPLY", b.math("MULTIPLY", near_now, prox.outputs["Is Valid"]), b.math("SUBTRACT", 1.0, rising))
+    held = b.math("MULTIPLY", b.math("MAXIMUM", b.attr("b4d_held", "FLOAT"), caught), b.math("SUBTRACT", 1.0, lets_go))
+    # once it has let go it is not caught again until it has fallen clear (Catch Distance and more)
+    gone = b.math("MULTIPLY", b.math("MAXIMUM", b.attr("b4d_let_go", "FLOAT"), b.math("MULTIPLY", lets_go, b.attr("b4d_held", "FLOAT"))),
+                  b.math("LESS_THAN", prox.outputs["Distance"], b.math("MULTIPLY", catch, 4.0)))
+    held = b.math("MULTIPLY", held, b.math("SUBTRACT", 1.0, gone))
+    geo = b.store(geo, "b4d_let_go", "FLOAT", gone)
+    geo = b.store(geo, "b4d_held", "FLOAT", held)
+    # off a face (over a bend it follows round): the surface's direction there is the way out from the nearest point
+    nn = b.vmath("NORMALIZE", b.vmath("ADD", b.vmath("SCALE", n, scale=on_face),
+                                      b.vmath("SCALE", b.vmath("NORMALIZE", b.vmath("ADD", off, b.vmath("SCALE", n, scale=1e-5))),
+                                              scale=b.math("SUBTRACT", 1.0, on_face))))
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    along = b.vmath("SUBTRACT", v, b.vmath("SCALE", nn, scale=b.vmath("DOT_PRODUCT", v, nn)))
+    if f.b4d_sf_cling > 0.0 or f.animation_data is not None:
+        # Surface Tension: water held on a surface creeps rather than slides: a drag on its speed along the surface,
+        # so it settles to a slow, steady crawl downhill
+        # (a drag of up to 40 per second: at 50% a drop on a 30-degree slope creeps at about 25 cm/s, near what
+        # rivulets on a window do; at 100% about 12 cm/s)
+        along = b.vmath("SCALE", along, scale=b.math("EXPONENT", b.math("MULTIPLY", b.driven(f, "b4d_sf_cling", "-0.4 * var"), dt)))
+    if f.b4d_sf_speed > 0.0 or f.animation_data is not None:
+        ident = b.attr("id", "INT")
+        wander = b.xyz(*(b.math("SUBTRACT", b.rand(ident, 7.0, k), 0.5) for k in (31, 32, 33)))
+        way = b.vmath("NORMALIZE", b.vmath("ADD", along, b.vmath("SCALE", b.vmath("CROSS_PRODUCT", nn, wander), scale=1e-3)))
+        speed = b.math("MAXIMUM", b.vmath("LENGTH", along), b.driven(f, "b4d_sf_speed", "var * 0.01"))
+        along = b.vmath("SCALE", way, scale=speed)
+    rate = b.math("SUBTRACT", 1.0, b.math("POWER", b.driven(f, "b4d_pf_response", "max(1 - var / 100, 0)"), dt))
+    w = _fields(b, f)
+    if w is not None:
+        rate = b.math("MULTIPLY", rate, w)
+    rate = b.math("MULTIPLY", rate, held)
+    geo = b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", along, v), scale=rate)))
+    on = b.vmath("ADD", near, b.vmath("SCALE", nn, scale=height))
+    return b.store(geo, "position", "FLOAT_VECTOR", b.vmath("ADD", pos, b.vmath("SCALE", b.vmath("SUBTRACT", on, pos), scale=rate)))
+
+
 # --- mappers -----------------------------------------------------------------------------------------------------
 
 def _own_group(m, key, name):
@@ -837,10 +938,16 @@ def data_mapper(b, geo, m, dt):
     return b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("SCALE", b.vmath("NORMALIZE", v), scale=sp))
 
 
+SURFACE_TYPES = ("MESH", "FONT", "CURVE", "SURFACE", "META")   # objects with a surface particles can hit or flow on
+
+
 def colliders(scene):
-    """The objects particles hit: every mesh with a Collider Body (or Rigid Body) tag, shown in the viewport."""
-    return sorted((o for o in scene.objects if o.type == "MESH" and o.rigid_body is not None and not o.hide_viewport
-                   and o.visible_get()), key=lambda o: o.name)
+    """The objects particles hit, shown in the viewport: every mesh with a Collider Body (or Rigid Body) tag, and
+    other objects with a surface (3D text, extruded curves) marked as particle colliders (b4d_collider, set by a
+    preset dropped on them: Blender's bodies take only meshes)."""
+    return sorted((o for o in scene.objects if not o.hide_viewport and o.visible_get() and (
+        (o.type == "MESH" and o.rigid_body is not None) or (o.type in SURFACE_TYPES and o.get("b4d_collider")))),
+        key=lambda o: o.name)
 
 
 def pushable(o):
@@ -876,7 +983,10 @@ def collide(b, geo, c, dt):
     if push:
         b.put(rc.inputs["Attribute"], b.attr("_cid", "FLOAT"))
     hit = b.math("MULTIPLY", rc.outputs["Is Hit"], b.math("GREATER_THAN", speed, 1e-6))
-    kill = c.b4d_pc_mode == "KILL"
+    splash = c.b4d_pc_mode == "SPLASH"
+    if splash:                                        # splash droplets do not splash again: they fall back, and a
+        hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_splash", "FLOAT")))   # Surface Flow takes them
+    kill = c.b4d_pc_mode in ("KILL", "SPLASH")
     if kill:
         bounced = b.xyz(0.0, 0.0, 0.0)
     else:
@@ -923,14 +1033,62 @@ def collide(b, geo, c, dt):
         b.put(cap.inputs["imp"], b.vmath("SCALE", b.vmath("SUBTRACT", v, bounced), scale=mass))
         b.put(cap.inputs["cid"], rc.outputs["Attribute"])
         _hand_out(b, c, hits, cap)
+    if splash:
+        cap.capture_items.new("VECTOR", "hp"); cap.capture_items.new("VECTOR", "hn")
+        b.put(cap.inputs["hp"], rc.outputs["Hit Position"])
+        hn = b.vmath("NORMALIZE", rc.outputs["Hit Normal"])          # facing the way the drop came from
+        b.put(cap.inputs["hn"], b.vmath("SCALE", hn, scale=b.math("SIGN", b.math("ADD", b.math("MULTIPLY", b.vmath("DOT_PRODUCT", hn, way), -1.0), 1e-6))))
     if kill:
         dead = b.new("GeometryNodeDeleteGeometry", domain="POINT")
         b.l.new(cap.outputs["Geometry"], dead.inputs["Geometry"]); b.put(dead.inputs["Selection"], cap.outputs["hit"])
+        if splash:
+            return _splash(b, c, cap, dead.outputs[0])
         return dead.outputs[0]
     geo = b.store(cap.outputs["Geometry"], "velocity", "FLOAT_VECTOR", cap.outputs["vel"], selection=cap.outputs["hit"])
     sp = b.new("GeometryNodeSetPosition")
     b.l.new(geo, sp.inputs["Geometry"]); b.put(sp.inputs["Selection"], cap.outputs["hit"]); b.put(sp.inputs["Position"], cap.outputs["pos"])
     return sp.outputs[0]
+
+
+def _splash(b, c, cap, rest):
+    """Splash: each drop that hit throws out Droplets small drops from where it hit, outward in every direction round
+    the surface's normal and up at Splash Angle or lower, at about Splash Speed: gentle arcs (raindrop footage: a drop
+    hitting a hard surface sheds a crown of droplets a fraction of its size, low and outward at one to two m/s). They
+    are new particles, marked as splash so they do not splash again. Returns rest + the droplets; moves b.next_id on."""
+    dup = b.new("GeometryNodeDuplicateElements", domain="POINT")
+    b.l.new(cap.outputs["Geometry"], dup.inputs["Geometry"]); b.put(dup.inputs["Selection"], cap.outputs["hit"])
+    b.put(dup.inputs["Amount"], b.driven(c, "b4d_pc_splash_count"))
+    drops = dup.outputs["Geometry"]
+    idx = b.new("GeometryNodeInputIndex").outputs[0]
+    ident = b.imath("ADD", b.next_id, idx)
+    seed = 977.0
+    n = cap.outputs["hn"]
+    u = _unit(b, b.rand(ident, seed, 1), b.rand(ident, seed, 2))
+    t = b.vmath("NORMALIZE", b.vmath("SUBTRACT", u, b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", u, n))))
+    top = b.driven(c, "b4d_pc_splash_angle")
+    low = b.math("MINIMUM", 0.35, top)                                                       # 20 degrees up to the top
+    up = b.math("MULTIPLY_ADD", b.rand(ident, seed, 3), b.math("SUBTRACT", top, low), low)
+    way = b.vmath("ADD", b.vmath("SCALE", t, scale=b.math("COSINE", up)), b.vmath("SCALE", n, scale=b.math("SINE", up)))
+    speed = b.math("MULTIPLY", b.driven(c, "b4d_pc_splash_speed", "var * 0.01"), b.math("MULTIPLY_ADD", b.rand(ident, seed, 4), 0.7, 0.5))
+    rad = b.math("MULTIPLY", b.attr("radius", "FLOAT"),
+                 b.math("MULTIPLY", b.driven(c, "b4d_pc_splash_size", "var / 100"), b.math("MULTIPLY_ADD", b.rand(ident, seed, 5), 0.6, 0.7)))
+    drops = b.store(drops, "velocity", "FLOAT_VECTOR", b.vmath("SCALE", way, scale=speed))
+    sp = b.new("GeometryNodeSetPosition")
+    b.l.new(drops, sp.inputs["Geometry"])
+    b.put(sp.inputs["Position"], b.vmath("ADD", cap.outputs["hp"], b.vmath("SCALE", n, scale=b.math("ADD", rad, 0.002))))
+    drops = sp.outputs[0]
+    drops = b.store(drops, "radius", "FLOAT", rad)
+    drops = b.store(drops, "age", "FLOAT", 0.0)
+    drops = b.store(drops, "id", "INT", ident)
+    drops = b.store(drops, "b4d_splash", "FLOAT", 1.0)
+    drops = b.store(drops, "b4d_held", "FLOAT", 0.0)
+    size = b.new("GeometryNodeAttributeDomainSize", component="POINTCLOUD")
+    b.l.new(drops, size.inputs["Geometry"])
+    b.next_id = b.imath("ADD", b.next_id, size.outputs["Point Count"])
+    join = b.new("GeometryNodeJoinGeometry")
+    b.l.new(drops, join.inputs[0])
+    b.l.new(rest, join.inputs[0])
+    return join.outputs[0]
 
 
 def _hand_out(b, c, hits, cap):
@@ -1124,7 +1282,7 @@ def within(b, geo, conds, run, split=False):
 
 
 STAGES = {"pt_emitter": None, "pt_kill": kill, "pt_spin": spin, "pt_wind": wind, "pt_rotation": rotation,
-          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline, "pt_vortex": vortex,
+          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline, "pt_vortex": vortex, "pt_surfaceflow": surface_flow,
           "pt_colormapper": color_mapper, "pt_datamapper": data_mapper, "pt_collide": collide}
 
 
@@ -1314,19 +1472,28 @@ def build(group_ob, stages, scene):
         dt = frame_dt
     # Collide goes last, whatever its place in the Object Manager: its ray must look along the velocity the particle
     # will really move by this step (a force after it, gravity on a small slow ball, would carry it through unseen)
-    for kind, ob in [s for s in stages if s[0] != "pt_collide"] + [("scene_gravity", None)] + \
-            [s for s in stages if s[0] == "pt_collide"]:
+    # Surface Flow after every force and the project Gravity (it keeps only the part of what they did along the
+    # surface), Collide last
+    # (a Splash collide before Surface Flow: the drop splashes where it lands rather than being caught there)
+    late = ("pt_surfaceflow", "pt_collide")
+    def splashes(s):
+        return s[0] == "pt_collide" and s[1].b4d_pc_mode == "SPLASH"
+    for kind, ob in [s for s in stages if s[0] not in late] + [("scene_gravity", None)] + \
+            [s for s in stages if splashes(s)] + [s for s in stages if s[0] == "pt_surfaceflow"] + \
+            [s for s in stages if s[0] == "pt_collide" and not splashes(s)]:
         if kind == "scene_gravity":
             geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
             continue
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
         elif STAGES.get(kind):
+            b.next_id = next_id                           # (a Splash makes new particles: their ids follow on)
             conds = conditions_above(ob)
             if conds:
                 geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
+            next_id = b.next_id
     geo = integrate(b, geo, dt)
     if sub > 1:
         b.l.new(geo, ro.inputs["Geometry"]); b.l.new(next_id, ro.inputs["Next ID"])
