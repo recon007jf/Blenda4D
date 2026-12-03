@@ -55,6 +55,63 @@ PRESETS = {
                      ("heat", "@ramp", "Color over Life"), None,
                      ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
+    "sparks": {
+        "name": "Sparks",
+        "description": "A shower of hot sparks that arc out, fall and fade: welding, grinding, an impact. Drop it on "
+                       "your model to attach it there",
+        "tags": ("sparks", "welding", "grinder", "impact", "fire", "streaks"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("source", "b4d_pe_spread", "Spread"), ("source", "b4d_pe_life", "Lifetime"),
+                     ("fall", "b4d_pf_accel", "Gravity"), None,
+                     ("group", "b4d_pg_core", "Core Color"), ("group", "b4d_pg_glow_color", "Glow Color"),
+                     ("group", "b4d_pg_glow", "Glow"), ("group", "b4d_pg_length", "Length"),
+                     ("group", "b4d_pg_size", "Thickness")],
+    },
+    "magic_dust": {
+        "name": "Magic Dust",
+        "description": "Glittering stars that drift and twinkle out: magic, fairy dust, a sparkle trail. Drop it on "
+                       "your model to attach it there",
+        "tags": ("magic", "glitter", "sparkle", "fairy", "stars", "dust"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_radius", "Area"),
+                     ("source", "b4d_pe_life", "Lifetime"), ("swirl", "b4d_pf_strength", "Swirl"), None,
+                     ("source", "b4d_pe_color", "Color"), ("group", "b4d_pg_shape", "Shape"),
+                     ("group", "b4d_pg_glow", "Glow"), ("source", "b4d_pe_pradius", "Size"),
+                     ("group", "b4d_pg_spin", "Spin")],
+    },
+    "confetti": {
+        "name": "Confetti",
+        "description": "A burst of coloured paper that flutters down: a party popper, a celebration. Drop it on "
+                       "your model to attach it there",
+        "tags": ("confetti", "party", "celebration", "burst", "paper"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_count", "Pieces"), ("source", "b4d_pe_start", "Burst Frame"),
+                     ("source", "b4d_pe_speed", "Speed"), ("source", "b4d_pe_spread", "Spread"), None,
+                     ("source", "b4d_pe_pradius", "Size"), ("group", "b4d_pg_spin", "Spin"),
+                     ("fall", "b4d_pf_accel", "Gravity"), ("swirl", "b4d_pf_strength", "Flutter"),
+                     ("source", "b4d_pe_seed", "Colors (Seed)")],
+    },
+    "snow": {
+        "name": "Snow",
+        "description": "Soft flakes drifting down over an area, from above where you drop it",
+        "tags": ("snow", "winter", "weather", "flakes", "christmas"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_size", "Area"),
+                     ("source", "b4d_pe_speed", "Fall Speed"), ("source", "b4d_pe_life", "Lifetime"), None,
+                     ("source", "b4d_pe_pradius", "Flake Size"), ("swirl", "b4d_pf_strength", "Drift"),
+                     ("source", "b4d_pe_color", "Color")],
+    },
+    "rain": {
+        "name": "Rain",
+        "description": "Falling rain streaks over an area, from above where you drop it",
+        "tags": ("rain", "storm", "weather", "drops", "streaks"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_size", "Area"),
+                     ("source", "b4d_pe_speed", "Fall Speed"), ("source", "b4d_pe_spread", "Slant"), None,
+                     ("group", "b4d_pg_core", "Color"), ("group", "b4d_pg_length", "Length"),
+                     ("group", "b4d_pg_size", "Thickness"), ("group", "b4d_pg_opacity", "Opacity")],
+    },
 }
 
 
@@ -207,11 +264,11 @@ def build(context, pid, location=None, target=None):
     root.location = where
     particles._busy[0] = True                         # one rebuild at the end, not one per setting
     try:
-        made = (_tracer if pid == "tracer_fire" else _smoke)(context, root)
+        made = BUILDERS[pid](context, root)
     finally:
         particles._busy[0] = False
     context.view_layer.update()
-    if target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
+    if p.get("attach", True) and target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
             and effect_of(target) is None and particles.kind(target) is None:
         root["_b4d_fx_placed"] = True
         attach(root, target, at=where)
@@ -317,6 +374,163 @@ def _smoke(context, root):
     pts.new(0.55, 0.8)
     curve.update()
     return [grp]
+
+
+def _start(context, root, group_name, source_name, k=None):
+    from . import particles
+    grp = _part(context, particles.GROUP, "group", root, group_name)
+    src = _part(context, k or particles.EMITTER, "source", root, source_name)
+    src.b4d_pe_group = grp
+    return grp, src
+
+
+def _gravity(context, grp, accel):
+    g = _part(context, "pt_gravity", "fall", grp, "Gravity")
+    g.b4d_pf_accel = accel
+    return g
+
+
+def _swirl(context, grp, strength, scale, name="Turbulence"):
+    t = _part(context, "pt_turbulence", "swirl", grp, name)
+    t.b4d_pf_strength = strength
+    t.b4d_pf_scale = scale
+    return t
+
+
+def _fade(context, grp, points, name="Fade Out"):
+    """A Data Mapper on Opacity over each particle's life, through points (age 0..1, opacity 0..1)."""
+    from . import particles_nodes as pn
+    m = _part(context, "pt_datamapper", "fade", grp, name)
+    m.b4d_pm_target = "OPACITY"
+    m.b4d_pm_lower, m.b4d_pm_upper = 0.0, 100.0
+    curve = pn.curve_group(m).nodes["Curve"].mapping
+    pts = curve.curves[0].points
+    pts[0].location, pts[1].location = points[0], points[-1]
+    for xy in points[1:-1]:
+        pts.new(*xy)
+    curve.update()
+    return m
+
+
+def _sparks(context, root):
+    grp, src = _start(context, root, "Sparks", "Spark Source")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)      # the flight axis (Blender +Y) turned up
+    src.b4d_pe_shape = "POINT"
+    src.b4d_pe_rate = 250.0
+    src.b4d_pe_speed = 650.0
+    src.b4d_pe_speed_var = 400.0
+    src.b4d_pe_spread = math.radians(55.0)
+    src.b4d_pe_life = 30.0
+    src.b4d_pe_life_var = 24.0
+    src.b4d_pe_pradius = 1.2
+    src.b4d_pe_pradius_var = 0.8
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (1.0, 0.92, 0.65)
+    grp.b4d_pg_glow_color = (1.0, 0.4, 0.04)
+    grp.b4d_pg_glow = 25.0
+    grp.b4d_pg_length = 1.3
+    _gravity(context, grp, 981.0)
+    _fade(context, grp, [(0.0, 1.0), (0.6, 0.9), (1.0, 0.0)])
+    return [grp]
+
+
+def _magic_dust(context, root):
+    grp, src = _start(context, root, "Dust", "Dust Source")
+    src.b4d_pe_shape = "SPHERE"
+    src.b4d_pe_radius = 40.0
+    src.b4d_pe_direction = "RANDOM"
+    src.b4d_pe_rate = 80.0
+    src.b4d_pe_speed = 25.0
+    src.b4d_pe_speed_var = 30.0
+    src.b4d_pe_life = 70.0
+    src.b4d_pe_life_var = 40.0
+    src.b4d_pe_pradius = 4.0
+    src.b4d_pe_pradius_var = 3.0
+    src.b4d_pe_color = (1.0, 0.62, 0.12)
+    grp.b4d_pg_render = "SHAPES"
+    grp.b4d_pg_shape = "STAR"
+    grp.b4d_pg_shading = "GLOW"
+    grp.b4d_pg_glow = 3.0
+    grp.b4d_pg_spin = 120.0
+    _swirl(context, grp, 70.0, 80.0, "Swirl")
+    _fade(context, grp, [(0.0, 0.0), (0.12, 1.0), (0.65, 0.85), (1.0, 0.0)], "Twinkle In and Out")
+    return [grp]
+
+
+def _confetti(context, root):
+    grp, src = _start(context, root, "Confetti", "Popper")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)      # fired upward
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = 400
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "POINT"
+    src.b4d_pe_speed = 900.0
+    src.b4d_pe_speed_var = 600.0
+    src.b4d_pe_spread = math.radians(35.0)
+    src.b4d_pe_life = 150.0
+    src.b4d_pe_life_var = 40.0
+    src.b4d_pe_pradius = 5.0
+    src.b4d_pe_pradius_var = 2.0
+    src.b4d_pe_color_mode = "RANDOM"
+    grp.b4d_pg_render = "SHAPES"
+    grp.b4d_pg_shape = "SQUARE"
+    grp.b4d_pg_shading = "UNLIT"
+    grp.b4d_pg_spin = 400.0
+    _gravity(context, grp, 350.0)
+    drag = _part(context, "pt_friction", "drag", grp, "Air")
+    drag.b4d_pf_friction = 70.0
+    _swirl(context, grp, 250.0, 60.0, "Flutter")
+    _fade(context, grp, [(0.0, 1.0), (0.85, 1.0), (1.0, 0.0)])
+    return [grp]
+
+
+def _sky(context, root, group_name):
+    """A wide flat source 10 m above the drop point, pointing down."""
+    grp, src = _start(context, root, group_name, "Sky")
+    src.location = (0.0, 0.0, 10.0)
+    src.rotation_euler = (-math.pi / 2, 0.0, 0.0)
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (2000.0, 2000.0, 0.0)
+    return grp, src
+
+
+def _snow(context, root):
+    grp, src = _sky(context, root, "Snow")
+    src.b4d_pe_rate = 600.0
+    src.b4d_pe_speed = 90.0
+    src.b4d_pe_speed_var = 40.0
+    src.b4d_pe_life = 300.0
+    src.b4d_pe_pradius = 4.5
+    src.b4d_pe_pradius_var = 3.0
+    src.b4d_pe_color = (0.95, 0.97, 1.0)
+    grp.b4d_pg_render = "SHAPES"
+    grp.b4d_pg_shape = "DOT"
+    grp.b4d_pg_shading = "UNLIT"
+    _swirl(context, grp, 60.0, 250.0, "Drift")
+    return [grp]
+
+
+def _rain(context, root):
+    grp, src = _sky(context, root, "Rain")
+    src.b4d_pe_rate = 2500.0
+    src.b4d_pe_speed = 900.0
+    src.b4d_pe_speed_var = 150.0
+    src.b4d_pe_spread = math.radians(3.0)
+    src.b4d_pe_life = 30.0
+    src.b4d_pe_pradius = 0.5
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "TICKS"
+    grp.b4d_pg_core = (0.85, 0.9, 1.0)
+    grp.b4d_pg_glow_color = (0.45, 0.55, 0.75)
+    grp.b4d_pg_glow = 1.5
+    grp.b4d_pg_length = 2.5
+    grp.b4d_pg_opacity = 55.0
+    return [grp]
+
+
+BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
+            "confetti": _confetti, "snow": _snow, "rain": _rain}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

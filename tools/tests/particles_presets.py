@@ -140,6 +140,16 @@ def smoke(rocket):
     return root
 
 
+# per preset: camera place, where it looks, frame, background colour, background strength, sun
+SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0, False),
+         "rocket_smoke": ((13, -13, 6), (0, 0, 6), 60, (0.25, 0.32, 0.45), 0.6, True),
+         "sparks": ((2.6, -2.6, 1.2), (0, 0, 0.8), 30, (0.02, 0.022, 0.03), 1.0, False),
+         "magic_dust": ((1.6, -1.6, 0.6), (0, 0, 0), 60, (0.03, 0.02, 0.06), 1.0, False),
+         "confetti": ((5, -5, 2.5), (0, 0, 2.5), 24, (0.12, 0.1, 0.18), 1.0, True),
+         "snow": ((9, -9, 3), (0, 0, 3), 120, (0.05, 0.07, 0.12), 1.0, False),
+         "rain": ((9, -9, 3), (0, 0, 3), 40, (0.04, 0.05, 0.07), 1.0, False)}
+
+
 def shots():
     """The Asset Browser pictures: each preset alone, rendered square."""
     from mathutils import Vector
@@ -148,34 +158,64 @@ def shots():
     sc.cycles.samples = 48
     sc.cycles.use_denoising = True
     sc.render.resolution_x = sc.render.resolution_y = int(os.environ.get("B4D_RES", 256))
-    sc.render.film_transparent = False
     w = bpy.data.worlds.new("bg"); sc.world = w; w.use_nodes = True
     bg = w.node_tree.nodes["Background"]
-    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
     os.makedirs(presets.PREVIEWS, exist_ok=True)
-    for pid, setup in (("tracer_fire", None), ("rocket_smoke", None)):
+    only = [x for x in os.environ.get("B4D_ONLY", "").split(",") if x]
+    for pid, (cam_at, look, frame, color, strength, sun) in SHOTS.items():
+        if only and pid not in only:
+            continue
         for o in list(sc.objects):
-            if o != cam:
-                bpy.data.objects.remove(o)
+            bpy.data.objects.remove(o)
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
         root = presets.build(bpy.context, pid, location=(0, 0, 0))
-        bg.inputs[0].default_value = (0.02, 0.022, 0.03, 1) if pid == "tracer_fire" else (0.25, 0.32, 0.45, 1)
-        bg.inputs[1].default_value = 1.0 if pid == "tracer_fire" else 0.6
         if pid == "tracer_fire":
             presets.part(root, "target").location = (0, 40, 0)
-            cam.location = (4, -3, 1.2); look = Vector((0, 10, 0)); frame = 30
-        else:                                         # on a rocket that lifts off
+        if pid == "rocket_smoke":                     # on a rocket that lifts off
             rocket = bpy.data.objects.new("Rocket", None); sc.collection.objects.link(rocket)
             rocket.keyframe_insert("location", frame=0)
             rocket.location.z = 12.0; rocket.keyframe_insert("location", frame=60)
             presets.attach(root, rocket)
+        if sun:
             light = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sc.collection.objects.link(light)
             light.rotation_euler = (0.7, 0.2, 0.9); light.data.energy = 3
-            cam.location = (13, -13, 6); look = Vector((0, 0, 6)); frame = 60
-        cam.rotation_euler = (look - cam.location).to_track_quat("-Z", "Y").to_euler()
+        bg.inputs[0].default_value = (*color, 1)
+        bg.inputs[1].default_value = strength
+        cam.location = cam_at
+        cam.rotation_euler = (Vector(look) - cam.location).to_track_quat("-Z", "Y").to_euler()
         play_to(frame)
-        sc.render.filepath = os.path.join(presets.PREVIEWS, pid + ".png")
+        sc.render.filepath = os.path.join(os.environ.get("B4D_SHOT_DIR", presets.PREVIEWS), pid + ".png")
         bpy.ops.render.render(write_still=True)
         print("shot", sc.render.filepath, flush=True)
+
+
+def others():
+    """The other presets: each comes in whole and makes what it should."""
+    from mathutils import Vector
+    sc = bpy.context.scene
+    for pid in ("sparks", "magic_dust", "confetti", "snow", "rain"):
+        root = presets.build(bpy.context, pid, location=(30, 0, 0))
+        name = presets.PRESETS[pid]["name"]
+        grp = presets.part(root, "group")
+        check(root.name == name and grp is not None and presets.part(root, "source") is not None, f"{name}: its parts")
+        for row in presets.PRESETS[pid]["controls"]:
+            if row is not None:
+                owner = presets.part(root, row[0])
+                check(owner is not None and hasattr(owner, row[1]), f"{name}: control {row[2]} has its setting")
+        play_to(40)
+        pos, vel = points(grp)
+        check(len(pos) > 20, f"{name}: makes particles ({len(pos)})")
+        if pid == "confetti":
+            check(len(pos) == 400, f"Confetti: one burst of 400 pieces ({len(pos)})")
+        if pid in ("snow", "rain"):
+            check(all(p.z < 10.01 + 1e-3 for p in pos) and sum(v.z for v in vel) / len(vel) < 0, f"{name}: falls from the sky")
+            xs = [p.x - 30 for p in pos]
+            check(max(xs) - min(xs) > 10, f"{name}: over a wide area ({max(xs) - min(xs):.1f} m)")
+            check(root.b4d_fx_attach is None, f"{name}: never attached")
+        if pid == "sparks":
+            check(sum(v.z for v in vel) / len(vel) > -20, f"Sparks: thrown up, then falling")
+        for o in [root] + list(root.children_recursive):
+            bpy.data.objects.remove(o)
 
 
 def main():
@@ -194,6 +234,7 @@ def main():
     rocket = bpy.context.active_object
     tracer(cube)
     smoke(rocket)
+    others()
     check(any(r["name"] == "Tracer Fire" for r in presets.rows()), "the presets list")
     path = os.path.join(OUT, "presets.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)

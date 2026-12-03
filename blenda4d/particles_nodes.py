@@ -474,11 +474,17 @@ def emit(b, geo, next_id, e, dt):
     life = b.math("MULTIPLY", b.spread(base_life, b.rand(ident, seed, 41), b.driven(e, "b4d_pe_life_var", "var / fps", (b.fps(),))),
                   b.math("GREATER_THAN", base_life, 0.0))             # a lifetime of 0 stays 0: forever
     rad = b.spread(b.driven(e, "b4d_pe_pradius", "var * 0.01"), b.rand(ident, seed, 51), b.driven(e, "b4d_pe_pradius_var", "var * 0.01"))
-    if e.b4d_pe_color_mode == "RANDOM":
-        col = b.new("FunctionNodeCombineColor")
-        for i, ch in enumerate(("Red", "Green", "Blue")):
-            b.put(col.inputs[ch], b.rand(ident, seed, 61 + i))
-        color = col.outputs[0]
+    if e.b4d_pe_color_mode == "RANDOM":          # any hue, kept bright and clear (three random channels came out muddy)
+        col = b.new("FunctionNodeCombineColor", mode="HSV")
+        b.put(col.inputs[0], b.rand(ident, seed, 61))
+        b.put(col.inputs[1], b.math("MULTIPLY_ADD", b.rand(ident, seed, 62), 0.35, 0.6))
+        b.put(col.inputs[2], b.math("MULTIPLY_ADD", b.rand(ident, seed, 63), 0.2, 0.8))
+        sep = b.new("FunctionNodeSeparateColor")           # picked as seen on screen: into linear light, or it shows pale
+        b.l.new(col.outputs[0], sep.inputs[0])
+        lin = b.new("FunctionNodeCombineColor")
+        for i in range(3):
+            b.put(lin.inputs[i], b.math("POWER", sep.outputs[i], 2.2))
+        color = lin.outputs[0]
     else:
         col = b.new("FunctionNodeCombineColor")
         for i, ch in enumerate(("Red", "Green", "Blue")):

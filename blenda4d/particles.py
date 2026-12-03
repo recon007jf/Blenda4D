@@ -302,7 +302,7 @@ def _props():
                                            description="Spread of radii in cm, half each way", **live)
     O.b4d_pe_color_mode = P.EnumProperty(name="Color", items=[
         ("CONSTANT", "Constant", "Every particle the Color below"),
-        ("RANDOM", "Random", "A random colour for each particle")], default="CONSTANT", **rb)
+        ("RANDOM", "Random", "A random bright colour for each particle")], default="CONSTANT", **rb)
     O.b4d_pe_color = P.FloatVectorProperty(name="Color", subtype="COLOR", size=3, min=0.0, max=1.0,
                                            default=(0.35, 0.85, 0.35), **live)
     # group
