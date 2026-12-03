@@ -97,7 +97,12 @@ def signature(gen):
             out += _sig_one(i, e.obj, lst[11:] + ":")
     from . import moclone_gens
     out += moclone_gens.extra_signature(gen)
+    for fn in GEN_SIG:
+        out += fn(gen)
     return out
+
+
+GEN_SIG = []         # fn(generator) -> [str]: more of what shapes a Cloner's nodes (moclone_multishader.py)
 
 
 def _sig_one(i, ob, pad, depth=0):
@@ -105,6 +110,8 @@ def _sig_one(i, ob, pad, depth=0):
     out = [f"{pad}{i}:{ob.name}:{ob['b4d_type']}:{tgt.name if tgt else ''}:{img.name if img else ''}:{_extra(ob)}"]
     for j, f in fields_of(ob):
         out.append(f"{pad}  {j}:{f.obj.name}:{f.obj['b4d_type']}")
+    for fn in FIELD_SIG:
+        out += fn(ob, pad)
     if ob["b4d_type"] in NESTS and depth < 4:
         for j, c in effectors_of(ob):
             if c.obj != ob:
@@ -286,8 +293,14 @@ def field_value(nodes, links, f):
     return _math(nodes, "MULTIPLY", v, _driven(nodes, f, "b4d_fd_strength", "var*0.01"), links)
 
 
+STACK = []       # fn(nodes, links, eff) -> value or None: reads the fields list as a layer stack (moclone_field_layers.py)
+FIELD_SIG = []   # fn(eff, pad) -> [str]: more of what shapes the nodes, from the fields list
+
+
 def falloff(nodes, links, eff):
     """How strongly the effector works on each clone: 1 with no fields; otherwise the fields, the strongest wins."""
+    if STACK:
+        return STACK[0](nodes, links, eff)
     fs = fields_of(eff)
     if not fs:
         return None
@@ -787,7 +800,13 @@ def apply_one(nodes, links, geo, gen, i, e, w, depth=0):
         return _group(nodes, links, geo, gen, i, e, w, depth)
     if k == "fx_reeffector":
         return _reeffector(nodes, links, geo, gen, i, e, w, depth)
-    return APPLY[k](nodes, links, geo, gen, i, e, w)
+    geo = APPLY[k](nodes, links, geo, gen, i, e, w)
+    for step in AFTER:
+        geo = step(nodes, links, geo, e, w)
+    return geo
+
+
+AFTER = []           # fn(nodes, links, geo, effector, w) -> geo, after each effector (moclone_modify.py: Modify Clone)
 
 
 
