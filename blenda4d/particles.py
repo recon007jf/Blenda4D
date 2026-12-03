@@ -1500,19 +1500,33 @@ class BLENDA4D_OT_pt_bake(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def draw_sim_tab(layout, context):
+    """The Particles tab of the project's Simulation settings (beside Scene and Simulation, as in C4D 2027; the tab
+    row is Dynamics' page_project). Gravity is on the Scene tab: one setting for particles and bodies."""
+    sc = context.scene
+    c = layout.column()
+    c.prop(sc, "b4d_sim_substeps")
+    _wrapped(c, "These apply to every Particle Group in the scene")
+
+
 def page_project(layout, context):
-    """The Attribute Manager with nothing selected: the project's settings."""
+    """The Attribute Manager with nothing selected: the project's settings. Once the Simulation settings have a
+    Particles tab (Dynamics draws it, with draw_sim_tab) this draws nothing, so the page has one Simulation heading."""
     sc = context.scene
     if not hasattr(sc, "b4d_sim_substeps"):
         return False
+    try:
+        from . import dynamics
+        if any(t[0] == "PARTICLES" for t in getattr(dynamics, "SIM_TABS", ())):
+            return False
+    except ImportError:
+        pass
     layout.label(text="Project", icon="SCENE_DATA")
     c = layout.column()
     c.label(text="Simulation")
-    c.prop(sc, "b4d_sim_substeps")
     if hasattr(sc, "b4d_dyn_gravity"):               # the one project Gravity, shared with Dynamics
         c.prop(sc, "b4d_dyn_gravity", text="Gravity (m/s\u00b2)")
-    _wrapped(c, "These apply to every Particle Group in the scene. Gravity pulls everything down on top of any "
-                "Gravity objects; at 0 things fall only by Gravity objects")
+    draw_sim_tab(c, context)
     return True
 
 
