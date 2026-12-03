@@ -373,8 +373,9 @@ def is_generator(ob):
 # --- making the scene follow the layers --------------------------------------------------------------------------
 
 def _signature(scene):
-    lays = tuple((l.uid, l.parent) + tuple(getattr(l, k) for k in KEYS) for l in items(scene))
-    obs = tuple((o.name, o.b4d_layer) for o in scene.objects)
+    lays = tuple((l.uid, l.parent, tuple(round(c, 4) for c in l.color)) + tuple(getattr(l, k) for k in KEYS)
+                 for l in items(scene))
+    obs = tuple((o.name, o.b4d_layer, o.b4d_use_color) for o in scene.objects)
     return hash((lays, obs))
 
 
@@ -524,8 +525,58 @@ def _apply_lock(ob, lock):
         del ob[key]
 
 
+# --- Use Color: which colour an object is drawn in (its Display Color, the plain default, or its layer's) ----------
+OWN_COLOR = "_b4d_own_color"          # the object's own Display Color while Off or Layer stands in for it
+WHITE = (1.0, 1.0, 1.0, 1.0)
+
+
+def _linear(c):
+    """A layer's colour (display colour, as the chips draw it) in the linear colour an object's colour is kept in."""
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c[:3])
+
+
+def wanted_color(ob, scene=None):
+    """The colour Use Color asks for, or None while the object shows its own Display Color."""
+    mode = getattr(ob, "b4d_use_color", "ALWAYS")
+    if mode == "OFF":
+        return WHITE
+    if mode == "LAYER":
+        lay = of(ob, scene)
+        return (*_linear(lay.color), 1.0) if lay is not None else WHITE
+    return None
+
+
+def _apply_color(ob, scene):
+    want = wanted_color(ob, scene)
+    if want is None:
+        return
+    if any(abs(a - b) > 1e-4 for a, b in zip(ob.color, want)):
+        ob.color = want
+
+
+def _use_color_changed(ob, context):
+    """Off and Layer keep the object's own Display Color aside; Always gives it back."""
+    if ob.b4d_use_color == "ALWAYS":
+        own = ob.get(OWN_COLOR)
+        if own is not None:
+            ob.color = tuple(own)
+            del ob[OWN_COLOR]
+    else:
+        if OWN_COLOR not in ob:
+            ob[OWN_COLOR] = tuple(ob.color)
+        _apply_color(ob, context.scene)
+    for a in context.screen.areas if context.screen else ():
+        a.tag_redraw()
+
+
+USE_COLOR_ITEMS = [("OFF", "Off", "Drawn in the plain default colour; the Display Color is kept for later"),
+                   ("ALWAYS", "Always", "Drawn in its Display Color (Object Color in Blender)"),
+                   ("LAYER", "Layer", "Drawn in its layer's colour, which follows the layer when you change it")]
+
+
 def _apply_object(scene, ob):
     from . import managers
+    _apply_color(ob, scene)
     st = state(scene, ob)
     for attr in ("hide_viewport", "hide_render"):
         k = managers._VIS_KEY[attr]
@@ -567,7 +618,8 @@ def apply(scene=None, force=False):
         return False
     first = scene.as_pointer() not in _sig
     _sig[scene.as_pointer()] = sig
-    if first and not len(items(scene)) and not any("_b4d_lay_lock" in o or GEN_FLAG in o for o in scene.objects):
+    if first and not len(items(scene)) and not any("_b4d_lay_lock" in o or GEN_FLAG in o or o.b4d_use_color != "ALWAYS"
+                                                   for o in scene.objects):
         return False                                   # a scene without layers: nothing to do
     _busy[0] = True
     try:
@@ -702,6 +754,9 @@ def register():
                                                        options=set())
     bpy.types.Material.b4d_layer = bpy.props.IntProperty(name="Layer", description=tip.format("material"), default=0,
                                                          options=set())
+    bpy.types.Object.b4d_use_color = bpy.props.EnumProperty(
+        name="Use Color", items=USE_COLOR_ITEMS, default="ALWAYS", update=_use_color_changed, options=set(),
+        description="Which colour the object is drawn in, in the viewport and in its wireframe")
     for lst, fn in ((bpy.app.handlers.depsgraph_update_post, _on_update), (bpy.app.handlers.load_post, _on_load)):
         if fn not in lst:
             lst.append(fn)
@@ -740,7 +795,7 @@ def unregister():
         bpy.utils.previews.remove(pc)
     _sig.clear()
     for t, n in ((bpy.types.Scene, "b4d_layers"), (bpy.types.Scene, "b4d_layer_show"), (bpy.types.Object, "b4d_layer"),
-                 (bpy.types.Material, "b4d_layer")):
+                 (bpy.types.Material, "b4d_layer"), (bpy.types.Object, "b4d_use_color")):
         if hasattr(t, n):
             delattr(t, n)
     # the layers stay on the scene and the items (as with every Blenda setting): files keep them with the add-on off

@@ -210,6 +210,24 @@ def main():
     check(L.of(cube) == m and L.of(sphere) == m and m.name == "Hero", "Merge Layers puts both layers' objects on one")
     check([l.name for l in L.items(sc) if l.uid in L.unused(sc)] == ["Inner"], "Delete Unused Layers finds the empty one")
 
+    # Use Color: Layer draws the object in its layer's colour, Off in the plain colour, Always gives back its own
+    blue = (0.0, 0.0, 1.0, 1.0)
+    sphere.color = blue
+    L.assign([sphere], m.uid)
+    m.color = (1.0, 0.0, 0.0)
+    sphere.b4d_use_color = "LAYER"
+    tick()
+    check(tuple(round(v, 3) for v in sphere.color) == (1.0, 0.0, 0.0, 1.0), f"Use Color Layer: the layer's colour ({tuple(sphere.color)})")
+    m.color = (0.0, 1.0, 0.0)
+    tick()
+    check(abs(sphere.color[1] - 1.0) < 1e-3 and sphere.color[0] < 1e-3, "and it follows the layer when its colour changes")
+    sphere.b4d_use_color = "OFF"
+    tick()
+    check(tuple(sphere.color) == (1.0, 1.0, 1.0, 1.0), "Use Color Off: the plain colour")
+    sphere.b4d_use_color = "ALWAYS"
+    tick()
+    check(tuple(sphere.color) == blue, "Use Color Always: its own Display Color comes back")
+
     # save + reopen
     file = os.path.join(OUT, "layers_test.blend")
     m.view = False

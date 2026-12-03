@@ -1467,7 +1467,11 @@ def page_basic(col, ob):
         from . import layers_ui
         layers_ui.layer_field(col, ob)
     col.separator()
-    col.prop(ob, "color", text="Display Color")
+    if hasattr(ob, "b4d_use_color"):                  # Use Color: Off, Always or the layer's (layers.py)
+        col.prop(ob, "b4d_use_color", text="Use Color")
+    sub = col.column()
+    sub.active = getattr(ob, "b4d_use_color", "ALWAYS") == "ALWAYS"
+    sub.prop(ob, "color", text="Display Color")
     col.prop(ob, "show_in_front", text="X-Ray")
 
 

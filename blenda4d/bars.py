@@ -89,6 +89,8 @@ def set_shading(sp, mode):
     except (ImportError, AttributeError):
         pass
     sp.shading.type = mode
+    if mode in ("WIREFRAME", "SOLID"):              # wireframe: each object's lines in its Display Color; lines over
+        sp.shading.wireframe_color_type = "OBJECT" if mode == "WIREFRAME" else "THEME"   # shaded objects stay dark
     from . import display_modes
     display_modes.keep_lines(sp, mode)
 
