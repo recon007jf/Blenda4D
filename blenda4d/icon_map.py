@@ -13,7 +13,7 @@ KIND = {
     "cube": "p_cube", "cylinder": "p_cylinder", "plane": "p_plane", "cyc": "p_backdrop", "disc": "p_disc",
     "sphere": "p_sphere", "capsule": "p_capsule", "cone": "p_cone", "figure": "p_figure", "landscape": "p_landscape",
     "oiltank": "p_oiltank", "pyramid": "p_pyramid", "platonic": "p_platonic", "tube": "p_tube", "torus": "p_torus",
-    "bezier": "p_bezier", "relief": "g_relief",
+    "bezier": "p_bezier", "relief": "g_relief", "teapot": "p_teapot",
     # splines
     "spline": "spline", "circle": "s_circle", "rectangle": "s_rectangle", "arc": "s_arc", "star": "s_star",
     "nside": "s_polygon", "fourside": "s_four_sided", "helix": "s_helix", "flower": "s_flower", "cogwheel": "s_cogwheel",
