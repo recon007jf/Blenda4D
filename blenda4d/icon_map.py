@@ -5,7 +5,7 @@ this is read (style.pic answers None), so Classic keeps its tinted Blender icons
 The pictures are blenda4d/icons_modern/set/<name>.png. Most are Bluerei's (Marden Blake), kept under his own file
 names (p_cube, g_sweep, bend...) so a new version of his set drops in as it is; the few he has not drawn yet were drawn
 for Blenda after his style and start with a family letter (s_ spline, m_ MoGraph, e_ effector, d_ deformer,
-v_ volume, l_ light, env_ environment, c_ command bar, t_ tool). See icons_modern/NOTICE.md and MODERN_UI.md."""
+v_ volume, l_ light, env_ environment, pt_ particles, c_ command bar, t_ tool). See icons_modern/NOTICE.md and MODERN_UI.md."""
 
 # --- objects, by Blenda kind (kinds.py) or primitive kind (the b4d_type of a Blenda primitive) ----------------------
 KIND = {
@@ -42,6 +42,12 @@ KIND = {
     # lights
     "light": "light", "spot_light": "l_spot", "target_light": "l_target", "area_light": "l_area", "pbr_light": "l_pbr",
     "ies_light": "l_ies", "infinite_light": "l_infinite", "sun_light": "l_sun",
+    # particles (pt_ pictures: drawn for Blenda in a coral family of their own)
+    "pt_emitter": "pt_emitter", "pt_meshemitter": "pt_meshemitter", "pt_splineemitter": "pt_splineemitter",
+    "pt_group": "pt_group", "pt_gravity": "pt_gravity", "pt_turbulence": "pt_turbulence", "pt_friction": "pt_friction",
+    "pt_colormapper": "pt_colormapper", "pt_datamapper": "pt_datamapper", "pt_spin": "pt_spin", "pt_kill": "pt_kill",
+    "pt_collide": "pt_collide", "pt_wind": "pt_wind", "pt_rotation": "pt_rotation", "pt_attractor": "pt_attractor",
+    "pt_fieldforce": "pt_fieldforce", "pt_timecondition": "pt_timecondition", "pt_fieldcondition": "pt_fieldcondition",
     # environment
     "sky": "environment", "physical_sky": "environment", "floor": "env_floor",
 }

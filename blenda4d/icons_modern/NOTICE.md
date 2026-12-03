@@ -14,7 +14,7 @@ Three of his deformer icons share a name with another of his icons, so their PNG
 
 The icons in `source/blenda/` were drawn for Blenda 4D by its contributors, for the buttons his set does not cover yet,
 following his palette and line style. Each name starts with its family: `s_` splines, `m_` MoGraph, `e_` effectors,
-`d_` deformers, `v_` volume, `l_` lights, `env_` environment, `c_` command bar, `t_` tools. `camera_tag` and
+`d_` deformers, `v_` volume, `l_` lights, `env_` environment, `pt_` particles (coral, a family of their own), `c_` command bar, `t_` tools. `camera_tag` and
 `camera_tag_off` are his camera in the tags' light grey, filled and as an outline: the Object Manager's camera switch
 is filled while you look through that camera. If Bluerei draws any of these, his replaces ours: give
 his file the same name in `icon_map.py`.

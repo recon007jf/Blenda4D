@@ -269,6 +269,23 @@ Next, in this order:
    becomes a palette with its own grip (Joseph): its buttons can be rearranged, and new buttons dragged into it.
 4. Saving all of it in layouts.
 
+## Particles (Joseph, 2 December 2026)
+
+- Every particle object has a Modern picture, drawn for Blenda in a coral family of its own (`pt_` in
+  `icons_modern/source/blenda/`, mapped by kind in `icon_map.py`).
+- Particle tools do not explain themselves by their pictures alone, so the **Particles** layout tab (beside Geometry
+  Nodes) shows a tool bar with each one named: `partbar.py`, drawn inside the viewport beside the tools column like
+  that column (fixed pixel size, no Blender region). Groups: emitters, the group, forces, mappers, actions. Classic
+  shows the names alone. Test: `tools/tests/partbar_ui.py`.
+
+## Other requests from 2 December 2026
+
+- A tile that holds a picture keeps square corners (the Asset Browser's Home tiles; Modern draws them in the pie menu
+  style, which `theme.py` makes square, since Blenda has no pie menus). Not every corner is rounded.
+- The Material Manager's balls stay sharp when enlarged: past Blender's 128 px preview a hidden Blender renders them
+  at 256 or 512 px (`matsharp.py`, `matsharp_worker.py`).
+- The command bar keeps its full size: it no longer shrinks its icons in a short window (`fitzoom.py`).
+
 ## Icons for Modern: what we need from the icon designer
 
 Modern looks for each icon in `blenda4d/icons_modern/` first. **Any icon missing there falls back to the Classic icon**,

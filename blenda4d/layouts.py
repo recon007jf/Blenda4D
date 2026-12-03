@@ -24,6 +24,7 @@ TABS = {
     "Animation": ("ANIM", "Movement: the Timeline opens under the viewport, with the Dope Sheet or the F-Curves", True, "KEYS", False),
     "Compositing": ("NODE_COMPOSITING", "Finishing: the result beside the viewport, the compositor's nodes below", False, "COMPOSITE", False),
     "Geometry Nodes": ("GEOMETRY_NODES", "Procedural objects: the spreadsheet beside the viewport, the nodes below", True, "GEOMETRY", False),
+    "Particles": ("PARTICLES", "Particles: every particle tool named in a bar beside the tools column, the timeline to play them", True, "", False),
 }
 UNDER = ("", "KEYS", "SHADER", "COMPOSITE", "GEOMETRY", "UV")    # what can be open under the viewport (UV: beside it)
 OLD_NAMES = {"Standard": DEFAULT}                          # the built-in layout's name before the tabs
