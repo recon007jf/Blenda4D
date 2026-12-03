@@ -41,6 +41,7 @@ COLOURS = {
     "generators": "#8fd36a", "volume": "#8fd36a",                         # objects that make geometry: green
     "deformers": "#a690e6", "effectors": "#a690e6",                       # objects that change others: violet
     "moclone": "#ee9cc8", "fields": "#ee9cc8",                            # cloning and fields: pink
+    "particles": "#f08a66",                                               # particles: coral, as Modern's pictures
     "null": "#c8cfe8", "environment": "#c8cfe8", "camera": "#c8cfe8", "lights": "#c8cfe8",   # scene: pale lavender
     "spline_tools": "#f5b355",                                            # tool column accents: orange
     "model": "#f5b355",                                                   # the Modeling tab's commands: orange
