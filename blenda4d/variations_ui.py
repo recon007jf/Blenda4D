@@ -316,10 +316,10 @@ def _toolbar(w, top, scene, c):
             continue
         cmd, draw_icon, lit = t
         from . import style
-        if style.is_modern():                            # Modern: a plain icon, a pill on the pressed one
-            if lit:
-                from .strip import _round_rect
-                _round_rect(x, y0, x + 26 * s, y1, (y1 - y0) / 2, c["button_on"])
+        if style.is_modern():                            # Modern: a round button, lavender while pressed
+            from .strip import _round_rect
+            from .theme import M_PUSH
+            _round_rect(x, y0, x + 26 * s, y1, (y1 - y0) / 2, c["button_on"] if lit else M_PUSH)
         else:
             _rect(x, y0, x + 26 * s, y1, c["button_on"] if lit else c["button"])
         color = (0.95, 0.3, 0.3, 1.0) if cmd == "record" and lit else c["text_sel"] if lit else c["text"]

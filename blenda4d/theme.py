@@ -199,6 +199,7 @@ M_VIEW_HEAD = (0.184, 0.184, 0.184, 1.0)  # 2f2f2f
 M_FIELD = (0.118, 0.118, 0.118, 1.0)    # 1e1e1e: value fields and tab strips, fully rounded
 M_PILL = (0.290, 0.302, 0.396, 1.0)     # 4a4d65: the chosen tab or choice, a pressed tool
 M_BUTTON = (0.341, 0.349, 0.478, 1.0)   # 57597a: push buttons and dropdowns
+M_PUSH = (0.239, 0.239, 0.251, 1.0)     # 3d3d40: a plain push button's fill (dialogs, Attribute Manager buttons)
 M_ACCENT = (0.706, 0.722, 1.0, 1.0)     # b4b8ff: the lavender of the current tab's name, the text cursor
 M_TEXT = (0.86, 0.86, 0.86, 1.0)        # dcdcdc
 M_CLEAR = (0.0, 0.0, 0.0, 0.0)
@@ -235,10 +236,12 @@ def _modern(th, ui):
     _fit(ui.wcol_radio, "inner_sel", M_PILL)
     _fit(ui.wcol_radio, "text", (0.78, 0.78, 0.78))
     _fit(ui.wcol_radio, "text_sel", (1.0, 1.0, 1.0))
-    for name in ("wcol_tool", "wcol_toolbar_item", "wcol_toggle"):    # bars: plain icons, a pill on the pressed one.
-        w = getattr(ui, name)                     # Blender colours push buttons (Fit Box to Object) the same as
-        _fit(w, "inner", M_CLEAR)                 # toolbar icons, so they are plain too
+    for name in ("wcol_toolbar_item", "wcol_toggle"):  # bars: plain icons, a pill on the pressed one
+        w = getattr(ui, name)
+        _fit(w, "inner", M_CLEAR)
         _fit(w, "inner_sel", M_PILL)
+    _fit(ui.wcol_tool, "inner", M_PUSH)                 # push buttons (a dialog's Don't Save and Cancel, Fit Box to
+    _fit(ui.wcol_tool, "inner_sel", M_PILL)             # Object) share this colour: a grey button, never bare words
     _fit(ui.wcol_regular, "inner", M_BUTTON)            # push buttons: lavender-grey pills
     _fit(ui.wcol_regular, "inner_sel", M_PILL)
     _fit(ui.wcol_menu, "inner", M_BUTTON)               # dropdowns
