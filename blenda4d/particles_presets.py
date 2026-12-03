@@ -50,8 +50,8 @@ PRESETS = {
                      ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Exhaust Speed"),
                      ("source", "b4d_pe_spread", "Spread"), ("source", "b4d_pe_pradius", "Puff Size"),
                      ("source", "b4d_pe_life", "Trail Length"), None,
-                     ("group", "b4d_pg_density", "Density"), ("group", "b4d_pg_vol_grow", "Billow"),
-                     ("swirl", "b4d_pf_strength", "Turbulence"), ("fire", "b4d_pm_upper", "Fire Glow"),
+                     ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Billow Size"),
+                     ("swirl", "b4d_pf_strength", "Turbulence"), ("drag", "b4d_pf_friction", "Air Drag"), ("fire", "b4d_pm_upper", "Fire Glow"),
                      ("heat", "@ramp", "Color over Life"), None,
                      ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
@@ -316,6 +316,10 @@ def _tracer(context, root):
 
 
 def _smoke(context, root):
+    """Based on a real launch: the exhaust leaves the nozzle as a fast, straight jet; the air brakes it hard within a
+    few metres (a turbulent jet slows about as 1/distance) while each puff spreads fast at first (a jet widens at a
+    steady angle, so a puff's size follows how far it went); then it hangs as a slowly growing, faintly rising
+    (hot) cloud that billows. Speeds and sizes in cm, as on the parts' pages."""
     from . import particles, particles_nodes as pn
     grp = _part(context, particles.GROUP, "group", root, "Smoke")
     src = _part(context, particles.EMITTER, "source", root, "Nozzle")
@@ -323,55 +327,65 @@ def _smoke(context, root):
     src.b4d_pe_group = grp
     src.b4d_pe_shape = "CIRCLE"
     src.b4d_pe_radius = 15.0
-    src.b4d_pe_rate = 300.0
-    src.b4d_pe_speed = 400.0
-    src.b4d_pe_speed_var = 200.0
-    src.b4d_pe_spread = math.radians(20.0)
-    src.b4d_pe_life = 90.0
-    src.b4d_pe_life_var = 30.0
+    src.b4d_pe_rate = 400.0
+    src.b4d_pe_speed = 4000.0                         # 40 m/s out of the nozzle
+    src.b4d_pe_speed_var = 1500.0
+    src.b4d_pe_spread = math.radians(8.0)
+    src.b4d_pe_life = 120.0
+    src.b4d_pe_life_var = 40.0
     src.b4d_pe_pradius = 20.0
-    src.b4d_pe_pradius_var = 10.0
+    src.b4d_pe_pradius_var = 8.0
     src.b4d_pe_color = (0.6, 0.6, 0.6)
     grp.b4d_pg_render = "VOLUME"
     grp.b4d_pg_draw = "RADIUS"
-    grp.b4d_pg_density = 6.0
+    grp.b4d_pg_density = 5.0
+    cyc = getattr(context.scene, "cycles", None)    # thick smoke is white only when light bounces inside it more
+    if cyc is not None and cyc.volume_bounces < 4:   # than once (Cycles' default is none: it renders grey)
+        cyc.volume_bounces = 4
     grp.b4d_pg_vol_size = 150.0
-    grp.b4d_pg_vol_grow = 300.0
+    grp.b4d_pg_vol_grow = 0.0                          # the Spread mapper below sizes the puffs
     grp.b4d_pg_voxel = 6.0
-    grp.b4d_pg_noise = 90.0
-    grp.b4d_pg_noise_scale = 25.0
-    swirl = _part(context, "pt_turbulence", "swirl", grp, "Turbulence")
-    swirl.b4d_pf_strength = 250.0
-    swirl.b4d_pf_scale = 150.0
-    drag = _part(context, "pt_friction", "drag", grp, "Friction")
-    drag.b4d_pf_friction = 60.0
+    grp.b4d_pg_noise = 85.0
+    grp.b4d_pg_noise_scale = 40.0
+    drag = _part(context, "pt_friction", "drag", grp, "Air")
+    drag.b4d_pf_friction = 99.0                       # keeps 1% of its speed a second: 40 m/s is down to 1 m/s in 0.8 s
+    rise = _part(context, "pt_gravity", "rise", grp, "Hot Air Rises")
+    rise.b4d_pf_accel = -40.0                         # a slow lift: hot exhaust is lighter than the air
+    swirl = _part(context, "pt_turbulence", "swirl", grp, "Billows")
+    swirl.b4d_pf_strength = 500.0
+    swirl.b4d_pf_scale = 350.0
+    swirl.b4d_pf_frequency = 0.5
+    spread = _part(context, "pt_datamapper", "spread", grp, "Spread")
+    spread.b4d_pm_target = "RADIUS"                   # a tight jet at the nozzle; puffs swell as it breaks up, then slowly
+    spread.b4d_pm_lower, spread.b4d_pm_upper = 100.0, 2000.0
+    curve = pn.curve_group(spread).nodes["Curve"].mapping
+    pts = curve.curves[0].points
+    pts[0].location, pts[1].location = (0.0, 0.0), (1.0, 1.0)
+    pts.new(0.03, 0.04); pts.new(0.15, 0.5); pts.new(0.4, 0.85)
+    curve.update()
     heat = _part(context, "pt_colormapper", "heat", grp, "Smoke Color")
     els = pn.ramp_group(heat).nodes["Gradient"].color_ramp.elements
     els[0].color = (1.0, 0.75, 0.35, 1.0)             # white-hot at the nozzle
     els[0].position = 0.0
-    els[1].color = (0.9, 0.89, 0.87, 1.0)            # pale grey smoke for the rest of its life
-    els[1].position = 0.08
-    mid = els.new(0.03)
+    els[1].color = (0.9, 0.89, 0.87, 1.0)             # pale grey smoke for the rest of its life
+    els[1].position = 0.06
+    mid = els.new(0.025)
     mid.color = (0.55, 0.45, 0.38, 1.0)               # a short sooty brown between
     fire = _part(context, "pt_datamapper", "fire", grp, "Fire")
-    fire.b4d_pm_target = "LUMINANCE"                  # light from inside the smoke, only just out of the nozzle
-    fire.b4d_pm_lower = 0.0
-    fire.b4d_pm_upper = 8.0
+    fire.b4d_pm_target = "LUMINANCE"                  # the flame: light only just out of the nozzle
+    fire.b4d_pm_lower, fire.b4d_pm_upper = 0.0, 12.0
     curve = pn.curve_group(fire).nodes["Curve"].mapping
     pts = curve.curves[0].points
-    pts[0].location = (0.0, 1.0)
-    pts[1].location = (0.04, 0.0)
-    pts.new(0.015, 0.3)
+    pts[0].location, pts[1].location = (0.0, 1.0), (0.03, 0.0)
+    pts.new(0.012, 0.5)
     curve.update()
     fade = _part(context, "pt_datamapper", "fade", grp, "Fade Out")
     fade.b4d_pm_target = "OPACITY"
-    fade.b4d_pm_lower = 0.0
-    fade.b4d_pm_upper = 100.0
+    fade.b4d_pm_lower, fade.b4d_pm_upper = 0.0, 100.0
     curve = pn.curve_group(fade).nodes["Curve"].mapping
     pts = curve.curves[0].points
-    pts[0].location = (0.0, 1.0)                      # full Opacity at birth, held a while...
-    pts[1].location = (1.0, 0.0)                      # ...then thinning to clear at the end of its life
-    pts.new(0.55, 0.8)
+    pts[0].location, pts[1].location = (0.0, 1.0), (1.0, 0.0)   # full at birth, held, then thinning out
+    pts.new(0.65, 0.8)
     curve.update()
     return [grp]
 

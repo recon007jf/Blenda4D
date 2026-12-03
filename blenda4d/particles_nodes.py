@@ -1328,12 +1328,18 @@ def smoke(b, group_ob, pts, shown):
     ftg.grid_items.new("VECTOR", "color")
     b.put(ftg.inputs["density"], dens)
     b.put(ftg.inputs["color"], at("Color", "FLOAT_COLOR", "FLOAT_COLOR"))
-    grids = [("density", "FLOAT", soften(ftg.outputs["density"])), ("color", "VECTOR_FLOAT", ftg.outputs["color"]),
+    def empty_outside(grid):                # Field to Grid also fills the space outside the puffs (its background) with a
+        bg = b.new("GeometryNodeSetGridBackground", data_type="FLOAT")    # value: none there, or the blurred edge of
+        b.l.new(grid, bg.inputs["Grid"])                                    # the mask shows it as a thin shell
+        bg.inputs["Background"].default_value = 0.0
+        bg.inputs["Update Inactive"].default_value = True
+        return bg.outputs["Grid"]
+    grids = [("density", "FLOAT", soften(empty_outside(ftg.outputs["density"]))), ("color", "VECTOR_FLOAT", ftg.outputs["color"]),
              ("mask", "FLOAT", soften(vox.outputs["Grid"]))]
     if "luminance" in b.needs:                              # light from inside the smoke, as fire gives
         ftg.grid_items.new("FLOAT", "glow")
         b.put(ftg.inputs["glow"], at("luminance", "FLOAT", "FLOAT"))
-        grids.append(("glow", "FLOAT", ftg.outputs["glow"]))
+        grids.append(("glow", "FLOAT", empty_outside(ftg.outputs["glow"])))
     vol = p2v.outputs[0]
     # Field to Grid gives the space between particles a small density of its own (its background): "mask" (1 inside a
     # puff, 0 everywhere else) is kept so the material can clear it

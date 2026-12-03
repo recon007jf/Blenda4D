@@ -105,13 +105,14 @@ def smoke(rocket):
     src, grp = presets.part(root, "source"), presets.part(root, "group")
     check(grp.b4d_pg_render == "VOLUME", "the smoke group renders as Smoke")
     roles = {o.get("b4d_fx_role") for o in root.children_recursive}
-    check({"swirl", "drag", "heat", "fade", "fire"} <= roles, "its turbulence, friction and colour/fade mappers")
-    check(all(particles._owner_group(presets.part(root, r)) == grp for r in ("swirl", "drag", "heat", "fade", "fire")),
+    check({"swirl", "drag", "heat", "fade", "fire", "spread", "rise"} <= roles, "its turbulence, friction and colour/fade mappers")
+    check(all(particles._owner_group(presets.part(root, r)) == grp for r in ("swirl", "drag", "heat", "fade", "fire", "spread", "rise")),
           "they sit under its group, so they act on the smoke only")
     stages = [k for k, _o in particles.stages_of(grp, bpy.context.scene)]
     check("pt_turbulence" in stages and "pt_colormapper" in stages, "the group's stages include them")
     play_to(30)
     pos, vel = points(grp)
+    check(bpy.context.scene.cycles.volume_bounces >= 4, "Cycles lets light bounce inside the smoke (white, not grey)")
     check(len(pos) > 100, f"smoke puffs are born ({len(pos)})")
     if vel:
         down = sum(1 for v in vel if v.z < 0) / len(vel)
@@ -126,6 +127,7 @@ def smoke(rocket):
     check(has_volume(), "a Rendered viewport shows the smoke itself")
     particles.set_rendered_view(sc, False)
     # a rocket lifting off fast: the smoke is born all along its way, not in one clump per frame
+    src.b4d_pe_speed, src.b4d_pe_speed_var = 300.0, 0.0     # a slow exhaust, so only the rocket's own speed could leave gaps
     rocket.keyframe_insert("location", frame=0)
     rocket.location.z += 12.0
     rocket.keyframe_insert("location", frame=60)
