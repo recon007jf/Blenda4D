@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Teapot: drawn for Blenda 4D after Bluerei's primitive icons. The outline is traced (potrace) from a render of
      Blenda's own Teapot primitive seen from the side; flat blue with a soft gradient and a pale highlight, as his shapes. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 421.131460 219.130728">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -101 421.131460 421.131460">
   <defs>
     <radialGradient id="g" cx="150" cy="90" r="240" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#b9e0ff"/>
