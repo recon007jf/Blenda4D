@@ -28,6 +28,15 @@ PREVIEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")
 # controls: (role of the part, its setting, the label on the top object's page); a role of "" is the top object.
 # A row of None draws a small gap.
 
+_BLAST_CONTROLS = [("", "b4d_fx_attach", "Attach To"), None,
+                   ("source", "b4d_pe_start", "Detonation Frame"), ("source", "b4d_pe_count", "Amount"),
+                   ("source", "b4d_pe_speed", "Blast Speed"), ("drag", "b4d_pf_friction", "Air Drag"),
+                   ("rise", "b4d_pf_accel", "Rise"), ("swirl", "b4d_pf_strength", "Billows"),
+                   ("source", "b4d_pe_life", "Duration"), None,
+                   ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Swell"),
+                   ("fire", "b4d_pm_upper", "Fire Glow"), ("heat", "@ramp", "Color over Life"), None,
+                   ("group", "b4d_pg_vol_view", "Show in Viewport")]
+
 PRESETS = {
     "tracer_fire": {
         "name": "Tracer Fire",
@@ -163,6 +172,35 @@ PRESETS = {
                      ("group", "b4d_pg_core", "Star Core"), ("group", "b4d_pg_glow_color", "Star Color"),
                      ("group", "b4d_pg_glow", "Glow"), ("group", "b4d_pg_length", "Streak Length"), None,
                      ("trail", "b4d_pg_glow_color", "Trail Color"), ("shell", "b4d_pe_rate", "Trail Sparks")],
+    },
+    "explosion_ground": {
+        "name": "Ground Explosion",
+        "description": "A fuel explosion on the ground: a flash of white vapour, then a yellow-white fireball that "
+                       "rolls out and up, licks of flame, and black-grey smoke rising after. Drop it on your model to "
+                       "set it off there",
+        "tags": ("explosion", "fireball", "blast", "fire", "smoke", "propane", "gas"),
+        "controls": _BLAST_CONTROLS,
+    },
+    "explosion_air": {
+        "name": "Mid-Air Explosion",
+        "description": "A fireball in the air: it swells to full size in a moment, burns for a second or two while "
+                       "it rises, then turns to rolling dark smoke. Drop it on your model to set it off there; dropped "
+                       "on the ground it goes off 15 m up",
+        "tags": ("explosion", "fireball", "blast", "fire", "smoke", "air", "aerial"),
+        "controls": _BLAST_CONTROLS,
+    },
+    "explosion_nuclear": {
+        "name": "Nuclear Explosion",
+        "description": "A mushroom cloud: a blinding white fireball that turns to a rising, rolling cap, the stem "
+                       "of dust drawn up under it and a skirt of dust racing out along the ground. At its real size "
+                       "(a small yield): the cap is some 500 m up after 10 s",
+        "tags": ("nuclear", "atomic", "mushroom cloud", "explosion", "blast", "bomb"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_start", "Detonation Frame"), ("source", "b4d_pe_speed", "Fireball Speed"),
+                     ("rise", "b4d_pf_accel", "Cap Rise"), ("swirl", "b4d_pf_strength", "Billows"), None,
+                     ("stem", "b4d_pe_rate", "Stem Dust"), ("skirt", "b4d_pe_count", "Ground Skirt"), None,
+                     ("group", "b4d_pg_density", "Density"), ("heat", "@ramp", "Color over Life"),
+                     ("fire", "b4d_pm_upper", "Fireball Glow"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
 }
 
@@ -391,6 +429,9 @@ def build(context, pid, location=None, target=None):
     context.collection.objects.link(root)
     tidy_name(root)
     root.location = where
+    if target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
+            and particles.kind(target) is None:
+        root["_b4d_fx_on_model"] = True
     particles._busy[0] = True                         # one rebuild at the end, not one per setting
     try:
         made = BUILDERS[pid](context, root)
@@ -893,9 +934,188 @@ def _fireworks(context, root):
     return [trail, stars]
 
 
+def _curve(m, points):
+    """Set Data Mapper m's curve through points (x, y), the first and last as its ends."""
+    from . import particles_nodes as pn
+    curve = pn.curve_group(m).nodes["Curve"].mapping
+    pts = curve.curves[0].points
+    pts[0].location, pts[1].location = points[0], points[-1]
+    for xy in points[1:-1]:
+        pts.new(*xy)
+    curve.update()
+
+
+def _cloud(context, grp, density, voxel, noise_scale, drag, rise, swirl, spread, colors, fire, fade, size=150.0):
+    """A Particle Group that renders as one cloud (smoke and fire), with what a burning cloud needs: Air drag, a
+    buoyant Rise (negative gravity), Billows (turbulence: strength, scale, frequency), a Spread mapper on the puffs'
+    size (lower %, upper %, curve), a Color mapper over life (position, colour), a Fire mapper on its light (upper,
+    curve) and a Fade on its opacity (curve). Sizes in cm, as on the parts' pages."""
+    from . import particles, particles_nodes as pn
+    grp.b4d_pg_render = "VOLUME"
+    grp.b4d_pg_draw = "RADIUS"
+    grp.b4d_pg_density = density
+    grp.b4d_pg_vol_size = size
+    grp.b4d_pg_vol_grow = 0.0
+    grp.b4d_pg_voxel = voxel
+    grp.b4d_pg_noise = 85.0
+    grp.b4d_pg_noise_scale = noise_scale
+    cyc = getattr(context.scene, "cycles", None)      # thick smoke is light only with light bouncing inside it
+    if cyc is not None and cyc.volume_bounces < 4:
+        cyc.volume_bounces = 4
+    _part(context, "pt_friction", "drag", grp, "Air").b4d_pf_friction = drag
+    _part(context, "pt_gravity", "rise", grp, "Hot Air Rises").b4d_pf_accel = rise
+    t = _part(context, "pt_turbulence", "swirl", grp, "Billows")
+    t.b4d_pf_strength, t.b4d_pf_scale, t.b4d_pf_frequency = swirl
+    sp = _part(context, "pt_datamapper", "spread", grp, "Swell")
+    sp.b4d_pm_target = "RADIUS"
+    sp.b4d_pm_lower, sp.b4d_pm_upper = spread[0], spread[1]
+    _curve(sp, spread[2])
+    heat = _part(context, "pt_colormapper", "heat", grp, "Color over Life")
+    els = pn.ramp_group(heat).nodes["Gradient"].color_ramp.elements
+    els[0].position, els[0].color = colors[0][0], (*colors[0][1], 1.0)
+    els[1].position, els[1].color = colors[-1][0], (*colors[-1][1], 1.0)
+    for pos, rgb in colors[1:-1]:
+        els.new(pos).color = (*rgb, 1.0)
+    f = _part(context, "pt_datamapper", "fire", grp, "Fire")
+    f.b4d_pm_target = "LUMINANCE"
+    f.b4d_pm_lower, f.b4d_pm_upper = 0.0, fire[0]
+    _curve(f, fire[1])
+    fd = _part(context, "pt_datamapper", "fade", grp, "Fade Out")
+    fd.b4d_pm_target = "OPACITY"
+    fd.b4d_pm_lower, fd.b4d_pm_upper = 0.0, 100.0
+    _curve(fd, fade)
+
+
+# a fuel fireball's colour over its life (high-speed footage): white vapour, white-yellow at ignition, orange, the
+# flame going out to soot (dark brown, then black-grey), the smoke greying as it thins
+_FIREBALL = [(0.0, (0.8, 0.82, 0.85)), (0.015, (0.35, 0.2, 0.05)), (0.1, (0.28, 0.1, 0.02)), (0.22, (0.1, 0.035, 0.012)),
+             (0.33, (0.03, 0.028, 0.026)), (1.0, (0.22, 0.21, 0.2))]
+# (fire is mostly its own light: the cloud is dark and sooty, and burns in its colour's hue as bright as the Fire mapper
+# says, yellow-orange to orange to red as it cools; soot is near black; the smoke greys as it thins)
+
+
+def _blast(context, root, up_only):
+    """A fuel fireball (propane tank footage at 1000 fps; fireball size and time from the fuel: some 20 m across,
+    burning about 1.7 s, for 50 kg). up_only: on the ground, a half ball rolling out and up; else a whole ball."""
+    from . import particles
+    grp, src = _start(context, root, "Fireball", "Blast")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)      # the flight axis up
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = 1000
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "SPHERE"
+    src.b4d_pe_radius = 150.0
+    src.b4d_pe_direction = "AXIS" if up_only else "RANDOM"
+    src.b4d_pe_spread = math.radians(85.0)
+    src.b4d_pe_speed = 3000.0 if up_only else 2200.0  # Air drag stops them some 7 to 10 m out: the fireball's edge
+    src.b4d_pe_speed_var = 1800.0
+    src.b4d_pe_life = 144.0                            # 6 s: fire for the first ~1.7 s, smoke for the rest; lives that
+    src.b4d_pe_life_var = 110.0                        # differ a lot make some puffs soot while others still burn
+    src.b4d_pe_pradius = 90.0
+    src.b4d_pe_pradius_var = 45.0
+    _cloud(context, grp, density=4.0, voxel=12.0, noise_scale=90.0, drag=95.0, rise=-1800.0,
+           swirl=(600.0, 600.0, 0.6),
+           spread=(100.0, 320.0, [(0.0, 0.0), (0.08, 0.45), (0.3, 0.75), (1.0, 1.0)]),
+           colors=_FIREBALL, fire=(2.2, [(0.0, 0.0), (0.02, 1.0), (0.08, 0.55), (0.2, 0.15), (0.27, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 1.0), (0.6, 0.85), (1.0, 0.0)], size=120.0)
+    return [grp]
+
+
+def _explosion_ground(context, root):
+    return _blast(context, root, True)
+
+
+def _explosion_air(context, root):
+    made = _blast(context, root, False)
+    if not root.get("_b4d_fx_on_model"):
+        part(root, "source").location = (0.0, 0.0, 15.0)
+    return made
+
+
+def _explosion_nuclear(context, root):
+    # declassified test films (a small yield): a white fireball swelling to some 70 m across in a second, going
+    # orange then dirty brown-grey as it rises (a buoyant cloud, ~40 m/s); the cap spreading and rolling; a stem of
+    # dust sucked up under it; a skirt of dust racing out along the ground from the blast
+    from . import particles
+    grp, src = _start(context, root, "Cap", "Fireball")
+    src.location = (0.0, 0.0, 60.0)
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)     # a level disc: the fireball spreads out sideways as it rises, into
+    src.b4d_pe_mode = "SHOT"                          # a cap far wider than it is tall
+    src.b4d_pe_count = 1200
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 3500.0
+    src.b4d_pe_direction = "RADIAL"
+    src.b4d_pe_speed = 13000.0
+    src.b4d_pe_speed_var = 9000.0
+    src.b4d_pe_life = 600.0
+    src.b4d_pe_pradius = 1400.0
+    src.b4d_pe_pradius_var = 500.0
+    _cloud(context, grp, density=4.0, voxel=400.0, noise_scale=6000.0, drag=80.0, rise=-6000.0,
+           swirl=(2500.0, 9000.0, 0.15),
+           spread=(100.0, 300.0, [(0.0, 0.0), (0.1, 0.4), (1.0, 1.0)]),
+           colors=[(0.0, (1.0, 1.0, 0.97)), (0.03, (1.0, 0.85, 0.5)), (0.08, (0.95, 0.4, 0.12)),
+                   (0.18, (0.4, 0.25, 0.17)), (0.35, (0.5, 0.42, 0.36)), (1.0, (0.62, 0.58, 0.54))],
+           fire=(80.0, [(0.0, 1.0), (0.04, 0.7), (0.12, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 1.0), (0.85, 0.9), (1.0, 0.0)])
+    # the stem: dust drawn up by the updraft under the cap, as fast as the cap rises
+    stem_grp = _part(context, particles.GROUP, "stem_group", root, "Stem")
+    stem = _part(context, particles.EMITTER, "stem", root, "Stem Source")
+    stem.b4d_pe_group = stem_grp
+    stem.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    stem.b4d_pe_shape = "CIRCLE"
+    stem.b4d_pe_radius = 1200.0
+    stem.b4d_pe_rate = 70.0
+    stem.b4d_pe_start = 24                              # drawn up once the fireball has lifted
+    stem.b4d_pe_stop = 480
+    stem.b4d_pe_speed = 3000.0
+    stem.b4d_pe_speed_var = 1000.0
+    stem.b4d_pe_spread = math.radians(5.0)
+    stem.b4d_pe_life = 300.0
+    stem.b4d_pe_pradius = 800.0
+    stem.b4d_pe_pradius_var = 250.0
+    stem.b4d_pe_color = (0.5, 0.42, 0.34)
+    _cloud(context, stem_grp, density=3.0, voxel=400.0, noise_scale=5000.0, drag=80.0, rise=-5500.0,
+           swirl=(1200.0, 6000.0, 0.2),
+           spread=(100.0, 200.0, [(0.0, 0.0), (1.0, 1.0)]),
+           colors=[(0.0, (0.5, 0.42, 0.34)), (1.0, (0.6, 0.55, 0.5))],
+           fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 0.0), (0.08, 1.0), (0.8, 0.8), (1.0, 0.0)])
+    # the skirt: dust thrown out along the ground by the blast, rising only a little
+    skirt_grp = _part(context, particles.GROUP, "skirt_group", root, "Ground Skirt")
+    skirt = _part(context, particles.EMITTER, "skirt", root, "Skirt Source")
+    skirt.b4d_pe_group = skirt_grp
+    skirt.rotation_euler = (math.pi / 2, 0.0, 0.0)   # a level disc on the ground: the dust goes out along it
+    skirt.b4d_pe_mode = "SHOT"
+    skirt.b4d_pe_count = 1600
+    skirt.b4d_pe_start = 6                              # the blast reaching the ground
+    skirt.b4d_pe_shape = "CIRCLE"
+    skirt.b4d_pe_radius = 3000.0
+    skirt.b4d_pe_direction = "RADIAL"
+    skirt.b4d_pe_speed = 9000.0
+    skirt.b4d_pe_speed_var = 12000.0
+    skirt.b4d_pe_life = 480.0
+    skirt.b4d_pe_pradius = 800.0
+    skirt.b4d_pe_pradius_var = 250.0
+    skirt.b4d_pe_color = (0.55, 0.46, 0.38)
+    _cloud(context, skirt_grp, density=3.0, voxel=300.0, noise_scale=4000.0, drag=60.0, rise=-25.0,
+           swirl=(1500.0, 7000.0, 0.2),
+           spread=(100.0, 220.0, [(0.0, 0.0), (0.2, 0.5), (1.0, 1.0)]),
+           colors=[(0.0, (0.55, 0.46, 0.38)), (1.0, (0.62, 0.57, 0.52))],
+           fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 0.0), (0.06, 1.0), (0.8, 0.8), (1.0, 0.0)])
+    for g, tag in ((stem_grp, "stem_"), (skirt_grp, "skirt_")):   # (the page's controls are the cap's parts)
+        for o in g.children:
+            r = o.get("b4d_fx_role")
+            if r in ("drag", "rise", "swirl", "spread", "heat", "fire", "fade"):
+                o["b4d_fx_role"] = tag + r
+    return [grp, stem_grp, skirt_grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
-            "marbles": _marbles, "fireworks": _fireworks}
+            "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
+            "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

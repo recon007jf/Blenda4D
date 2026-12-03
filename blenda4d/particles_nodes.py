@@ -685,11 +685,25 @@ def follow_spline(b, geo, f, dt):
 
 # --- mappers -----------------------------------------------------------------------------------------------------
 
+def _own_group(m, key, name):
+    """The mapper's own node group (its gradient or curve), or None for a new one: the one it has (a copy of it if
+    another object has it too: a duplicated mapper gets its own); else, for a file from before groups were claimed,
+    the one by its name; never one left over from a deleted mapper of the same name (it would bring that one's edits)."""
+    g = bpy.data.node_groups.get(m.get(key, ""))
+    if g is not None:
+        if any(o is not m and o.get(key) == g.name for o in bpy.data.objects):
+            g = g.copy()
+    else:
+        old = bpy.data.node_groups.get(name)
+        g = old if old is not None and not old.get("b4d_claimed") else None
+    return g
+
+
 def ramp_group(m):
     """The Color Mapper's own gradient, kept in a small node group of its own so rebuilding the particle nodes keeps
     it. Factor 0..1 in, colour out."""
     name = f"Blenda Color Mapper [{m.name}]"
-    g = bpy.data.node_groups.get(m.get("b4d_ramp", "")) or bpy.data.node_groups.get(name)
+    g = _own_group(m, "b4d_ramp", name)
     if g is None:
         g = bpy.data.node_groups.new(name, "GeometryNodeTree")
         g.interface.new_socket("Factor", in_out="INPUT", socket_type="NodeSocketFloat")
@@ -703,6 +717,7 @@ def ramp_group(m):
         g.links.new(gi.outputs[0], ramp.inputs[0])
         g.links.new(ramp.outputs[0], go.inputs[0])
         g.use_fake_user = False
+    g["b4d_claimed"] = True
     m["b4d_ramp"] = g.name
     return g
 
@@ -748,7 +763,7 @@ def color_mapper(b, geo, m, dt):
 def curve_group(m):
     """The Data Mapper's curve (0..1 in, 0..1 out), in a node group of its own so a rebuild keeps it."""
     name = f"Blenda Data Mapper [{m.name}]"
-    g = bpy.data.node_groups.get(m.get("b4d_curve", "")) or bpy.data.node_groups.get(name)
+    g = _own_group(m, "b4d_curve", name)
     if g is None:
         g = bpy.data.node_groups.new(name, "GeometryNodeTree")
         g.interface.new_socket("Factor", in_out="INPUT", socket_type="NodeSocketFloat")
@@ -758,6 +773,7 @@ def curve_group(m):
         c.name = "Curve"
         g.links.new(gi.outputs[0], c.inputs["Value"])
         g.links.new(c.outputs[0], go.inputs[0])
+    g["b4d_claimed"] = True
     m["b4d_curve"] = g.name
     return g
 
@@ -1143,7 +1159,18 @@ def material(group_ob):
         nt.links.new(total, pv.inputs["Density"])
         nt.links.new(col.outputs["Vector"], pv.inputs["Color"])
         glow = nt.nodes.new("ShaderNodeAttribute"); glow.attribute_name = "glow"     # luminance (none if unmapped)
-        nt.links.new(col.outputs["Vector"], pv.inputs["Emission Color"])
+        # the light takes the colour's hue at full strength: a dark, sooty colour still burns bright orange (the
+        # smoke's own colour decides how it scatters and soaks up light; the Fire mapper how bright it burns)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(col.outputs["Color"], sep.inputs["Color"])
+        top = _mmath(nt, "MAXIMUM", _mmath(nt, "MAXIMUM", sep.outputs[0], sep.outputs[1]), _mmath(nt, "MAXIMUM", sep.outputs[2], 1e-3))
+        hue = nt.nodes.new("ShaderNodeVectorMath"); hue.operation = "DIVIDE"
+        nt.links.new(col.outputs["Vector"], hue.inputs[0])
+        cmb = nt.nodes.new("ShaderNodeCombineXYZ")
+        for i in range(3):
+            nt.links.new(top, cmb.inputs[i])
+        nt.links.new(cmb.outputs[0], hue.inputs[1])
+        nt.links.new(hue.outputs["Vector"], pv.inputs["Emission Color"])
         nt.links.new(_mmath(nt, "MULTIPLY", glow.outputs["Fac"], mask.outputs["Fac"]), pv.inputs["Emission Strength"])
         nt.links.new(pv.outputs[0], out.inputs["Volume"])
     elif mode == "SOLID":

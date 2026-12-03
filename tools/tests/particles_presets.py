@@ -154,7 +154,10 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "birds": ((-9, -16, -4), "flock", 150, (0.62, 0.66, 0.72), 1.0, False),
          "fish": ((-2.2, -3.0, -0.6), "flock", 150, (0.02, 0.16, 0.24), 1.0, True),
          "marbles": ((0.3, -0.3, 0.13), (0, 0, 0.03), 78, (0.55, 0.55, 0.58), 0.8, True),
-         "fireworks": ((0, -190, 70), (0, 0, 135), 146, (0.004, 0.005, 0.012), 1.0, False)}
+         "fireworks": ((0, -190, 70), (0, 0, 135), 146, (0.004, 0.005, 0.012), 1.0, False),
+         "explosion_ground": ((0, -48, 8), (0, 0, 11), 36, (0.35, 0.42, 0.55), 0.6, True),
+         "explosion_air": ((0, -48, 18), (0, 0, 20), 36, (0.35, 0.42, 0.55), 0.6, True),
+         "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True)}
 
 
 def shots():
@@ -175,6 +178,7 @@ def shots():
         for o in list(sc.objects):
             bpy.data.objects.remove(o)
         cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
+        cam.data.clip_end = 20000.0                  # (the mushroom cloud is seen from over a kilometre)
         root = presets.build(bpy.context, pid, location=(0, 0, 0))
         if pid == "tracer_fire":
             presets.part(root, "target").location = (0, 40, 0)
