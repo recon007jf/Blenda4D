@@ -152,9 +152,9 @@ def startup_spec():
 
 # --- a layout's whole arrangement: palettes, dock sides, tab groups, fixed sizes ------------------------------------------
 ARRANGE = ("b4d_palettes", "b4d_side", "b4d_tabs", "b4d_tab_on", "b4d_view_tabs", "b4d_fixed",
-           "b4d_float")   # workspace keys (b4d_float: the floating managers, floating.py)
+           "b4d_float", "b4d_split", "b4d_tab_order")   # workspace keys (b4d_float: the floating managers, floating.py)
 MEMO = "b4d_arrangements"     # on the workspace, JSON: {layout name: its arrangement when you last left it}
-REBUILD = ("b4d_side", "b4d_tabs", "b4d_view_tabs")    # these change which areas exist: the layout is built again
+REBUILD = ("b4d_side", "b4d_tabs", "b4d_view_tabs", "b4d_split")    # these change which areas exist: the layout is built again
 
 
 def _plain(v):

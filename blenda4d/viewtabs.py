@@ -34,7 +34,7 @@ def names(window):
     out.append("PV")
     if "RENDER_QUEUE" in tabs.view_tabs(window) and tabs.host_of(window, "RENDER_QUEUE") is None:
         out.append("RENDER_QUEUE")
-    return out
+    return tabs.ordered(window, "VIEW", out)               # as you put them (a tab dragged along the row)
 
 
 def shown(screen):
@@ -81,7 +81,7 @@ def rects(region):
     blf.size(0, tabs.TAB_TEXT * s)
     x, out = 10 * s, []
     for name in got:
-        w = blf.dimensions(0, TITLES[name])[0] + 22 * s
+        w = blf.dimensions(0, TITLES[name])[0] + 22 * s + tabs.HAM * s
         out.append((name, x, y0, x + w, y1))
         x += w + 8 * s
     return out
@@ -144,15 +144,17 @@ def _draw():
     for name, x0, y0, x1, y1 in rs:
         if name == on:
             tabs._tab(x0, y0, x1, y1, 6 * s, _under_colour(area))
+        tabs.handle(x0, y0, y1, s, tabs.TEXT_ON if name == on else tabs.TEXT_OFF)
         blf.color(0, *(tabs.TEXT_ON if name == on else tabs.TEXT_OFF))
         tw, th = blf.dimensions(0, TITLES[name])
-        blf.position(0, round((x0 + x1 - tw) / 2), round((y0 + y1 - th) / 2 + 1 * s), 0)
+        blf.position(0, round((x0 + tabs.HAM * s + x1 - tw) / 2), round((y0 + y1 - th) / 2 + 1 * s), 0)
         blf.draw(0, TITLES[name])
     view = dock._drag.get("view")
     try:
         here = dock._drag.get("side") == "HOME" and view is not None and view.as_pointer() == area.as_pointer()
     except ReferenceError:
         here = False
+    dock.order_line(region, "VIEW")                        # a tab dragged along the row: where it would go
     if here:                                               # let go here: the tab comes home to this row
         line = max(2.0, round(3 * s))
         tabs._tris(tabs._rect(0, 0, region.width, region.height), dock.BAND)

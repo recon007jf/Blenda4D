@@ -21,10 +21,12 @@ HOME = {"MATERIALS": "RIGHT", "ASSETS": "LEFT"}   # where each column has always
 HEIGHT = 230                                      # pixels at scale 1, docked at the bottom: a strip above the Timeline
 KEY = "b4d_side"                                  # on the workspace: {"MATERIALS": "LEFT"}, only what was moved
 START = 6                                         # pixels the pointer moves before a press on the grip is a drag
+SPLIT_ZONE = 0.6                                  # a manager's lower part, as a share of its height, that takes a split
 ZONE = 0.22                                       # the share of the viewport's width, from each edge, that takes a drop
 BAND = (0.55, 0.62, 0.95, 0.22)
 LINE = (0.70, 0.76, 1.0, 0.95)
 _drag = {}                                        # while dragging: {"name", "side", "view"}
+_drag_y = {}                                      # the pointer's height at the last move (a split's line)
 _handles = []
 
 
@@ -63,7 +65,7 @@ def set_side(window, name, where):
 
 def movable(name):
     from . import tabs
-    return name in HOME or name in tabs.GUESTS or name == "PV"
+    return name in HOME or name in tabs.GUESTS or name == "PV" or name == "LAYERS"   # Layers: split off only (splitpage.py)
 
 
 # --- where a drop would land ----------------------------------------------------------------------------------------
@@ -82,7 +84,12 @@ def target(window, x, y, name=None):
     """Where a drop at window pixels x, y lands: (area, "TAB") on another manager's title row, which makes it a tab
     there (tabs.py); (view, "LEFT" / "RIGHT" / "BOTTOM") near the viewport's edge, the one the pointer is nearest; or
     None."""
-    from . import tabs, viewtabs
+    from . import splitpage, tabs, viewtabs
+    got = _order_hit(window, x, y, name)
+    if got is not None:                                    # along its own row: a new place in that row (C4D's way)
+        return got
+    if name == "VIEW":                                     # the viewport's own tab: only along its row
+        return None
     if name == "PV":                                      # the Render Viewer: out of the row into a window
         return viewtabs.target(window, x, y, name)
     for a in window.screen.areas:
@@ -90,9 +97,15 @@ def target(window, x, y, name=None):
         if host not in tabs.HOSTS or not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height):
             continue
         r = next((r for r in a.regions if r.type == "WINDOW"), None)
-        if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host:
+        if r is not None and not _title_hit(r, y) and y < a.y + a.height * SPLIT_ZONE and splitpage.can_split(window, host, name):
+            return a, "SPLIT"                              # its lower part: the page gets a section of its own there
+        if r is not None and _title_hit(r, y) and name is not None and splitpage.page_of(window, host) == name:
+            return a, "TAB"                                # a split-off page back onto its host's tab row
+        if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host or name in ("LAYERS", "ATTRIBUTES"):
             return None
         return a, "TAB"
+    if name == "LAYERS":
+        return None
     if name in viewtabs.GUESTS:                            # Render Settings, the Render Queue: home to the viewport's row
         return viewtabs.target(window, x, y, name)
     if name is not None and name not in HOME:              # Variations: only ever a tab
@@ -104,6 +117,43 @@ def target(window, x, y, name=None):
             "BOTTOM": (y - v.y) / max(60, v.height * ZONE)}
     edge = min(near, key=near.get)
     return (v, edge) if near[edge] < 1 else None
+
+
+def _row(window, x, y):
+    """(area, region, row key, [names]) of the tab row under window pixels x, y, or None."""
+    from . import tabs, viewtabs
+    for a in window.screen.areas:
+        if not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height):
+            continue
+        for r in a.regions:
+            if not (r.x <= x < r.x + r.width and r.y <= y < r.y + r.height):
+                continue
+            if r.as_pointer() in viewtabs._rows:
+                return a, r, "VIEW", list(viewtabs._rows[r.as_pointer()])
+            got = tabs._rows.get(r.as_pointer())
+            if got is not None and got[0] in tabs.HOSTS and r.type == "WINDOW" and _title_hit(r, y):
+                return a, r, got[0], list(got[1])
+    return None
+
+
+def _rects(r, key):
+    from . import tabs, viewtabs
+    return viewtabs.rects(r) if key == "VIEW" else tabs.tab_rects(r)
+
+
+def before_at(r, key, names, name, x):
+    """The tab a drop at window pixel x goes in front of (None: at the row's end): over a tab's left half, that tab;
+    over its right half, the next one."""
+    rs = [t for t in _rects(r, key) if t[0] != name]
+    lx = x - r.x
+    return next((n for n, x0, _y0, x1, _y1 in rs if lx < (x0 + x1) / 2), None)
+
+
+def _order_hit(window, x, y, name):
+    got = _row(window, x, y)
+    if got is None or name not in got[3] or len(got[3]) < 2:
+        return None
+    return got[0], "ORDER"
 
 
 def move_steps(window, name, where):
@@ -123,14 +173,37 @@ def move(window, name, where):
     return True
 
 
+def _drop_order(window, name, hit):
+    """A tab let go along its own row: it takes the place there (in front of the tab whose left half it is over)."""
+    from . import tabs
+    x, y = _drag_y.get("x", 0), _drag_y.get("y", 0)
+    got = _row(window, x, y)
+    if got is None or got[0].as_pointer() != hit[0].as_pointer():
+        return False
+    _a, r, key, names = got
+    if not tabs.reorder(window, key, names, name, before_at(r, key, names, name, x)):
+        return False
+    for b in window.screen.areas:
+        b.tag_redraw()
+    return True
+
+
 def drop(window, name, hit):
     """Let go of a dragged manager over `hit` (target()): a tab of another manager, or docked at the viewport's edge."""
     from . import build, layouts, tabs, viewtabs
+    if hit is not None and hit[1] == "ORDER" and not layouts.locked():
+        return _drop_order(window, name, hit)
     if hit is not None and name in viewtabs.MOVABLE and not layouts.locked():
         return viewtabs.drop(window, name, hit)
     if hit is None or not movable(name) or layouts.locked():
         return False
     area, where = hit
+    from . import splitpage
+    if where == "SPLIT":                                   # its own section under its host, as high as where it was let go
+        y = _drag_y.get("y", area.y + area.height * 0.3)
+        return splitpage.make(window, roles.role(area), name, (y - area.y) / max(1, area.height))
+    if where == "TAB" and splitpage.page_of(window, roles.role(area)) == name:
+        return splitpage.unsplit(window, roles.role(area))
     own = bool(roles.areas(window.screen, name))           # in an area of its own, not a tab
     if where == "TAB":
         host = roles.role(area)
@@ -201,8 +274,15 @@ def _redraw(window):
 
 
 def _draw_title():
-    """The band over a manager's title row: let go here and it is a tab there."""
-    if _drag.get("side") != "TAB":
+    """The band over a manager's title row: let go here and it is a tab there. Over its lower part, the section a split
+    would make (splitpage.py)."""
+    if _drag.get("side") == "ORDER":
+        from . import tabs
+        got = tabs._rows.get(bpy.context.region.as_pointer()) if bpy.context.region else None
+        if got is not None:
+            order_line(bpy.context.region, got[0])
+        return
+    if _drag.get("side") not in ("TAB", "SPLIT"):
         return
     context = bpy.context
     area, region, view = context.area, context.region, _drag.get("view")
@@ -215,8 +295,42 @@ def _draw_title():
     h = 30 * s
     line = max(2.0, round(3 * s))
     gpu.state.blend_set("ALPHA")
+    if _drag.get("side") == "SPLIT":
+        top = min(region.height - h, max(line, _drag_y.get("y", 0) - region.y))
+        _rect(0, 0, region.width, top, BAND)
+        _rect(0, top - line, region.width, top, LINE)
+        gpu.state.blend_set("NONE")
+        return
     _rect(0, region.height - h, region.width, region.height, BAND)
     _rect(0, region.height - h, region.width, region.height - h + line, LINE)
+    gpu.state.blend_set("NONE")
+
+
+def order_line(region, key):
+    """While a tab is dragged along this row: a bright upright line where it would go."""
+    if _drag.get("side") != "ORDER" or _drag.get("view") is None:
+        return
+    try:
+        if bpy.context.area is None or bpy.context.area.as_pointer() != _drag["view"].as_pointer():
+            return
+    except ReferenceError:
+        return
+    x = _drag_y.get("x")
+    rs = _rects(region, key)
+    if x is None or not rs:
+        return
+    name = _drag.get("name")
+    names = [t[0] for t in rs]
+    before = before_at(region, key, names, name, x)
+    others = [t for t in rs if t[0] != name]
+    s = bpy.context.preferences.system.ui_scale
+    at = next((t[1] - 4 * s for t in others if t[0] == before), None)
+    if at is None:
+        at = (others[-1][3] + 4 * s) if others else rs[0][1]
+    y0, y1 = rs[0][2], rs[0][4]
+    w = max(2.0, round(2 * s))
+    gpu.state.blend_set("ALPHA")
+    _rect(at - w, y0, at + w, y1, LINE)
     gpu.state.blend_set("NONE")
 
 
@@ -232,6 +346,9 @@ def drag_to(window, x, y):
     if name is None:                                       # the drag already ended (a window opened under it)
         return None
     hit = target(window, x, y, name)
+    _drag_y["x"], _drag_y["y"] = x, y
+    if hit and hit[1] in ("SPLIT", "ORDER"):
+        _redraw(window)                                    # the band follows the pointer
     own = name in HOME and bool(roles.areas(window.screen, name))
     if hit and hit[1] != "TAB" and own and hit[1] == side(window, name):
         hit = None                                         # where it is already

@@ -26,6 +26,40 @@ HOME = {"ATTRIBUTES": ["VARIATIONS"]}                 # the groups until somethi
 OWN = {"ATTRIBUTES": ("LAYERS",)}                     # pages a host always shows as tabs after its guests (not movable)
 
 
+ORDER = "b4d_tab_order"                               # on the workspace: {row: [names]}, a row's tabs as you put them
+                                                      # (row: a host, or "VIEW" for the viewport's tab row)
+
+
+def ordered(where, row, names):
+    """The row's tabs in the order you put them; a tab never moved keeps its place among the others."""
+    ws = _workspace(where)
+    got = ws.get(ORDER, {}).get(row) if ws is not None else None
+    if not got:
+        return list(names)
+    got = list(got)
+    out = [n for n in got if n in names]
+    for i, n in enumerate(names):                         # a new tab: after the one it follows by default
+        if n not in out:
+            prev = next((p for p in reversed(names[:i]) if p in out), None)
+            out.insert(out.index(prev) + 1 if prev else 0, n)
+    return out
+
+
+def reorder(where, row, names, name, before):
+    """Put `name` just before `before` in the row (at its end when None)."""
+    ws = _workspace(where)
+    if ws is None or name not in names:
+        return False
+    now = [n for n in names if n != name]
+    now.insert(now.index(before) if before in now else len(now), name)
+    if now == list(names):
+        return False
+    st = dict(ws.get(ORDER, {}))
+    st[row] = now
+    ws[ORDER] = st
+    return True
+
+
 def own_pages(host):
     """The host's fixed tabs: the Layer Manager in the Attribute Manager while layers are on (layers_ui.py)."""
     return [n for n in OWN.get(host, ()) if n != "LAYERS" or hasattr(bpy.types.Scene, "b4d_layers")]
@@ -84,16 +118,20 @@ def host_of(where, guest):
 def page(area):
     """What this area shows: a guest's page when its tab is the one picked, else the area's own role."""
     host = roles.role(area)
+    from . import splitpage
+    if host == splitpage.ROLE:                             # a page split off under its host (splitpage.py)
+        return splitpage.page_of(area) or host
     if host not in HOSTS:
         return host
+    away = splitpage.page_of(area, host)                   # shown in its own section, not here
     gs = groups(area).get(host, [])
     on = _on(area).get(host)
-    if on in gs:
+    if on in gs and on != away:
         return on
     right = getattr(bpy.context.window_manager, "b4d_right_tab", "")
-    if host == "ATTRIBUTES" and "VARIATIONS" in gs and right == "VARIATIONS":
+    if host == "ATTRIBUTES" and "VARIATIONS" in gs and right == "VARIATIONS" and away != "VARIATIONS":
         return "VARIATIONS"
-    if right in own_pages(host):
+    if right in own_pages(host) and right != away:
         return right
     return host
 
@@ -169,12 +207,18 @@ def draw_title(layout, context, host):
     """The title row of a manager: its grip and its tabs, its own name first, then its guests. Modern draws real folder
     tabs (_draw_tabs: the one shown joined to the page under it, the others set back); a press on one is taken with
     the grip's (grip.py), so a tab can be clicked or dragged out by itself. True when drawn."""
-    from . import grip, style
+    from . import grip, splitpage, style
     gs = groups(context.area).get(host, []) if host in HOSTS else []
     outer = grip.draw(layout, context)
     row = (outer or layout).row(align=True)
     row.alignment = "LEFT"
     names = [host] + gs + own_pages(host)
+    if host == splitpage.ROLE:                             # a page split off under its host: that page's tab alone
+        names = [splitpage.page_of(context.area)]
+    elif host in splitpage.HOSTS:                          # and not among its host's tabs
+        names = [n for n in names if n != splitpage.page_of(context.area, host)]
+    if host in HOSTS:
+        names = ordered(context.area, host, names)         # as you put them (a tab dragged along its row)
     if style.is_modern() and context.region is not None:
         row.label(text="")                                 # the row's height: the tabs are drawn over it
         _rows[context.region.as_pointer()] = (host, names, roles.role(context.area))
@@ -190,6 +234,7 @@ def draw_title(layout, context, host):
 # --- Modern's folder tabs -------------------------------------------------------------------------------------------------
 _rows = {}                                            # region -> (host, [names]): a tab row was laid out there this redraw
 TAB_TEXT = 12
+HAM = 11                                              # a tab's handle: its width at scale 1, before its name
 STRIP = (0.105, 0.105, 0.11, 1.0)                     # the strip behind the tabs; the shown tab is the page's colour
 GRIP = (0.62, 0.62, 0.66, 1.0)
 TEXT_ON = (0.96, 0.78, 0.30, 1.0)                     # the shown tab's name: Classic's orange (theme.M_CHOSEN)
@@ -227,8 +272,10 @@ def tab_rects(region):
     pad, gap = 22 * s, 8 * s
     texts = {n: TITLES[n] for n in names}
 
+    ham = HAM * s                                          # each tab's handle (Joseph): drag it, right-click it
+
     def need():
-        return sum(blf.dimensions(0, texts[n])[0] + pad for n in names) + gap * (len(names) - 1)
+        return sum(blf.dimensions(0, texts[n])[0] + pad + ham for n in names) + gap * (len(names) - 1)
     if need() > room:                                      # too many to fit: tighter tabs first
         pad, gap = 12 * s, 4 * s
     while need() > room:                                   # then the longest name is shortened, a letter at a time
@@ -240,7 +287,7 @@ def tab_rects(region):
     _texts[region.as_pointer()] = texts
     out = []
     for name in names:
-        w = blf.dimensions(0, texts[name])[0] + pad
+        w = blf.dimensions(0, texts[name])[0] + pad + ham
         out.append((name, x, y0, x + w, y1))
         x += w + gap                                       # room for the shown tab's curved foot
     return out
@@ -291,6 +338,15 @@ def _tab(x0, y0, x1, y1, r, color):
     _tris(tris, color)
 
 
+def handle(x0, y0, y1, s, color):
+    """A tab's handle: three short lines at its left, in its text's colour, a little fainter."""
+    c = (color[0], color[1], color[2], 0.7)
+    x, mid, w, t = x0 + 8 * s, (y0 + y1) / 2 - 1 * s, 7 * s, max(1.0, round(1.2 * s))
+    for k in (-1, 0, 1):
+        y = mid + k * 3 * s
+        _tris(_rect(x, y - t / 2, x + w, y + t / 2), c)
+
+
 def _grip(x, y, s):
     """The grip's six dots, drawn again over the darker strip."""
     for i in range(2):
@@ -328,10 +384,11 @@ def _draw_tabs():
         on = name == shown
         if on:
             _tab(x0, y0, x1, y1, 6 * s, _page_back())
+        handle(x0, y0, y1, s, TEXT_ON if on else TEXT_OFF)
         blf.color(0, *(TEXT_ON if on else TEXT_OFF))
         text = tab_text(region, name)
         tw, th = blf.dimensions(0, text)
-        blf.position(0, (x0 + x1 - tw) / 2, (y0 + y1 - th) / 2 + 1 * s, 0)
+        blf.position(0, (x0 + HAM * s + x1 - tw) / 2, (y0 + y1 - th) / 2 + 1 * s, 0)
         blf.draw(0, text)
     gpu.state.blend_set("NONE")
 

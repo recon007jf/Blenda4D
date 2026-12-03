@@ -16,7 +16,7 @@ import bpy
 from . import roles
 
 # each manager is one or more areas (roles.py): the area its rows are in comes first
-PARTS = {"OBJECTS": ("OBJECTS", "OM_HEAD", "OM_BAR"), "ATTRIBUTES": ("ATTRIBUTES",),
+PARTS = {"OBJECTS": ("OBJECTS", "OM_HEAD", "OM_BAR"), "ATTRIBUTES": ("ATTRIBUTES", "SPLIT"),
          "MATERIALS": ("MATERIALS", "MM_BAR"), "ASSETS": ("ASSETS", "AB_BAR"), "RENDER_QUEUE": ("RENDER_QUEUE",)}
 OWNER = {part: name for name, parts in PARTS.items() for part in parts}
 NAMES = {"OBJECTS": "Object Manager", "ATTRIBUTES": "Attribute Manager", "MATERIALS": "Material Manager",
@@ -121,6 +121,21 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
             context.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
         self.vtab = None
+        from . import tabmenu
+        m = tabmenu.menu_icon_hit(win, x, y)
+        if m is not None:                                  # a panel's menu icon: its grip (the viewport: its own menu)
+            area, kind = m
+            if kind == "VIEW":
+                tabmenu.view_menu(context, area)
+                return {"FINISHED"}
+            from . import tabs
+            shown = tabs.page(area)
+            self.tab, self.which = None, shown if dock.movable(shown) else manager(area)
+            self.win, self.area = win, area
+            self.region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            self.x, self.y, self.dragging = x, y, False
+            context.window_manager.modal_handler_add(self)
+            return {"RUNNING_MODAL"}
         for area in win.screen.areas:
             if not (area.x <= x < area.x + area.width and area.y <= y < area.y + area.height) or manager(area) is None:
                 continue
@@ -133,7 +148,7 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
                 return {"PASS_THROUGH"}
             self.tab = (tabs._rows[region.as_pointer()][0], tab) if tab else None   # a press on a tab: click or drag it
             shown = tab or tabs.page(area)                 # the grip drags the page shown; a tab, its own page
-            self.which = shown if dock.movable(shown) else manager(area)
+            self.which = tab if tab else shown if dock.movable(shown) else manager(area)   # any tab moves along its row
             self.win, self.area, self.region = win, area, region
             self.x, self.y, self.dragging = x, y, False
             context.window_manager.modal_handler_add(self)
@@ -148,7 +163,7 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
         from . import dock
         if event.type == "MOUSEMOVE":
             from . import viewtabs
-            can = self.which in viewtabs.MOVABLE if self.vtab else dock.movable(self.which)
+            can = True if self.vtab else dock.movable(self.which) or bool(self.tab)   # every tab moves along its row
             from . import floating
             can = can and not floating.is_float(self.win)      # a floating manager docks from its menu
             if not self.dragging and can and (not self.tab or self.tab[1] == self.which) \
@@ -195,7 +210,10 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
         else:
             layout.operator("blenda4d.panel_undock")
         layout.operator("blenda4d.panel_close").name = name
-        layout.operator("blenda4d.panel_make_tab")
+        if roles.role(context.area) == "SPLIT":            # a page split off under the Attribute Manager (splitpage.py)
+            layout.operator("blenda4d.split_back")
+        else:
+            layout.operator("blenda4d.panel_make_tab")
         layout.separator()
         layout.operator("blenda4d.panel_fill", text="Fill Window")
         if name not in COLUMN or afloat:                   # the Render Queue, or a floating manager: no column here
@@ -234,6 +252,9 @@ class BLENDA4D_OT_panel_undock(bpy.types.Operator):
             cls.poll_message_set("The Render Queue has a window of its own already")
             return False
         if floating.is_float(context.window):
+            return False
+        if roles.role(context.area) == "SPLIT":                # a page split off under the Attribute Manager
+            cls.poll_message_set("Make it a tab again first")
             return False
         if not floating.can_undock(_shown(context.area)):
             cls.poll_message_set("The Object and Attribute Managers stay in the layout")
@@ -398,6 +419,10 @@ def refresh():
         km = kc.keymaps.new(name="Window", space_type="EMPTY")
         _keys.append((km, km.keymap_items.new("blenda4d.panel_fill", "TAB", "PRESS", ctrl=True)))
         _keys.append((km, km.keymap_items.new("blenda4d.grip", "LEFTMOUSE", "PRESS")))   # a click or a drag on a grip
+        _keys.append((km, km.keymap_items.new("blenda4d.tab_context", "RIGHTMOUSE", "PRESS")))   # a tab's menu (tabmenu.py)
+        # the Properties editor's own right-click menu comes before the Window's: the managers' tab rows need it there
+        km = kc.keymaps.new(name="Property Editor", space_type="PROPERTIES")
+        _keys.append((km, km.keymap_items.new("blenda4d.tab_context", "RIGHTMOUSE", "PRESS")))
     elif not want and _keys:
         _drop_keys()
 
@@ -418,15 +443,19 @@ classes = (BLENDA4D_MT_grip, BLENDA4D_OT_grip, BLENDA4D_OT_panel_undock, BLENDA4
 def register():
     for c in classes:
         bpy.utils.register_class(c)
-    from . import floating
+    from . import floating, splitpage, tabmenu
     floating.register()
+    splitpage.register()
+    tabmenu.register()
     if not bpy.app.background:
         bpy.app.timers.register(lambda: refresh() and None, first_interval=1.0)
 
 
 def unregister():
     _drop_keys()
-    from . import floating
+    from . import floating, splitpage, tabmenu
+    tabmenu.unregister()
+    splitpage.unregister()
     floating.unregister()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

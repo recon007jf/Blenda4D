@@ -383,7 +383,8 @@ def intact(screen):
     for main, (_add, bar) in COLUMNS.items():
         if len(roles.areas(screen, main)) > 1:
             return False
-    return True
+    from . import splitpage
+    return splitpage.intact(screen)
 
 
 # --- the parts a layout adds under and beside the viewport ----------------------------------------------------------
@@ -562,8 +563,9 @@ def drifted(screen, sizes):
     attr, palette = one("ATTRIBUTES"), one("PALETTE")
     if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(palette_px())) > 6:
         return True
-    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES") if one(r) is not None)
-    if abs(attr.height / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
+    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES", "SPLIT") if one(r) is not None)
+    below = attr.height + (one("SPLIT").height if one("SPLIT") is not None else 0)   # a page split off under it
+    if abs(below / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
         return True
     return any(abs(a.height - px(TIMELINE_PX)) > 8 for a in roles.areas(screen, "TIMELINE"))
 
@@ -702,6 +704,8 @@ def steps(window, materials=False, assets=False, spec=None):
         yield from make_role(window, head, "OM_HEAD")
         if len(roles.areas(screen, "OBJECTS")) == 2:       # the split handed back the other half
             yield from make_role(window, max(roles.areas(screen, "OBJECTS"), key=lambda a: a.y), "OM_HEAD")
+    from . import splitpage
+    yield from splitpage.add_steps(window)                 # a page split off under the Attribute Manager
     yield from footers.fix_steps(window)                   # Modern: the managers' bottom strips are their headers
     # 3. the viewport and timeline lose Blender's own chrome; the toolbar strip moves to the viewport's right edge
     for a in screen.areas:

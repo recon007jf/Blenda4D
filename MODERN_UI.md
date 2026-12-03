@@ -332,6 +332,39 @@ Joseph: any manager can be undocked into a window of its own, left floating, and
   an add-on change. Undock and Dock are in the grip's menu, which only Modern has.
 - Test: `tools/tests/floating_ui.py` (29 checks, both styles).
 
+### A manager split in two (splitpage.py, built 3 December 2026)
+
+Joseph: drag one of the Attribute Manager's tabs to the bottom and give it a part of the panel, as big as you want.
+- Drag Variations or Layers (or a manager grouped there) down into the lower part of the Attribute Manager. A band
+  shows how much it will take. Let go and that page gets a section of its own under the Attribute Manager, as high as
+  where you let go. Its tab's menu also has **Split Below**, which gives it 40%.
+- The line between the two moves like any panel edge (12% to 85%). The share is kept on the workspace (`b4d_split`),
+  with the file and each layout, and every rebuild puts it back. Both styles show it.
+- Back: drag its tab onto the Attribute Manager's tab row, or **Make Tab** in its grip's or tab's menu.
+- Test: `tools/tests/splitpage_ui.py` (14 checks, real drags).
+
+### A handle on every tab, and the menu icons are grips (tabmenu.py, built 3 December 2026)
+
+Joseph: every tab has a ≡ handle. It can be moved along its own row, and a right-click undocks it or moves it.
+The ≡ at the start of a panel's menu row grabs the panel or opens its menu.
+- Every tab (a manager's and the viewport's) draws a ≡ before its name. Drag a tab along its row: over another tab's
+  left half it goes in front, over its right half after (as Cinema 4D does). An upright line shows where. The order is
+  kept on the workspace (`b4d_tab_order`) and through a rebuild.
+- Right-click a tab: **Move Left**, **Move Right**, then whichever fit: **Undock**, **Split Below**, **Own Column**.
+- A manager's ≡ (the start of its menu row) is its grip. A click or right-click opens the grip's menu (Undock, Close,
+  Make Tab, Fill Window). A drag moves the panel.
+- The viewport's ≡ opens the View Panel menu. It has **New View Window** (a 3D view in a window of its own, like Cinema
+  4D's New View Panel), **Four Views** / **One View** and **Fill Window**.
+- The right-click is added to the Properties editor's keys too, because Blender's own right-click menu there comes
+  first. Anywhere else it goes on to Blender.
+- What Cinema 4D 2027 does, from its manual: a click on the grip gives Undock, Close (when undocked) and Make Tab. A
+  drag docks, with a line showing where. Ctrl+click minimizes and Alt+click maximizes in its row. A tab let go a
+  little to the side floats. A floating window can hold several managers. Lock Layout turns Undock off. The manual
+  does not describe a ≡ icon or splitting by dropping. Those follow Joseph's wishes.
+- Not built yet: several managers in one floating window, Ctrl/Alt+click on the grip, and floating Object/Attribute
+  Managers.
+- Test: `tools/tests/tabmenu_ui.py` (14 checks).
+
 ## Particles (Joseph, 2 December 2026)
 
 - Every particle object has a Modern picture, drawn for Blenda in a coral family of its own (`pt_` in
