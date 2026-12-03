@@ -59,10 +59,39 @@ def _state(win):
 
 
 def _widths(win):
-    """The columns' widths from corner to corner, in unscaled pixels."""
+    """The columns' widths from corner to corner, in unscaled pixels, and ("h:" + name) the heights of the two managers
+    that share a column (one of them may keep its height: grip.py)."""
     s, c = build._scale(), Corners(win)
-    return {name: (c.size(a)[0] if c.ok else a.width + build.EDGE) / s for name, _px, _e in COLUMNS
-            if (a := _one(win.screen, name)) is not None}
+    out = {name: (c.size(a)[0] if c.ok else a.width + build.EDGE) / s for name, _px, _e in COLUMNS
+           if (a := _one(win.screen, name)) is not None}
+    for name in ("OBJECTS", "ATTRIBUTES"):
+        a = _one(win.screen, name)
+        if a is not None:
+            out["h:" + name] = (c.size(a)[1] if c.ok else a.height + build.EDGE) / s
+    return out
+
+
+def _held(name):
+    """Does this column keep its width (grip.py's Fixed Width; on unless turned off)?"""
+    from . import grip
+    return grip.width_fixed(None, grip.COLUMN.get(name, name))
+
+
+def _shared_height(screen, c, widths):
+    """The Object or Attribute Manager that keeps its height (grip.py's Fixed Height): the Size strip between them moves,
+    so the other one takes what the window gained or lost. True when something moved."""
+    from . import grip
+    name = grip.height_fixed()
+    a, bar = (_one(screen, name), _one(screen, "OM_BAR")) if name else (None, None)
+    if a is None or bar is None or not widths.get("h:" + name) or _one(screen, "ATTRIBUTES") is None:
+        return False
+    by = c.size(a)[1] - round(widths["h:" + name] * build._scale())
+    if not by:
+        return False
+    by = by if name == "OBJECTS" else -by              # the Object Manager is above the strip, the Attributes below
+    for edge in (("TOP", "BOTTOM") if by > 0 else ("BOTTOM", "TOP")):   # the leading line first: they never meet
+        c.move(bar, edge, by)
+    return True
 
 
 # --- the corners of the panels, as Blender keeps them -----------------------------------------------------------------------
@@ -201,9 +230,11 @@ def _solve(win, c, widths):
         if by:
             c.move(a, edge, by if edge == "BOTTOM" else -by)
             moved = True
+    if _shared_height(screen, c, widths):
+        moved = True
     for name, px, edge in _columns(screen):
         a = _one(screen, name)
-        if a is None:
+        if a is None or (not px and name != "MODES" and not _held(name)):
             continue
         want = build.side_px() if name == "MODES" else build.px(px) + build.EDGE if px else round(widths.get(name, 0) * s)
         if not px and name != "MODES" and not widths.get(name):
@@ -255,6 +286,8 @@ def _wrong(win, widths):
             yield a, edge, by if edge == "BOTTOM" else -by
     for name, px, edge in _columns(screen):
         a = _one(screen, name)
+        if a is not None and not px and name != "MODES" and not _held(name):
+            continue
         want = 0 if a is None else build.side_px() if name == "MODES" else build.px(px) if px else widths.get(name, 0) * s - build.EDGE
         if want > 0 and abs(a.width - want) > 8:
             by = a.width - want

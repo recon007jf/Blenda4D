@@ -208,6 +208,29 @@ Sixty buttons his set does not cover yet were drawn after his style (`icons_mode
 kept for when Blenda has those objects. The create and tool columns draw icons themselves, so `strip.py` shrinks each
 picture to the exact drawn size by averaging (a 128 px picture sampled straight down to 20 px looked jagged).
 
+## Grips, docking and tabs (Joseph, 2 December 2026)
+
+Every manager gets a grip at its top left (six dots, `icons_modern/grip.png`, drawn by `tools/modern_icons.py -- grip`):
+a new button, which Joseph asked for, in Modern only. Classic draws no grip, and its sizes behave exactly as before.
+
+Built (`grip.py`):
+- Clicking the grip opens the manager's menu: Undock, Close, Make Tab, Fill Window, Fixed Width and Fixed Height.
+- Fill Window, and Ctrl+Tab over any panel, shows only that manager filling the window (Blender's maximize); doing it
+  again brings the layout back. Ctrl+Tab is taken only while Modern is on. (Cmd+Tab belongs to macOS.)
+- Close shuts the Material Manager or the Asset Browser. The Object and Attribute Managers are in every layout, so
+  their Close is greyed out until arrangements can be saved.
+- Fixed Width: a column keeps its width when the window changes size. This is on by default, as Blenda always did.
+  Fixed Height: one of the Object and Attribute Managers, which share a column, keeps its height and the other takes the
+  difference. Both are stored on the workspace (`b4d_fixed`) and kept by `keepsize.py`.
+- Undock and Make Tab are greyed out, with the reason in their tooltip.
+
+Next, in this order:
+1. Drag the grip. Dropped beside another panel, the two sit side by side, and a light line shows where it will go.
+   Dropped outside the layout, it floats as a window of its own; dragged back in, it docks again.
+2. Dropped onto another panel's grip, it becomes a tab of that panel. Tab groups are one area with a row of tabs, the
+   way the Attribute Manager already holds Variations.
+3. Editable icon palettes. 4. Saving all of it in layouts.
+
 ## Icons for Modern: what we need from the icon designer
 
 Modern looks for each icon in `blenda4d/icons_modern/` first. **Any icon missing there falls back to the Classic icon**,

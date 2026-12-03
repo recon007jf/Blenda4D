@@ -1,5 +1,6 @@
 # Modern style icons (blenda4d/icons_modern/, see MODERN_UI.md). Run in Blender, in the background:
 #   Blender -b --factory-startup --python tools/modern_icons.py -- switches   the two switch pictures (on, off)
+#   Blender -b --factory-startup --python tools/modern_icons.py -- grip       the grip at a panel's top left
 #   Blender -b --factory-startup --python tools/modern_icons.py -- names      docs/modern/icon_names.txt: every icon
 #                                                                              name Blenda uses, for the icon designer
 #   Blender -b --factory-startup --python tools/modern_icons.py -- svg <dir>  the designer's SVGs in <dir> to 64 px
@@ -51,6 +52,25 @@ def _switch(on):
     return px
 
 
+def _grip():
+    """The grip at a panel's top left (grip.py): two columns of three round dots, light grey, soft edges."""
+    col, r = (0.62, 0.62, 0.66), SIZE * 0.075
+    dots = [(SIZE * x, SIZE * y) for x in (0.38, 0.62) for y in (0.26, 0.5, 0.74)]
+    px = []
+    for y in range(SIZE):
+        for x in range(SIZE):
+            fx, fy = x + 0.5, y + 0.5
+            d = min(((fx - cx) ** 2 + (fy - cy) ** 2) ** 0.5 for cx, cy in dots) - r
+            px += list(col) + [min(1.0, max(0.0, 0.5 - d))]
+    return px
+
+
+def grip():
+    os.makedirs(OUT, exist_ok=True)
+    _png("grip", _grip())
+    print("made", OUT)
+
+
 def switches():
     os.makedirs(OUT, exist_ok=True)
     _png("switch_on", _switch(True))
@@ -94,7 +114,9 @@ def svg(folder):
 
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-if args[:1] == ["switches"]:
+if args[:1] == ["grip"]:
+    grip()
+elif args[:1] == ["switches"]:
     switches()
 elif args[:1] == ["names"]:
     names()

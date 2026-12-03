@@ -74,7 +74,9 @@ MANAGER_TIPS = {"Objects": "Object Manager: every object in the scene, how they 
 
 def manager_title(layout, title, right_tabs=None):
     """The manager's own tab strip: its name (and the other managers grouped with it)."""
-    row = layout.row(align=True)
+    from . import grip
+    outer = grip.draw(layout, bpy.context)               # Modern: the grip and its menu (Undock, Close, Fill Window...)
+    row = (outer or layout).row(align=True)
     row.alignment = "LEFT"
     if right_tabs:
         wm = bpy.context.window_manager

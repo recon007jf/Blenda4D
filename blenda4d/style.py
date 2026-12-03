@@ -260,8 +260,9 @@ def apply():
     except (ImportError, AttributeError, ReferenceError):
         pass
     try:
-        from . import mac_dialogs
+        from . import grip, mac_dialogs
         mac_dialogs.refresh()                           # Modern on a Mac: Cmd O / S / Shift S open the macOS panels
+        grip.refresh()                                  # Modern: Ctrl+Tab fills the window with the panel under the cursor
     except (ImportError, AttributeError, ReferenceError):
         pass
     for window in bpy.context.window_manager.windows:
