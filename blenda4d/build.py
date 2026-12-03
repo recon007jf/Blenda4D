@@ -285,21 +285,26 @@ def _width(window, key, usual):
 def add_assets(window):
     """The Asset Browser column, left of the viewport, with its bottom strip."""
     from . import toolcol
-    tools = 0 if roles.areas(window.screen, "MODES") else toolcol.WIDTH       # it hosts the tools column
-    yield from _add_column(window, _width(window, "assets", ASSETS_PX + toolcol.WIDTH) - toolcol.WIDTH + tools, "LEFT", "ASSETS", "AB_BAR")
+    from . import dock
+    side = dock.side(window, "ASSETS")
+    hosts = side == "LEFT" and not roles.areas(window.screen, "MODES")       # it hosts the tools column
+    tools = toolcol.WIDTH if hosts else 0
+    yield from _add_column(window, _width(window, "assets", ASSETS_PX + toolcol.WIDTH) - toolcol.WIDTH + tools, side, "ASSETS", "AB_BAR")
 
 
 def add_materials(window, own_create=True):
     """The Material Manager column between the viewport and the create column, with its bottom strip. Where the create
     column is still the viewport's own strip, it first becomes a column of its own at the right edge."""
 
-    if own_create and not roles.areas(window.screen, "CREATE"):   # four views lay out their own create column
+    from . import dock
+    side = dock.side(window, "MATERIALS")                  # docked at the viewport's left (grip.py): no create column needed
+    if side == "RIGHT" and own_create and not roles.areas(window.screen, "CREATE"):   # four views lay out their own create column
         create = yield from split(window, biggest_view(window.screen), "VERTICAL", px(CREATE_PX) + EDGE, "RIGHT")
         yield from make_role(window, create, "CREATE")
         for a in window.screen.areas:
             if a.type == "VIEW_3D":
                 dress_view(a)                              # its own strip hides: the column shows the buttons now
-    yield from _add_column(window, _width(window, "materials", MATERIALS_PX), "RIGHT", "MATERIALS", "MM_BAR")
+    yield from _add_column(window, _width(window, "materials", MATERIALS_PX), side, "MATERIALS", "MM_BAR")
 
 
 COLUMNS = {"MATERIALS": (add_materials, "MM_BAR"), "ASSETS": (add_assets, "AB_BAR")}

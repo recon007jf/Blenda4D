@@ -7,6 +7,7 @@ back. Fixed Width and Fixed Height say which managers keep their size when the w
 keeping): the columns keep their width unless told otherwise, and one of the Object and Attribute Managers, which share
 a column, can keep its height while the other takes what is gained or lost.
 
+Dragging the grip of the Material Manager or the Asset Browser docks it on the viewport's other side (dock.py).
 Undock and Make Tab are in the menu already and greyed out: floating managers and tab groups come next (MODERN_UI.md).
 Classic has no grip and none of this changes it: the settings below are the ones Blenda always had until they are
 changed in the grip's menu."""
@@ -25,6 +26,7 @@ SHARED = ("OBJECTS", "ATTRIBUTES")       # one column, one above the other: only
 CLOSABLE = ("MATERIALS", "ASSETS")
 KEY = "b4d_fixed"                        # on the workspace: {"w:OBJECTS": 0, "h:ATTRIBUTES": 1}, only what was changed
 _keys = []
+_drawn = {}                              # region -> pixels from its left edge to the grip (the tools column's, in the Asset Browser)
 
 
 def manager(area):
@@ -73,20 +75,79 @@ def draw(layout, context):
     p = style._icons().get("grip")
     region = context.region
     unit = 20 * context.preferences.system.ui_scale     # one row's height in pixels
-    share = (unit * 1.35) / max(region.width if region else 300, 1)
-    sp = layout.split(factor=min(0.3, share), align=False)   # the same round button beside a title or a row of tabs
-    sp.operator("blenda4d.grip", text="", icon_value=p.icon_id if p is not None else 0)
+    from . import toolcol
+    inset = toolcol.inset(context) if region is not None else 0
+    inset += 10 * context.preferences.system.ui_scale if inset else 0     # toolcol.beside's gap
+    share = (unit * 1.35) / max((region.width - inset) if region else 300, 1)
+    sp = layout.split(factor=min(0.3, share), align=False)   # beside a title or a row of tabs
+    # not a button: a button acts only on release, and the grip is also dragged (dock.py). The press is taken by
+    # BLENDA4D_OT_grip from the window's keys, over the spot this is drawn in
+    sp.label(text="", icon_value=p.icon_id if p is not None else 0)
+    if region is not None:
+        _drawn[region.as_pointer()] = inset
     return sp.row()
 
 
+def _hit(region, x, y):
+    """Is window pixel x, y on the grip drawn at the top left of this region?"""
+    s = bpy.context.preferences.system.ui_scale
+    unit = 20 * s
+    left = region.x + _drawn.get(region.as_pointer(), 0)
+    w = min((region.width - (left - region.x)) * 0.3, unit * 1.35)
+    top = region.y + region.height
+    return left <= x <= left + w + 2 * s and top - unit - 10 * s <= y <= top
+
+
 class BLENDA4D_OT_grip(bpy.types.Operator):
-    """Click: Undock, Close, Make Tab, Fill Window, Fixed Width / Height for this manager"""
+    """Click: Undock, Close, Make Tab, Fill Window, Fixed Width / Height for this manager.
+Drag (Material Manager, Asset Browser): to the viewport's other side"""
     bl_idname = "blenda4d.grip"
     bl_label = "Grip"
+    bl_options = {"INTERNAL"}
 
     def invoke(self, context, event):
-        bpy.ops.wm.call_menu(name="BLENDA4D_MT_grip")
-        return {"FINISHED"}
+        from . import style
+        win = context.window
+        if win is None or not style.is_modern():
+            return {"PASS_THROUGH"}
+        x, y = event.mouse_x, event.mouse_y
+        for area in win.screen.areas:
+            if not (area.x <= x < area.x + area.width and area.y <= y < area.y + area.height) or manager(area) is None:
+                continue
+            region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            if region is None or region.as_pointer() not in _drawn or not _hit(region, x, y):
+                return {"PASS_THROUGH"}
+            self.which, self.win, self.area, self.region = manager(area), win, area, region
+            self.x, self.y, self.dragging = x, y, False
+            context.window_manager.modal_handler_add(self)
+            return {"RUNNING_MODAL"}
+        return {"PASS_THROUGH"}
+
+    def _menu(self, context):
+        with context.temp_override(window=self.win, area=self.area, region=self.region):
+            bpy.ops.wm.call_menu(name="BLENDA4D_MT_grip")
+
+    def modal(self, context, event):
+        from . import dock
+        if event.type == "MOUSEMOVE":
+            if not self.dragging and dock.movable(self.which) and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
+                self.dragging = True
+                dock.drag_begin(self.win, self.which)
+            if self.dragging:
+                dock.drag_to(self.win, event.mouse_x, event.mouse_y)
+        elif event.type == "LEFTMOUSE" and event.value == "RELEASE":
+            if not self.dragging:                          # a click: the menu, over the panel it was pressed in
+                self._menu(context)
+                return {"FINISHED"}
+            name, where = dock.drag_end(self.win)
+            if where and dock.move(self.win, name, where):
+                return {"FINISHED"}
+            return {"CANCELLED"}
+        elif event.type in {"ESC", "RIGHTMOUSE"}:
+            if self.dragging:
+                dock.drag_end(self.win)
+            return {"CANCELLED"}
+        return {"RUNNING_MODAL"}
 
 
 class BLENDA4D_MT_grip(bpy.types.Menu):
@@ -226,7 +287,8 @@ class BLENDA4D_OT_panel_fixed(bpy.types.Operator):
 
 
 def refresh():
-    """Ctrl+Tab fills the window with the panel under the cursor: only while Modern is on (style.apply calls this)."""
+    """Ctrl+Tab fills the window with the panel under the cursor, and a press on a grip is its click or drag: only
+    while Modern is on (style.apply calls this)."""
     from . import style
     want = style.is_modern() and not bpy.app.background
     if want and not _keys:
@@ -235,6 +297,7 @@ def refresh():
             return
         km = kc.keymaps.new(name="Window", space_type="EMPTY")
         _keys.append((km, km.keymap_items.new("blenda4d.panel_fill", "TAB", "PRESS", ctrl=True)))
+        _keys.append((km, km.keymap_items.new("blenda4d.grip", "LEFTMOUSE", "PRESS")))   # a click or a drag on a grip
     elif not want and _keys:
         _drop_keys()
 

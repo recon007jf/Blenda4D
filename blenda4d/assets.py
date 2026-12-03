@@ -323,7 +323,9 @@ def draw(layout, context):
         if _st["last_tab"] is not None:
             _st["home"] = False
         _st["last_tab"] = wm.b4d_ab_tab
-    bar = layout.row(align=True)
+    from . import grip
+    outer = grip.draw(layout, context)                # Modern: the grip first, before the menus (to drag or for its menu)
+    bar = (outer or layout).row(align=True)
     menus = bar.row(align=True)
     menus.alignment = "LEFT"
     try:

@@ -164,8 +164,9 @@ def snapshot(window):
     width("OBJECTS", "managers")
     width("MATERIALS", "materials")
     assets = width("ASSETS", "assets")
-    if assets is not None and roles.areas(screen, "MODES"):    # always kept with the tools column's width in it
-        from . import toolcol
+    from . import dock
+    if assets is not None and (roles.areas(screen, "MODES") or dock.side(window, "ASSETS") != "LEFT"):  # always kept
+        from . import toolcol                                  # with the tools column's width in it
         sizes["assets"] += toolcol.WIDTH
     attr = next(iter(roles.areas(screen, "ATTRIBUTES")), None)
     if attr is not None:

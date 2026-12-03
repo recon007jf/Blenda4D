@@ -232,10 +232,17 @@ Built (`grip.py`):
   Fixed Height: one of the Object and Attribute Managers, which share a column, keeps its height and the other takes the
   difference. Both are stored on the workspace (`b4d_fixed`) and kept by `keepsize.py`.
 - Undock and Make Tab are greyed out, with the reason in their tooltip.
+- Drag the grip of the Material Manager or the Asset Browser (`dock.py`): near the viewport's left or right edge a
+  light band shows where it would go; let go there and the column docks on that side. Esc, or letting go anywhere
+  else, moves nothing; a click without a drag is still the menu. The side is kept on the workspace (`b4d_side`), saved
+  with the file, and every later build of the layout (`build.add_materials` / `add_assets`) puts the column there;
+  `keepsize.py` keeps its width from its inner edge. The grip is drawn as an icon, not a button, because a button acts
+  only on release: its press is taken from the window's keys over the spot it is drawn in. The Asset Browser's grip
+  is first in its menu row, right of the tools column.
 
 Next, in this order:
-1. Drag the grip. Dropped beside another panel, the two sit side by side, and a light line shows where it will go.
-   Dropped outside the layout, it floats as a window of its own; dragged back in, it docks again.
+1. Drag the grip, more of it: the Object and Attribute Managers too, and beside panels other than the viewport (the
+   two sit side by side). Dropped outside the layout, it floats as a window of its own; dragged back in, it docks again.
 2. Dropped onto another panel's grip, it becomes a tab of that panel. Tab groups are one area with a row of tabs, the
    way the Attribute Manager already holds Variations.
 3. Editable icon palettes. 4. Saving all of it in layouts.

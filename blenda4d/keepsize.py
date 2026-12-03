@@ -40,7 +40,10 @@ def _columns(screen):
         if a is None:
             return (2, 0)
         return (0, -a.x) if edge == "LEFT" else (1, a.x)
-    return sorted(COLUMNS, key=key)
+    from . import dock
+    flip = {"LEFT": "RIGHT", "RIGHT": "LEFT"}
+    cols = [(n, px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS]   # docked on the other side
+    return sorted(cols, key=key)
 
 
 def _height(name, px):
