@@ -1339,7 +1339,8 @@ def smoke(b, group_ob, pts, shown):
     # use it: the render mode is Volume, and this is a render (or Show in Viewport is on)
     isv = b.new("GeometryNodeIsViewport").outputs[0]
     want = b.math("MULTIPLY", b.driven(group_ob, "b4d_pg_render", "abs(var - 3) < 0.5"),
-                  b.math("MAXIMUM", b.math("SUBTRACT", 1.0, isv), b.driven(group_ob, "b4d_pg_vol_view")))
+                  b.math("MAXIMUM", b.math("MAXIMUM", b.math("SUBTRACT", 1.0, isv), b.driven(group_ob, "b4d_pg_vol_view")),
+                           b.driven(b.scene, "b4d_rendered_view")))      # a viewport showing the render
     sw = b.new("GeometryNodeSwitch", input_type="GEOMETRY")
     b.put(sw.inputs["Switch"], b.math("GREATER_THAN", want, 0.5))
     b.l.new(shown, sw.inputs["False"]); b.l.new(vol, sw.inputs["True"])

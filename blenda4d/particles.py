@@ -167,6 +167,9 @@ def _props():
     Sc.b4d_sim_gravity = P.FloatProperty(name="Gravity", default=0.0, soft_min=0.0, soft_max=2000.0, **rb,
                                          description="Pulls every particle down (cm/s per second), on top of any "
                                                      "Gravity objects; 0 is off. 981 is Earth's")
+    Sc.b4d_rendered_view = P.BoolProperty(name="Rendered Viewport", default=False, options={"SKIP_SAVE"},
+                                          description="A 3D view shows the render (Rendered shading): the render "
+                                                      "looks show there too (set by Blenda)")
     # emitter: Emission
     O.b4d_pe_group = P.PointerProperty(name="Group", type=bpy.types.Object, poll=lambda s, o: kind(o) == GROUP, **rb,
                                        description="The Particle Group this emitter fills")
@@ -411,7 +414,7 @@ def _props():
     O.b4d_pm_upper = P.FloatProperty(name="Upper", default=300.0, description="The value where the curve is at its top", **live)
 
 
-SCENE_PROPS = ("b4d_sim_substeps", "b4d_sim_gravity")
+SCENE_PROPS = ("b4d_sim_substeps", "b4d_sim_gravity", "b4d_rendered_view")
 PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_friction", "b4d_pe_count", "b4d_pe_interval", "b4d_pe_start", "b4d_pe_stop",
          "b4d_pe_seed", "b4d_pe_shape", "b4d_pe_size", "b4d_pe_radius", "b4d_pe_life", "b4d_pe_life_var", "b4d_pe_speed",
          "b4d_pe_speed_var", "b4d_pe_direction", "b4d_pe_spread", "b4d_pe_pradius", "b4d_pe_pradius_var",
@@ -1545,6 +1548,32 @@ BOOKKEEPING = {"b4d_pt_carried", "b4d_push_body", "b4d_push_bodies", "b4d_baked"
                "b4d_ramp", "b4d_curve"}
 
 
+def set_rendered_view(sc, on):
+    """Show (or not) the render looks in the viewport; the drivers that read it are run again at once."""
+    sc.b4d_rendered_view = on
+    sc.update_tag()
+    for g in groups(sc):
+        mod = g.modifiers.get(MOD)
+        if mod is not None and mod.node_group is not None:
+            mod.node_group.update_tag()
+        g.update_tag()
+
+
+def _watch_shading():
+    """Whether any 3D view shows the render (Rendered shading): smoke, sprites, streaks and the other render looks are
+    built there too, as in a final render; Solid views keep the fast dots."""
+    try:
+        wm = bpy.context.window_manager
+        on = any(sp.type == "VIEW_3D" and sp.shading.type == "RENDERED"
+                 for w in wm.windows for a in w.screen.areas if a.type == "VIEW_3D" for sp in a.spaces)
+        for sc in bpy.data.scenes:
+            if sc.b4d_rendered_view != on and groups(sc):
+                set_rendered_view(sc, on)
+    except (AttributeError, ReferenceError):
+        pass
+    return 0.4
+
+
 def register():
     global _handle
     for c in classes:
@@ -1590,12 +1619,16 @@ def register():
         bpy.app.handlers.frame_change_pre.append(_push_bodies)
     if _handle is None:
         _handle = bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_VIEW")
+    if not bpy.app.background and not bpy.app.timers.is_registered(_watch_shading):
+        bpy.app.timers.register(_watch_shading, first_interval=1.0, persistent=True)
     from . import handles
     handles.outlines(outlines)
 
 
 def unregister():
     global _handle
+    if bpy.app.timers.is_registered(_watch_shading):
+        bpy.app.timers.unregister(_watch_shading)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
     if _bump in bpy.app.handlers.depsgraph_update_post:

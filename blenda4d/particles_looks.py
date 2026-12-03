@@ -207,7 +207,8 @@ def look(b, group_ob, pts, shown):
     made = cards(b, group_ob, pts) if mode in CARDS else streaks(b, group_ob, pts) if mode == "STREAKS" \
         else blobs(b, group_ob, pts)
     isv = b.new("GeometryNodeIsViewport").outputs[0]
-    want = b.math("MAXIMUM", b.math("SUBTRACT", 1.0, isv), b.driven(group_ob, "b4d_pg_vol_view"))
+    want = b.math("MAXIMUM", b.math("MAXIMUM", b.math("SUBTRACT", 1.0, isv), b.driven(group_ob, "b4d_pg_vol_view")),
+                  b.driven(b.scene, "b4d_rendered_view"))       # a viewport showing the render (Rendered shading)
     sw = b.new("GeometryNodeSwitch", input_type="GEOMETRY")
     b.put(sw.inputs["Switch"], b.math("GREATER_THAN", want, 0.5))
     b.l.new(shown, sw.inputs["False"]); b.l.new(made, sw.inputs["True"])

@@ -116,6 +116,15 @@ def smoke(rocket):
     if vel:
         down = sum(1 for v in vel if v.z < 0) / len(vel)
         check(down > 0.6, f"the exhaust leaves downward ({down:.0%})")
+    def has_volume():
+        geo = grp.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+        return geo.volume is not None
+    sc = bpy.context.scene
+    sc.b4d_rendered_view = False
+    check(not has_volume(), "a Solid viewport shows the puffs, not the smoke (fast)")
+    particles.set_rendered_view(sc, True)
+    check(has_volume(), "a Rendered viewport shows the smoke itself")
+    particles.set_rendered_view(sc, False)
     # a rocket lifting off fast: the smoke is born all along its way, not in one clump per frame
     rocket.keyframe_insert("location", frame=0)
     rocket.location.z += 12.0
