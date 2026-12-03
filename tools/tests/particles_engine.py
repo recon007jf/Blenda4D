@@ -749,6 +749,118 @@ def test_tracer(em, grp):
     particles.sync(sc)
 
 
+def test_cloner(em, grp):
+    """A Cloner in Object mode with the Particle Group as its Object: one clone on each particle, where it is now;
+    Align turns each with its flight (Align off: unturned); a particle's radius sizes its clone (a radius of Particle
+    Size shows the clone at its own size); Velocity Variation stretches it along its flight by its speed; each clone
+    wears its particle's colour; and a particle keeps the same child from birth to death (Iterate by its id)."""
+    from mathutils import Vector, Matrix
+    from blenda4d import generators, moclone
+    try:
+        moclone.register()
+    except Exception:
+        pass
+    sc = bpy.context.scene
+    keys = ("b4d_pe_shape", "b4d_pe_rate", "b4d_pe_per", "b4d_pe_life", "b4d_pe_speed", "b4d_pe_spread", "b4d_pe_direction",
+            "b4d_pe_pradius", "b4d_pe_color_mode")
+    saved = {k: getattr(em, k) for k in keys}
+    hidden = [o for k, o in particles.stages_of(grp, sc) if o != em and not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    em.b4d_pe_shape, em.b4d_pe_rate, em.b4d_pe_per, em.b4d_pe_life, em.b4d_pe_speed = "SPHERE", 60.0, "SECOND", 0.0, 100.0
+    em.b4d_pe_spread, em.b4d_pe_direction, em.b4d_pe_pradius, em.b4d_pe_color_mode = 30.0, "AXIS", 2.0, "RANDOM"
+    particles.sync(sc)
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    cl = next(o for o in make("cloner") if o.get("b4d_type") == "cloner")
+    bpy.ops.mesh.primitive_cube_add(size=0.1)
+    a = bpy.context.object
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.05)
+    b = bpy.context.object
+    for k in (a, b):
+        k.parent = cl
+    a["b4d_om_order"], b["b4d_om_order"] = 0, 1
+    generators.sync(sc)
+
+    def set_(name, v):
+        owner, at = generators.slot(cl, name)
+        prop = owner.bl_rna.properties[at]
+        if prop.type == "ENUM":
+            v = prop.enum_items[v].identifier
+        setattr(owner, at, v)
+        cl.update_tag()
+    set_("Mode", 0); set_("Object", grp)
+    play_to(20)
+    dg = bpy.context.evaluated_depsgraph_get()
+    geo = cl.evaluated_get(dg).evaluated_geometry()
+    n, verts = cloud(grp).n, len(geo.mesh.vertices) if geo.mesh else 0
+    check(geo.instances_pointcloud() is None and n > 5 and verts == (n + 1) // 2 * len(a.data.vertices) + n // 2 * len(b.data.vertices),
+          f"in the viewport the clones draw as one merged mesh ({verts} vertices for {n} clones)")
+    del geo
+    real = next(nd for nd in generators.gen_mod(cl).node_group.nodes if nd.bl_idname == "GeometryNodeRealizeInstances")
+    real.mute = True                               # (renders keep the clones as instances: read them that way)
+
+    def clones():
+        dg = bpy.context.evaluated_depsgraph_get()
+        geo = cl.evaluated_get(dg).evaluated_geometry()            # (kept while read)
+        ip = geo.instances_pointcloud()
+        if ip is None:
+            return []
+        n = len(ip.points)
+        mats = [Matrix([d.value[i * 4:(i + 1) * 4] for i in range(4)]) if False else None for d in ()]
+        tr = ip.attributes.get("instance_transform")
+        out = []
+        for i in range(n):
+            m = Matrix(tr.data[i].value) if tr is not None else Matrix.Translation(ip.points[i].co)
+            col = ip.attributes.get("b4d_color")
+            ref = ip.attributes.get(".reference_index")
+            idx = ip.attributes.get("b4d_index")
+            out.append({"m": m.copy(), "col": tuple(col.data[i].color) if col else None,
+                        "ref": ref.data[i].value if ref else 0, "idx": idx.data[i].value if idx else None})
+        return out
+    play_to(20)
+    c, pc = clones(), cloud(grp)
+    pos = sorted(tuple(round(v, 3) for v in p) for p in attr(pc, "position"))
+    here = sorted(tuple(round(v, 3) for v in x["m"].translation) for x in c)
+    check(len(c) == pc.n and pc.n > 5, f"one clone on each particle ({len(c)} for {pc.n})")
+    check(here == pos, "each where its particle is now")
+    byid = {attr(pc, "id")[i]: i for i in range(pc.n)}
+    ok_al = ok_sz = ok_col = ok_it = True
+    for x in c:
+        i = byid.get(x["idx"])
+        if i is None:
+            ok_it = False
+            continue
+        v = Vector(attr(pc, "velocity")[i])
+        loc, rot, scl = x["m"].decompose()
+        z = rot @ Vector((0, 0, 1))
+        ok_al &= v.length < 1e-6 or z.dot(v.normalized()) > 0.999
+        ok_sz &= all(abs(s - 2.0) < 1e-3 for s in scl)
+        ok_col &= all(abs(p - q) < 1e-4 for p, q in zip(x["col"][:3], attr(pc, "Color")[i][:3]))
+        ok_it &= x["ref"] == x["idx"] % 2
+    check(ok_al, "Align (on): each clone's Z points along its particle's flight")
+    check(ok_sz, "a particle radius of 2 cm with Particle Size 1 cm: clones at 200%")
+    check(ok_col, "each clone wears its particle's colour")
+    check(ok_it, "Iterate goes by the particle's id: a particle keeps the same child")
+    set_("Particle Size", 2.0); set_("Velocity Variation", 100.0)
+    play_to(20)
+    c, pc = clones(), cloud(grp)
+    scl = [x["m"].decompose()[2] for x in c]
+    check(all(abs(s.x - 1) < 1e-3 and abs(s.y - 1) < 1e-3 and abs(s.z - 2) < 1e-3 for s in scl),
+          f"Particle Size 2 cm: own size; Velocity Variation 100% at 1 m/s: twice as long along its flight")
+    set_("Align Clone", False)
+    play_to(20)
+    c = clones()
+    check(c and all(x["m"].decompose()[1].angle < 1e-4 and abs(x["m"].decompose()[2].z - 1) < 1e-3 for x in c),
+          "Align off: clones unturned, and not stretched")
+    bpy.data.objects.remove(cl); bpy.data.objects.remove(a); bpy.data.objects.remove(b)
+    for key, v in saved.items():
+        setattr(em, key, v)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
 def test_sim_settings(em, grp):
     """Project page, Simulation: Gravity pulls every particle down; Substeps work each frame out in smaller steps
     (emitters still make one frame's worth per frame, Kill's odds per second stay the same, Push still builds);
@@ -956,6 +1068,7 @@ def main():
     test_forces(em, grp)
     test_conditions(em, grp)
     test_tracer(em, grp)
+    test_cloner(em, grp)
     test_sim_settings(em, grp)
     test_collide(em, grp)
     test_push(em, grp)

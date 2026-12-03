@@ -32,6 +32,11 @@ def _on_spline(v):
     return ob is not None and getattr(ob, "type", "") == "CURVE"
 
 
+def _on_particles(v):
+    ob = v("Object")
+    return ob is not None and ob.get("b4d_type") == "pt_group"
+
+
 def _mode_rows(cloner):
     rows = [("Mode", "Mode")]
     if cloner:
@@ -39,9 +44,13 @@ def _mode_rows(cloner):
     rows += [("Seed", "Seed"), None,
              # Object
              ("Object", "Object", lambda v: _mode(v) == "Object"),
-             ("Distribution", "Distribution", lambda v: _mode(v) == "Object"),
-             ("Object Count", "Count", lambda v: _mode(v) == "Object" and (v("Distribution") in ("Surface", "Volume") or _on_spline(v))),
-             ("Align Clone", "Align Clone", lambda v: _mode(v) == "Object"),
+             ("Distribution", "Distribution", lambda v: _mode(v) == "Object" and not _on_particles(v)),
+             ("Object Count", "Count", lambda v: _mode(v) == "Object" and not _on_particles(v) and (v("Distribution") in ("Surface", "Volume") or _on_spline(v))),
+             ("Align Clone", "Align Clone", lambda v: _mode(v) == "Object" and not _on_particles(v)),
+             # Object: a Particle Group, one clone on each particle
+             ("Align Clone", "Align", lambda v: _mode(v) == "Object" and _on_particles(v)),
+             ("Particle Size", "Particle Size", lambda v: _mode(v) == "Object" and _on_particles(v)),
+             ("Velocity Variation", "Velocity Variation %", lambda v: _mode(v) == "Object" and _on_particles(v)),
              # Linear
              ("Count", "Count", lambda v: _mode(v) == "Linear"), ("Offset", "Offset", lambda v: _mode(v) == "Linear"),
              ("Linear Mode", "Mode", lambda v: _mode(v) == "Linear"), ("Amount", "Amount %", lambda v: _mode(v) == "Linear"),

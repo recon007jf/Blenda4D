@@ -62,6 +62,8 @@ CLONER_INPUTS = [
     # Object
     ("Object", "OBJECT", None, 'object.object'), ("Distribution", "INT", 0, 'object.distribution'),
     ("Object Count", "INT", 20, 'object.count'), ("Align Clone", "BOOL", True, 'object.align'),
+    # Object mode on a Particle Group
+    ("Particle Size", "FLOAT", 1.0, 'object.particle_size'), ("Velocity Variation", "FLOAT", 0.0, 'object.vel_var'),
     ("Simulated", "BOOL", False, 'dyn.simulated'),           # set by MoClone dynamics: bodies stand in for the clones
 ] + TRANSFORM
 
@@ -113,6 +115,13 @@ def _attr(nodes, name, typ):
     a = nodes.new("GeometryNodeInputNamedAttribute"); a.data_type = typ
     a.inputs["Name"].default_value = name
     return a.outputs["Attribute"]
+
+
+def _has(nodes, name, typ):
+    """True where the named attribute exists (for a point's own data, False on others)."""
+    a = nodes.new("GeometryNodeInputNamedAttribute"); a.data_type = typ
+    a.inputs["Name"].default_value = name
+    return a.outputs["Exists"]
 
 
 def _store(nodes, links, geo, name, typ, value, domain="POINT"):
@@ -306,7 +315,10 @@ def _object_points(nodes, links, o):
     """Object mode: points on the linked object (in the Cloner's space), with a direction for Align Clone."""
     info = nodes.new("GeometryNodeObjectInfo"); info.transform_space = "RELATIVE"
     links.new(o["Object"], info.inputs["Object"])
-    mesh = info.outputs["Geometry"]
+    # a Particle Group's push helper (loose vertices with b4d_push) is not part of what it shows
+    helper = nodes.new("GeometryNodeDeleteGeometry"); helper.domain = "POINT"
+    links.new(info.outputs["Geometry"], helper.inputs["Geometry"]); links.new(_has(nodes, "b4d_push", "FLOAT_VECTOR"), helper.inputs["Selection"])
+    mesh = helper.outputs["Geometry"]
     normal = nodes.new("GeometryNodeInputNormal").outputs[0]
     # Vertex
     m2p = nodes.new("GeometryNodeMeshToPoints"); m2p.mode = "VERTICES"; links.new(mesh, m2p.inputs["Mesh"])
@@ -353,7 +365,35 @@ def _object_points(nodes, links, o):
     on_curve = _store(nodes, links, c2p.outputs["Points"], "b4d_rot_q", "QUATERNION", along)
     is_axis = _math(nodes, "GREATER_THAN", o["Distribution"], 4.5, links)
     on_curve = gc.switch(nodes, links, "GEOMETRY", is_axis, on_curve, nodes.new("GeometryNodeJoinGeometry").outputs[0])
-    return gc.join(nodes, links, [pts, on_curve])
+    shaped = gc.join(nodes, links, [pts, on_curve])
+    # a Particle Group: one clone on each particle (Distribution and Count don't apply)
+    sep = nodes.new("GeometryNodeSeparateComponents"); links.new(mesh, sep.inputs["Geometry"])
+    cloud = sep.outputs["Point Cloud"]
+    parts = _particle_points(nodes, links, o, cloud)
+    return gc.switch(nodes, links, "GEOMETRY", _math(nodes, "GREATER_THAN", _count_of(nodes, links, cloud), 0, links), shaped, parts)
+
+
+def _particle_points(nodes, links, o, cloud):
+    """Each particle's clone: Align turns it with the particle (its rotation, from Spin or Rotation; else nose along
+    its flight), its size follows the particle's radius (a radius of Particle Size shows the clone at its own size),
+    Velocity Variation stretches it along its flight by its speed, and it wears the particle's colour. Its index is the
+    particle's id, so a clone stays the same child while others are born and die."""
+    vel = _attr(nodes, "velocity", "FLOAT_VECTOR")
+    nose = nodes.new("FunctionNodeAlignRotationToVector"); nose.axis = "Z"; nose.pivot_axis = "AUTO"
+    links.new(vel, nose.inputs["Vector"])
+    has_rot = _has(nodes, "rotation", "QUATERNION")
+    turned = gc.switch(nodes, links, "ROTATION", has_rot, nose.outputs[0], _attr(nodes, "rotation", "QUATERNION"))
+    rot = gc.switch(nodes, links, "ROTATION", o["Align Clone"], nodes.new("FunctionNodeEulerToRotation").outputs[0], turned)
+    flying = _math(nodes, "MULTIPLY", o["Align Clone"], _math(nodes, "SUBTRACT", 1.0, has_rot, links), links)   # nose along its flight
+    ln = nodes.new("ShaderNodeVectorMath"); ln.operation = "LENGTH"; links.new(vel, ln.inputs[0])
+    speed = ln.outputs["Value"]
+    stretch = _math(nodes, "ADD", 1.0, _math(nodes, "MULTIPLY", _math(nodes, "MULTIPLY", _math(nodes, "DIVIDE", o["Velocity Variation"], 100.0, links),
+                                                                        speed, links), flying, links), links)
+    size = _math(nodes, "DIVIDE", _attr(nodes, "radius", "FLOAT"), _math(nodes, "MAXIMUM", _cm(nodes, links, o["Particle Size"]), 1e-6, links), links)
+    pts = _store(nodes, links, cloud, "b4d_rot_q", "QUATERNION", rot)
+    pts = _store(nodes, links, pts, "b4d_pscale", "FLOAT_VECTOR", gc.combine(nodes, links, size, size, _math(nodes, "MULTIPLY", size, stretch, links)))
+    pts = _store(nodes, links, pts, "b4d_pcol", "FLOAT_COLOR", _attr(nodes, "Color", "FLOAT_COLOR"))
+    return _store(nodes, links, pts, "b4d_pid", "INT", _attr(nodes, "id", "INT"))
 
 
 # --- the clones ----------------------------------------------------------------------------------------------------
@@ -375,7 +415,9 @@ def clone_points(nodes, links, o):
     drop = nodes.new("GeometryNodeDeleteGeometry"); drop.domain = "POINT"; links.new(geo, drop.inputs["Geometry"])
     links.new(_math(nodes, "LESS_THAN", gc.index_switch(nodes, links, "FLOAT", mode, [l[4] for l in layouts]), 0.5, links), drop.inputs["Selection"])
     arranged = drop.outputs["Geometry"]
-    obj = _store(nodes, links, _object_points(nodes, links, o), "b4d_scale", "FLOAT_VECTOR", gc.combine(nodes, links, 1.0, 1.0, 1.0))
+    obj = _store(nodes, links, _object_points(nodes, links, o), "b4d_scale", "FLOAT_VECTOR",
+                 gc.switch(nodes, links, "VECTOR", _has(nodes, "b4d_pscale", "FLOAT_VECTOR"), gc.combine(nodes, links, 1.0, 1.0, 1.0),
+                           _attr(nodes, "b4d_pscale", "FLOAT_VECTOR")))
     oi = nodes.new("GeometryNodeInputIndex").outputs[0]
     obj = _store(nodes, links, obj, "b4d_uv", "FLOAT_VECTOR", gc.combine(nodes, links, _ramp(nodes, links, oi, _count_of(nodes, links, obj)), None, None))
     geo = gc.switch(nodes, links, "GEOMETRY", _math(nodes, "LESS_THAN", o["Mode"], 0.5, links), arranged, obj)
@@ -390,11 +432,13 @@ def clone_points(nodes, links, o):
     geo = _store(nodes, links, geo, "b4d_rot_q", "QUATERNION", rr.outputs[0])
     geo = _store(nodes, links, geo, "b4d_scale", "FLOAT_VECTOR",
                  gc.vmath(nodes, links, "MULTIPLY", _attr(nodes, "b4d_scale", "FLOAT_VECTOR"), _shown_vec(nodes, links, o["Clone Scale"], 0.01)))
-    geo = _store(nodes, links, geo, "b4d_color", "FLOAT_COLOR", o["Clone Color"])
+    geo = _store(nodes, links, geo, "b4d_color", "FLOAT_COLOR",           # a particle's clone wears its colour
+                 gc.switch(nodes, links, "RGBA", _has(nodes, "b4d_pcol", "FLOAT_COLOR"), o["Clone Color"], _attr(nodes, "b4d_pcol", "FLOAT_COLOR")))
     geo = _store(nodes, links, geo, "b4d_weight", "FLOAT", _math(nodes, "DIVIDE", o["Clone Weight"], 100.0, links))
     idx = nodes.new("GeometryNodeInputIndex").outputs[0]
     geo = _store(nodes, links, geo, "b4d_u", "FLOAT", _ramp(nodes, links, idx, _count_of(nodes, links, geo)))
-    geo = _store(nodes, links, geo, "b4d_index", "INT", idx)
+    geo = _store(nodes, links, geo, "b4d_index", "INT",
+                 gc.switch(nodes, links, "INT", _has(nodes, "b4d_pid", "INT"), idx, _attr(nodes, "b4d_pid", "INT")))
     return geo
 
 
@@ -464,8 +508,16 @@ def build_cloner(nodes, links, o, kids, effect=None):
     links.new(_pick(nodes, links, o, len(shapes), geo), inst.inputs["Instance Index"])
     links.new(_attr(nodes, "b4d_rot_q", "QUATERNION"), inst.inputs["Rotation"])
     links.new(_attr(nodes, "b4d_scale", "FLOAT_VECTOR"), inst.inputs["Scale"])
+    shown = inst.outputs["Instances"]
+    # clones on particles: in the viewport they draw as one merged mesh (about 3 times faster to draw than as many
+    # separate instances, measured at 100k); renders keep them as instances, one copy of each child in memory
+    on_parts = nodes.new("GeometryNodeSampleIndex"); on_parts.data_type = "BOOLEAN"; on_parts.domain = "POINT"
+    links.new(geo, on_parts.inputs["Geometry"]); links.new(_has(nodes, "b4d_pid", "INT"), on_parts.inputs["Value"])
+    merge = _math(nodes, "MULTIPLY", on_parts.outputs[0], nodes.new("GeometryNodeIsViewport").outputs[0], links)
+    real = nodes.new("GeometryNodeRealizeInstances"); links.new(shown, real.inputs["Geometry"])
+    shown = gc.switch(nodes, links, "GEOMETRY", _math(nodes, "GREATER_THAN", merge, 0.5, links), shown, real.outputs["Geometry"])
     # while a Rigid Body tag simulates the clones, their bodies show instead (moclone_dyn.py)
-    return gc.switch(nodes, links, "GEOMETRY", o["Simulated"], inst.outputs["Instances"], nodes.new("GeometryNodeJoinGeometry").outputs[0])
+    return gc.switch(nodes, links, "GEOMETRY", o["Simulated"], shown, nodes.new("GeometryNodeJoinGeometry").outputs[0])
 
 
 def build_matrix(nodes, links, o, kids, effect=None):
