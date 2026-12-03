@@ -207,7 +207,10 @@ def _tool_lookup_patch(on):
             orig = getattr(tsc, n)
 
             def wrapped(context, space_type, *args, _orig=orig, **kw):
-                return _orig(context, _as_view3d(context, space_type), *args, **kw)
+                space_type = _as_view3d(context, space_type)
+                if space_type == "VIEW_3D" and args and args[0] in CURVE_TOOLS:
+                    _ready_for_curve_tool(context)
+                return _orig(context, space_type, *args, **kw)
             _tool_fns[n] = orig
             setattr(tsc, n, wrapped)
     else:
@@ -217,6 +220,37 @@ def _tool_lookup_patch(on):
             else:
                 setattr(tsc, n, orig)
         _tool_fns.clear()
+
+
+# Pen and Sketch are Blender's curve tools: they only exist while a curve is being edited, so from Model mode or a
+# mesh's edit mode the button did nothing. As in C4D, choosing one gets you there: the selected spline is opened for
+# editing, or a new empty spline is made to draw into.
+CURVE_TOOLS = ("builtin.pen", "builtin.draw")
+
+
+def _ready_for_curve_tool(context):
+    if context.mode == "EDIT_CURVE":
+        return
+    view_layer = context.view_layer
+    ob = view_layer.objects.active
+    try:
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        if ob is None or ob.type != "CURVE" or not ob.select_get() or ob.library is not None:
+            cu = bpy.data.curves.new("Spline", "CURVE")
+            cu.dimensions = "3D"
+            ob = bpy.data.objects.new("Spline", cu)
+            view_layer.active_layer_collection.collection.objects.link(ob)
+            ob.location = context.scene.cursor.location
+            for o in view_layer.objects:
+                if o.select_get():
+                    o.select_set(False)
+            ob.select_set(True)
+            view_layer.objects.active = ob
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.ed.undo_push(message="Spline Pen")
+    except RuntimeError as ex:
+        print("Blenda 4D: spline tool", ex)
 
 
 class BLENDA4D_OT_axis_lock(bpy.types.Operator):
