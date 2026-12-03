@@ -389,7 +389,9 @@ def _particle_points(nodes, links, o, cloud):
     speed = ln.outputs["Value"]
     stretch = _math(nodes, "ADD", 1.0, _math(nodes, "MULTIPLY", _math(nodes, "MULTIPLY", _math(nodes, "DIVIDE", o["Velocity Variation"], 100.0, links),
                                                                         speed, links), flying, links), links)
-    size = _math(nodes, "DIVIDE", _attr(nodes, "radius", "FLOAT"), _math(nodes, "MAXIMUM", _cm(nodes, links, o["Particle Size"]), 1e-6, links), links)
+    # (a group drawn as Dots keeps each particle's own radius as b4d_radius: radius is then the dot's size in the viewport)
+    true_r = gc.switch(nodes, links, "FLOAT", _has(nodes, "b4d_radius", "FLOAT"), _attr(nodes, "radius", "FLOAT"), _attr(nodes, "b4d_radius", "FLOAT"))
+    size = _math(nodes, "DIVIDE", true_r, _math(nodes, "MAXIMUM", _cm(nodes, links, o["Particle Size"]), 1e-6, links), links)
     pts = _store(nodes, links, cloud, "b4d_rot_q", "QUATERNION", rot)
     pts = _store(nodes, links, pts, "b4d_pscale", "FLOAT_VECTOR", gc.combine(nodes, links, size, size, _math(nodes, "MULTIPLY", size, stretch, links)))
     pts = _store(nodes, links, pts, "b4d_pcol", "FLOAT_COLOR", _attr(nodes, "Color", "FLOAT_COLOR"))
@@ -458,6 +460,7 @@ def clone_color_material():
     show it too: an Attribute node, Type Instancer, Name b4d_color."""
     m = bpy.data.materials.get(CLONE_COLOR)
     if m is not None:
+        _merged_color(m)
         return m
     m = bpy.data.materials.new(CLONE_COLOR)
     # clones carry the colour as an instance attribute; clone bodies (dynamics) and made-editable clones carry it as
@@ -472,7 +475,25 @@ def clone_color_material():
     nt.links.new(at.outputs["Alpha"], mix.inputs["Factor"])
     nt.links.new(oi.outputs["Color"], mix.inputs[6]); nt.links.new(at.outputs["Color"], mix.inputs[7])
     nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+    _merged_color(m)
     return m
+
+
+def _merged_color(m):
+    """Clones merged into one mesh (on particles, in the viewport) carry the colour on the mesh itself: it wins."""
+    nt = m.node_tree if m.use_nodes else None
+    if nt is None or nt.nodes.get("b4d_geo_color") is not None:
+        return
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None or not bsdf.inputs["Base Color"].links:
+        return
+    before = bsdf.inputs["Base Color"].links[0].from_socket
+    ga = nt.nodes.new("ShaderNodeAttribute"); ga.name = "b4d_geo_color"; ga.attribute_type = "GEOMETRY"; ga.attribute_name = "b4d_color"
+    ga.location = (bsdf.location.x - 260, bsdf.location.y + 220)
+    mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"; mx.location = (bsdf.location.x - 140, bsdf.location.y + 160)
+    nt.links.new(ga.outputs["Alpha"], mx.inputs["Factor"])
+    nt.links.new(before, mx.inputs[6]); nt.links.new(ga.outputs["Color"], mx.inputs[7])
+    nt.links.new(mx.outputs[2], bsdf.inputs["Base Color"])
 
 
 def build_cloner(nodes, links, o, kids, effect=None):

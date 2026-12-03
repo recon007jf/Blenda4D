@@ -28,6 +28,7 @@ class B:
         self.mask = None        # while a stage under Conditions is built: 1 for the particles they pass
         self.gate = None        # with Substeps: 1 on a frame's first substep (emitters make that frame's particles then)
         self.iteration = None   # with Substeps: which substep (random draws differ from one to the next)
+        self.carriers = []      # names of the emitters with objects under them: their particles show those objects
 
     def new(self, typ, **attrs):
         node = self.n.new(typ)
@@ -205,15 +206,61 @@ def _direction(b, e, ident, seed, local_pos):
     return b.xyz(b.math("MULTIPLY", s, b.math("COSINE", a)), c, b.math("MULTIPLY", s, b.math("SINE", a)))
 
 
-def _mesh_points(b, e, count, seed):
+def _brightness(b, image, src, uv):
+    """How bright image is on mesh src, at each point's spot on it (a field): 0 black, 1 white. The UVs are read from
+    the nearest spot on the surface (the points don't carry them)."""
+    near = b.new("GeometryNodeSampleNearestSurface", data_type="FLOAT_VECTOR")
+    b.l.new(src, near.inputs["Mesh"]); b.put(near.inputs["Value"], b.attr(uv, "FLOAT_VECTOR"))
+    b.put(near.inputs["Sample Position"], b.new("GeometryNodeInputPosition").outputs[0])
+    tex = b.new("GeometryNodeImageTexture", extension="EXTEND")        # (repeating would bleed the far edge in)
+    tex.inputs["Image"].default_value = image
+    b.put(tex.inputs["Vector"], near.outputs[0])
+    sep = b.new("FunctionNodeSeparateColor"); b.put(sep.inputs[0], tex.outputs["Color"])
+    lum = b.math("MULTIPLY_ADD", sep.outputs[0], 0.2126, b.math("MULTIPLY_ADD", sep.outputs[1], 0.7152, b.math("MULTIPLY", sep.outputs[2], 0.0722)))
+    return b.math("MINIMUM", b.math("MAXIMUM", lum, 0.0), 1.0)
+
+
+def _mesh_points(b, e, count, seed, src_ob=None, how=None, image=None, uv=None):
     """Up to count points on the Mesh Emitter's object (its Surface, its Points or inside its Volume), each with the
-    direction it leaves in stored as "_n": the surface normal (a random direction inside a volume)."""
-    src = b.object_info(e.b4d_pe_object).outputs["Geometry"]
+    direction it leaves in stored as "_n": the surface normal (a random direction inside a volume). A Basic Emitter
+    under an object passes that object and its Emit From (Polygon Center and Edges too), and for Surface an image
+    whose brightness on the object's UVs (uv) sets where particles are born."""
+    src = b.object_info(src_ob or e.b4d_pe_object).outputs["Geometry"]
     frame = b.new("GeometryNodeInputSceneTime").outputs["Frame"]
     step_seed = b.math("ADD", b.math("MULTIPLY", frame, 7919.0), b.math("MULTIPLY", seed, 104729.0))   # new spots each frame
     idx = b.new("GeometryNodeInputIndex").outputs[0]
-    how = e.b4d_pe_source
+    how = how or e.b4d_pe_source
     sel, wmap = _restriction(b, e), _weight(b, e)
+    if how in ("POLYCENTER", "EDGES") and (sel is not None or wmap is not None):     # only the chosen faces or edges
+        keep = sel if sel is not None else b.math("GREATER_THAN", wmap, 0.0)
+        dg = b.new("GeometryNodeDeleteGeometry", domain="FACE" if how == "POLYCENTER" else "EDGE")
+        b.l.new(src, dg.inputs["Geometry"]); b.put(dg.inputs["Selection"], b.math("LESS_THAN", keep, 0.5))
+        src = dg.outputs[0]
+    if how == "POLYCENTER":                                             # the middle of a face at random, out along its normal
+        pts = b.new("GeometryNodePoints"); b.put(pts.inputs["Count"], count)
+        ds = b.new("GeometryNodeAttributeDomainSize", component="MESH"); b.l.new(src, ds.inputs["Geometry"])
+        n = ds.outputs["Face Count"]
+        fi = b.math("MINIMUM", b.math("FLOOR", b.math("MULTIPLY", b.rand(idx, step_seed, 76), n)), b.math("SUBTRACT", n, 1.0))
+
+        def on_face(field):
+            si = b.new("GeometryNodeSampleIndex", data_type="FLOAT_VECTOR", domain="FACE")
+            b.l.new(src, si.inputs["Geometry"]); b.put(si.inputs["Value"], field); b.put(si.inputs["Index"], fi)
+            return si.outputs[0]
+        b.put(pts.inputs["Position"], on_face(b.new("GeometryNodeInputPosition").outputs[0]))
+        out = b.store(pts.outputs[0], "_n", "FLOAT_VECTOR", on_face(b.new("GeometryNodeInputNormal").outputs["Normal"]))
+        return _none_without(b, out, n)
+    if how == "EDGES":                                                  # anywhere along the edges, evenly by length
+        m2c = b.new("GeometryNodeMeshToCurve"); b.l.new(src, m2c.inputs["Mesh"])
+        sc = b.new("GeometryNodeSampleCurve", data_type="FLOAT", mode="FACTOR", use_all_curves=True)
+        b.l.new(m2c.outputs[0], sc.inputs["Curves"]); b.put(sc.inputs["Factor"], b.rand(idx, step_seed, 77))
+        pts = b.new("GeometryNodePoints"); b.put(pts.inputs["Count"], count)
+        b.put(pts.inputs["Position"], sc.outputs["Position"])
+        near = b.new("GeometryNodeSampleNearestSurface", data_type="FLOAT_VECTOR")
+        b.l.new(src, near.inputs["Mesh"]); b.put(near.inputs["Value"], b.new("GeometryNodeInputNormal").outputs["Normal"])
+        b.put(near.inputs["Sample Position"], sc.outputs["Position"])
+        out = b.store(pts.outputs[0], "_n", "FLOAT_VECTOR", near.outputs[0])
+        ds = b.new("GeometryNodeAttributeDomainSize", component="MESH"); b.l.new(src, ds.inputs["Geometry"])
+        return _none_without(b, out, ds.outputs["Edge Count"])
     if how == "POINTS":
         if sel is not None or wmap is not None:                         # only the chosen points (and none weighing 0)
             keep = sel if sel is not None else True
@@ -267,15 +314,37 @@ def _mesh_points(b, e, count, seed):
             b.put(st.inputs["Selection"], sel)
             b.put(dp.inputs["Selection"], sel)
         dens = b.math("DIVIDE", b.math("MULTIPLY_ADD", count, 1.3, 8.0), b.math("MAXIMUM", st.outputs["Sum"], 1e-9))
+        if image is not None and uv is not None:
+            # how bright the image is on average over the surface, from a fixed sample of 4000 spots
+            probe = b.new("GeometryNodeDistributePointsOnFaces", distribute_method="RANDOM")
+            b.l.new(src, probe.inputs["Mesh"])
+            b.put(probe.inputs["Density"], b.math("DIVIDE", 4000.0, b.math("MAXIMUM", st.outputs["Sum"], 1e-9)))
+            if sel is not None:
+                b.put(probe.inputs["Selection"], sel)
+            mean = b.new("GeometryNodeAttributeStatistic", data_type="FLOAT", domain="POINT")
+            b.l.new(probe.outputs["Points"], mean.inputs["Geometry"])
+            b.put(mean.inputs["Attribute"], _brightness(b, image, src, uv))
+            dens = b.math("DIVIDE", dens, b.math("MAXIMUM", mean.outputs["Mean"], 0.02))
         b.put(dp.inputs["Density"], dens if wmap is None else b.math("MULTIPLY", dens, wmap))
         b.put(dp.inputs["Seed"], step_seed)
         pts = b.store(dp.outputs["Points"], "_n", "FLOAT_VECTOR", dp.outputs["Normal"])
+        if image is not None and uv is not None:
+            dark = b.new("GeometryNodeDeleteGeometry", domain="POINT"); b.l.new(pts, dark.inputs["Geometry"])
+            b.put(dark.inputs["Selection"], b.math("GREATER_THAN", b.rand(idx, step_seed, 78), _brightness(b, image, src, uv)))
+            pts = dark.outputs[0]
     # a few more were made than asked for: shuffle them and keep count (spots in face order would favour the first faces)
     sort = b.new("GeometryNodeSortElements", domain="POINT")
     b.l.new(pts, sort.inputs["Geometry"]); b.put(sort.inputs["Sort Weight"], b.rand(idx, step_seed, 73))
     trim = b.new("GeometryNodeDeleteGeometry", domain="POINT")
     b.l.new(sort.outputs[0], trim.inputs["Geometry"]); b.put(trim.inputs["Selection"], b.math("GREATER_THAN", idx, b.math("SUBTRACT", count, 0.5)))
     return trim.outputs[0]
+
+
+def _none_without(b, pts, n):
+    """No particles from an object with none of what they are born on (no faces, no edges)."""
+    dg = b.new("GeometryNodeDeleteGeometry", domain="POINT"); b.l.new(pts, dg.inputs["Geometry"])
+    b.put(dg.inputs["Selection"], b.math("LESS_THAN", n, 0.5))
+    return dg.outputs[0]
 
 
 def _restriction(b, e):
@@ -368,7 +437,15 @@ def emit(b, geo, next_id, e, dt):
     ident = b.imath("ADD", next_id, idx)
     seed = b.driven(e, "b4d_pe_seed")
     k = e.get("b4d_type")
-    if k in ("pt_meshemitter", "pt_splineemitter"):
+    from .particles import host, host_image, uv_name
+    h = host(e)
+    if h is not None:                                                 # a Basic Emitter under an object: emits from it
+        new = _mesh_points(b, e, count, seed, src_ob=h, how=e.b4d_pe_osource, image=host_image(e, h), uv=uv_name(h))
+        made = b.new("GeometryNodeAttributeDomainSize", component="POINTCLOUD")
+        b.l.new(new, made.inputs["Geometry"])
+        made = made.outputs["Point Count"]
+        direction = _normal_cone(b, e, ident, seed, b.attr("_n", "FLOAT_VECTOR"))
+    elif k in ("pt_meshemitter", "pt_splineemitter"):
         src = e.b4d_pe_object if k == "pt_meshemitter" else e.b4d_pe_spline
         if src is None or src.type != ("MESH" if k == "pt_meshemitter" else "CURVE"):
             return geo, next_id                                       # nothing to emit from yet
@@ -417,7 +494,9 @@ def emit(b, geo, next_id, e, dt):
     new = b.store(new, "lifetime", "FLOAT", life)
     new = b.store(new, "age", "FLOAT", 0.0)
     new = b.store(new, "id", "INT", ident)
-    if k in ("pt_meshemitter", "pt_splineemitter"):
+    if e.name in b.carriers:                                         # its particles show the objects under it
+        new = b.store(new, "b4d_carry", "INT", b.carriers.index(e.name) + 1)
+    if k in ("pt_meshemitter", "pt_splineemitter") or h is not None:
         rm = b.new("GeometryNodeRemoveAttribute")                # its leaving direction is used up
         b.l.new(new, rm.inputs["Geometry"]); rm.inputs["Name"].default_value = "_n"
         new = rm.outputs[0]
@@ -1004,6 +1083,8 @@ def build(group_ob, stages, scene):
     tree["b4d_owner"] = group_ob.name
     b = B(tree, scene)
     b.needs = needs(stages)
+    from .particles import carried, EMITTERS
+    b.carriers = [o.name for k, o in stages if k in EMITTERS and carried(o)]
     gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
     sim_in, sim_out = b.new("GeometryNodeSimulationInput"), b.new("GeometryNodeSimulationOutput")
     sim_in.pair_with_output(sim_out)
@@ -1067,6 +1148,8 @@ def build(group_ob, stages, scene):
     group_ob["b4d_push_bodies"] = bodies
     b.l.new(next_id, sim_out.inputs["Next ID"])
     out = sim_out.outputs["Geometry"]
+    if group_ob.b4d_pg_draw == "DOTS" or b.carriers:     # each particle's own radius, for what reads the group (a Cloner)
+        out = b.store(out, "b4d_radius", "FLOAT", b.attr("radius", "FLOAT"))
     # the viewport: Dots draws every particle small; Draw Radius at its own size. Renders always use the radius.
     if group_ob.b4d_pg_draw == "DOTS":
         isv = b.new("GeometryNodeIsViewport").outputs[0]
@@ -1075,11 +1158,21 @@ def build(group_ob, stages, scene):
         sr = b.new("GeometryNodeSetPointRadius")
         b.l.new(out, sr.inputs["Points"]); b.put(sr.inputs["Radius"], r)
         out = sr.outputs[0]
+    if b.carriers:                                       # particles that show objects draw no dot and render no sphere
+        hide = b.new("GeometryNodeSetPointRadius")
+        b.l.new(out, hide.inputs["Points"]); b.put(hide.inputs["Selection"], b.math("GREATER_THAN", b.attr("b4d_carry", "INT"), 0.5))
+        hide.inputs["Radius"].default_value = 0.0
+        out = hide.outputs[0]
     out = smoke(b, group_ob, sim_out.outputs["Geometry"], out)
     sm = b.new("GeometryNodeSetMaterial")
     b.l.new(out, sm.inputs["Geometry"])
     sm.inputs["Material"].default_value = material(group_ob)
     final = sm.outputs[0]
+    if b.carriers:
+        fj = b.new("GeometryNodeJoinGeometry")
+        b.l.new(carried_objects(b, sim_out.outputs["Geometry"]), fj.inputs[0])
+        b.l.new(final, fj.inputs[0])
+        final = fj.outputs[0]
     if b.push:
         fj = b.new("GeometryNodeJoinGeometry")
         b.l.new(sim_out.outputs["Push"], fj.inputs[0])
@@ -1088,6 +1181,58 @@ def build(group_ob, stages, scene):
     b.l.new(final, go.inputs[0])
     _arrange(tree)
     return tree
+
+
+def carried_objects(b, pts):
+    """Each particle of an emitter with objects under it shows one of them (in turn, by its id), as an instance: turned
+    with the particle (its rotation from Spin or Rotation, else nose along its flight), sized by its radius against the
+    emitter's Radius setting (the object's own size at that radius), wearing its colour where the object has no
+    material. In the viewport they draw as one merged mesh (faster to draw); renders keep them as instances."""
+    from . import gen_caps as gc
+    from .moclone_nodes import clone_color_material
+    from .particles import carried
+    bare = clone_color_material()
+    parts = []
+    for i, name in enumerate(b.carriers):
+        e = bpy.data.objects[name]
+        sel = b.new("GeometryNodeDeleteGeometry", domain="POINT"); b.l.new(pts, sel.inputs["Geometry"])
+        cmp_ = b.new("FunctionNodeCompare", data_type="INT", operation="NOT_EQUAL")
+        b.put(cmp_.inputs[0], b.attr("b4d_carry", "INT")); cmp_.inputs[1].default_value = i + 1
+        b.put(sel.inputs["Selection"], cmp_.outputs[0])         # only this emitter's particles
+        g2i = b.new("GeometryNodeGeometryToInstance")
+        shapes = []
+        for kid in carried(e):
+            own = b.new("GeometryNodeObjectInfo", transform_space="ORIGINAL"); own.inputs["Object"].default_value = kid
+            shape = gc.move(b.n, b.l, own.outputs["Geometry"], rotation=own.outputs["Rotation"], scale=own.outputs["Scale"])
+            if not any(sl.material for sl in getattr(kid, "material_slots", [])):
+                sm = b.new("GeometryNodeSetMaterial"); b.l.new(shape, sm.inputs["Geometry"]); sm.inputs["Material"].default_value = bare
+                shape = sm.outputs[0]
+            shapes.append(shape)
+        for g in reversed(shapes):                       # (a multi-input lists the last link first)
+            b.l.new(g, g2i.inputs[0])
+        vel = b.attr("velocity", "FLOAT_VECTOR")
+        nose = b.new("FunctionNodeAlignRotationToVector", axis="Z", pivot_axis="AUTO"); b.put(nose.inputs["Vector"], vel)
+        has = b.new("GeometryNodeInputNamedAttribute", data_type="QUATERNION"); has.inputs["Name"].default_value = "rotation"
+        rot = b.new("GeometryNodeSwitch", input_type="ROTATION")
+        b.l.new(has.outputs["Exists"], rot.inputs["Switch"]); b.l.new(nose.outputs[0], rot.inputs["False"]); b.l.new(has.outputs["Attribute"], rot.inputs["True"])
+        size = b.math("DIVIDE", b.attr("radius", "FLOAT"), b.driven(e, "b4d_pe_pradius", "max(var * 0.01, 1e-6)"))
+        inst = b.new("GeometryNodeInstanceOnPoints")
+        b.l.new(sel.outputs[0], inst.inputs["Points"]); b.l.new(g2i.outputs[0], inst.inputs["Instance"])
+        inst.inputs["Pick Instance"].default_value = True
+        b.put(inst.inputs["Instance Index"], b.imath("MODULO", b.attr("id", "INT"), len(shapes)))
+        b.l.new(rot.outputs[0], inst.inputs["Rotation"]); b.put(inst.inputs["Scale"], b.xyz(size, size, size))
+        col = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT_COLOR", domain="INSTANCE")
+        b.l.new(inst.outputs["Instances"], col.inputs["Geometry"]); col.inputs["Name"].default_value = "b4d_color"
+        b.put(col.inputs["Value"], b.attr("Color", "FLOAT_COLOR"))
+        parts.append(col.outputs[0])
+    j = b.new("GeometryNodeJoinGeometry")
+    for g in reversed(parts):
+        b.l.new(g, j.inputs[0])
+    real = b.new("GeometryNodeRealizeInstances"); b.l.new(j.outputs[0], real.inputs["Geometry"])
+    sw = b.new("GeometryNodeSwitch", input_type="GEOMETRY")
+    b.l.new(b.new("GeometryNodeIsViewport").outputs[0], sw.inputs["Switch"])
+    b.l.new(j.outputs[0], sw.inputs["False"]); b.l.new(real.outputs[0], sw.inputs["True"])
+    return sw.outputs[0]
 
 
 def smoke(b, group_ob, pts, shown):

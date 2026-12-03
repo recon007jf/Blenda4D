@@ -861,6 +861,140 @@ def test_cloner(em, grp):
     particles.sync(sc)
 
 
+def test_simple(em, grp):
+    """The simple setup. A Basic Emitter put under an object emits from it: from its Surface, Points, Polygon Centers
+    or Edges, out along the normal; Surface Density follows the brightness of the object's material texture or a
+    picked image (none where black). Objects put under an emitter are what its particles show: one each, in turn,
+    as instances sized by the particle's radius and turned along its flight (merged into one mesh in the viewport);
+    those particles draw no dot. Moved back out, the objects show again and the particles are dots again."""
+    from mathutils import Vector, Matrix
+    from mathutils.geometry import intersect_point_line
+    sc = bpy.context.scene
+    hidden = [o for k, o in particles.stages_of(grp, sc) if not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    bpy.context.view_layer.objects.active = None
+    e2 = next(o for o in make("pt_emitter") if o.get("b4d_type") == "pt_emitter")
+    check(e2.b4d_pe_group == grp, "a new emitter joins the group")
+    bpy.ops.mesh.primitive_plane_add(size=2.0, location=(0, 0, 1))
+    plane = bpy.context.object
+    plane.rotation_euler = (0.3, 0.0, 0.0)
+    e2.parent = plane
+    e2.b4d_pe_rate, e2.b4d_pe_per, e2.b4d_pe_life, e2.b4d_pe_speed, e2.b4d_pe_spread = 600.0, "SECOND", 0.0, 0.0, 0.0
+    e2.b4d_pe_osource, e2.b4d_pe_density = "SURFACE", "EVEN"
+    particles.sync(sc)
+    check(particles.host(e2) == plane, "an emitter under a polygon object emits from it")
+    bpy.context.view_layer.update()
+    mw = plane.matrix_world.copy()
+    verts = [mw @ v.co for v in plane.data.vertices]
+    centres = [mw @ f.center for f in plane.data.polygons]
+    edges = [(verts[e.vertices[0]], verts[e.vertices[1]]) for e in plane.data.edges]
+    normal = (mw.to_3x3() @ Vector((0, 0, 1))).normalized()
+
+    def pts():
+        play_to(10)
+        pc = cloud(grp)
+        return pc, [Vector(p) for p in attr(pc, "position")]
+    pc, ps = pts()
+    loc = [mw.inverted() @ p for p in ps]
+    check(pc.n > 100 and all(abs(q.z) < 1e-4 and abs(q.x) <= 1.0001 and abs(q.y) <= 1.0001 for q in loc),
+          f"Surface: on the object's face ({pc.n} particles, the object turned and moved)")
+    check(min(q.x for q in loc) < -0.5 and max(q.x for q in loc) > 0.5, "Density Even: over the whole face")
+    e2.b4d_pe_osource = "POINTS"; particles.sync(sc)
+    pc, ps = pts()
+    check(pc.n > 100 and all(min((p - v).length for v in verts) < 1e-4 for p in ps), "Points: at its points")
+    e2.b4d_pe_osource = "POLYCENTER"; particles.sync(sc)
+    pc, ps = pts()
+    check(pc.n > 100 and all(min((p - c).length for c in centres) < 1e-4 for p in ps), "Polygon Center: at the middle of its faces")
+    e2.b4d_pe_osource = "EDGES"; particles.sync(sc)
+    pc, ps = pts()
+
+    def on_edge(p):
+        for a, b2 in edges:
+            q, t = intersect_point_line(p, a, b2)
+            if -1e-4 <= t <= 1 + 1e-4 and (q - p).length < 1e-4:
+                return True
+        return False
+    check(pc.n > 100 and all(on_edge(p) for p in ps), "Edges: along its edges")
+    check(len({round(p.x, 2) for p in ps}) > 20, "anywhere along them, not only at the points")
+    e2.b4d_pe_osource, e2.b4d_pe_speed = "SURFACE", 100.0
+    particles.sync(sc)
+    pc, ps = pts()
+    vel = [Vector(v) for v in attr(pc, "velocity")]
+    check(all(v.normalized().dot(normal) > 0.999 for v in vel), "Direction Normal: out along the object's normal")
+    # Density from a texture: left half white, right half black (the plane's UVs run with its X)
+    img = bpy.data.images.new("half", 32, 32)
+    img.pixels[:] = [c for y in range(32) for x in range(32) for c in ((1.0, 1.0, 1.0, 1.0) if x < 16 else (0.0, 0.0, 0.0, 1.0))]
+    e2.b4d_pe_speed = 0.0
+    e2.b4d_pe_density, e2.b4d_pe_image = "TEXTURE", img
+    particles.sync(sc)
+    pc, ps = pts()
+    loc = [mw.inverted() @ p for p in ps]
+    check(pc.n > 100 and all(q.x < 0.1 for q in loc), f"Density Texture: only where the image is bright ({pc.n} particles, max x {max(q.x for q in loc):.3f})")
+    check(abs(pc.n - (600 * 10 / 30 + 1)) <= 2, f"and as many as the rate asks for ({pc.n})")
+    mat = bpy.data.materials.new("half"); mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    tx = mat.node_tree.nodes.new("ShaderNodeTexImage"); tx.image = img
+    mat.node_tree.links.new(tx.outputs["Color"], bsdf.inputs["Base Color"])
+    plane.data.materials.append(mat)
+    e2.b4d_pe_density = "MATERIAL"; particles.sync(sc)
+    pc, ps = pts()
+    check(pc.n > 100 and all((mw.inverted() @ p).x < 0.1 for p in ps), "Density Material: the object's own material texture does the same")
+    # objects under an emitter: its particles show them
+    e2.b4d_pe_speed, e2.b4d_pe_pradius = 100.0, 3.0
+    bpy.ops.mesh.primitive_cube_add(size=0.04); cube = bpy.context.object
+    bpy.ops.mesh.primitive_cone_add(radius1=0.02, depth=0.06); cone = bpy.context.object
+    for i, k in enumerate((cube, cone)):
+        k.parent = e2; k["b4d_om_order"] = i
+    particles.sync(sc)
+    check(particles.carried(e2) == [cube, cone], "objects under the emitter: its particles show them")
+    check(cube.display_type == "WIRE" and cube.hide_render, "and the objects themselves go to wireframe and out of renders")
+    play_to(10)
+    dg = bpy.context.evaluated_depsgraph_get()
+    geo = grp.evaluated_get(dg).evaluated_geometry()
+    pc = Snap(geo.pointcloud)
+    nverts = len(geo.mesh.vertices) if geo.mesh else 0
+    del geo
+    n_cube = sum(1 for i in attr(pc, "id") if i % 2 == 0)
+    check(nverts == n_cube * len(cube.data.vertices) + (pc.n - n_cube) * len(cone.data.vertices),
+          f"in the viewport: one merged mesh of a cube or cone per particle, in turn by id ({nverts} vertices, {pc.n} particles)")
+    check(all(r == 0 for r in attr(pc, "radius")), "those particles draw no dot")
+    check(all(abs(r - 0.03) < 1e-6 for r in attr(pc, "b4d_radius")), "and keep their own radius for what reads the group")
+    tree = grp.modifiers[particles.MOD].node_group
+    real = [nd for nd in tree.nodes if nd.bl_idname == "GeometryNodeRealizeInstances"]
+    for nd in real:
+        nd.mute = True                             # (renders keep them as instances: read them that way)
+    play_to(10)
+    geo = grp.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+    ip = geo.instances_pointcloud()
+    tr = ip.attributes.get("instance_transform")
+    mats = [Matrix(tr.data[i].value) for i in range(len(ip.points))]
+    del geo, ip
+    pc = cloud(grp)
+    parts = [(Vector(p), Vector(v)) for p, v in zip(attr(pc, "position"), attr(pc, "velocity"))]
+
+    def nearest(m):
+        return min(parts, key=lambda pv: (pv[0] - m.translation).length)
+    ok_pos = all((nearest(m)[0] - m.translation).length < 1e-5 for m in mats)
+    ok_rot = all((m.to_3x3().normalized() @ Vector((0, 0, 1))).dot(nearest(m)[1].normalized()) > 0.999 for m in mats)
+    ok_size = all(abs(s - 1.0) < 1e-4 for m in mats for s in m.to_scale())
+    check(len(mats) == pc.n and ok_pos, f"renders: one instance on each particle ({len(mats)} for {pc.n})")
+    check(ok_rot, "turned along its flight")
+    check(ok_size, "at its own size at the emitter's Radius")
+    cube.parent = None; cone.parent = None
+    particles.sync(sc)
+    check(cube.display_type != "WIRE" and not cube.hide_render, "moved out, the objects show again")
+    play_to(10)
+    check(all(r > 0 for r in attr(cloud(grp), "radius")), "and the particles are dots again")
+    for o in (cube, cone, e2, plane):
+        bpy.data.objects.remove(o)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
 def test_sim_settings(em, grp):
     """Project page, Simulation: Gravity pulls every particle down; Substeps work each frame out in smaller steps
     (emitters still make one frame's worth per frame, Kill's odds per second stay the same, Push still builds);
@@ -1069,6 +1203,7 @@ def main():
     test_conditions(em, grp)
     test_tracer(em, grp)
     test_cloner(em, grp)
+    test_simple(em, grp)
     test_sim_settings(em, grp)
     test_collide(em, grp)
     test_push(em, grp)

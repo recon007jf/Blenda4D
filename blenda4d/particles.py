@@ -125,7 +125,7 @@ def _tag_names(src, keys):
 
 def _selections(self, context, edit_text):
     """Point and Polygon Selections of the emitter's object: its true/false point and face attributes."""
-    src = self.b4d_pe_object
+    src = self.b4d_pe_object if kind(self) == MESH_EMITTER else host(self)
     if src is None or src.type != "MESH":
         return []
     names = [a.name for a in src.data.attributes if a.data_type == "BOOLEAN" and a.domain in ("POINT", "FACE")
@@ -135,7 +135,7 @@ def _selections(self, context, edit_text):
 
 def _maps(self, context, edit_text):
     """Vertex Maps of the emitter's object: its vertex groups."""
-    src = self.b4d_pe_object
+    src = self.b4d_pe_object if kind(self) == MESH_EMITTER else host(self)
     if src is None or src.type != "MESH":
         return []
     names = [g.name for g in src.vertex_groups] + _tag_names(src, ("VERTEX_MAP",))
@@ -205,6 +205,17 @@ def _props():
                                          description="Only from this Point or Polygon Selection (empty: the whole object)")
     O.b4d_pe_map = P.StringProperty(name="Vertex Map", default="", search=_maps, **rb,
                                     description="Fewer particles where the map is weaker, none where it is 0 (empty: even everywhere)")
+    # a Basic Emitter under an object emits from that object
+    O.b4d_pe_osource = P.EnumProperty(name="Emit From", items=[
+        ("SURFACE", "Surface", "Anywhere on its faces"),
+        ("POINTS", "Points", "At its points"),
+        ("POLYCENTER", "Polygon Center", "At the middle of its faces"),
+        ("EDGES", "Edges", "Anywhere along its edges")], default="SURFACE", **rb)
+    O.b4d_pe_density = P.EnumProperty(name="Density", items=[
+        ("MATERIAL", "Material", "Brighter where the object's material texture is brighter, none where it is black (even with no image texture)"),
+        ("TEXTURE", "Texture", "Brighter where the picked image is brighter, none where it is black, on the object's UVs"),
+        ("EVEN", "Even", "Evenly by area")], default="MATERIAL", **rb)
+    O.b4d_pe_image = P.PointerProperty(name="Texture", type=bpy.types.Image, description="The image whose brightness sets where particles are born", **rb)
     # Spline Emitter
     O.b4d_pe_spline = P.PointerProperty(name="Spline", type=bpy.types.Object, poll=lambda s, o: o.type == "CURVE" and kind(o) is None,
                                         description="The spline particles are made from", **rb)
@@ -353,7 +364,7 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
-         "b4d_pe_mdir", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
+         "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
          "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass",
          "b4d_pk_area", "b4d_pk_radius", "b4d_pk_size", "b4d_pk_chance", "b4d_ps_time", "b4d_ps_var", "b4d_ps_friction",
          "b4d_ps_axis", "b4d_ps_vector",
@@ -382,6 +393,49 @@ def _om_walk(scene):
             walk(o)
     walk(None)
     return out
+
+
+def host(e):
+    """The object a Basic Emitter sits under, which it then emits from (a polygon or procedural object), or None."""
+    p = e.parent if e is not None and kind(e) == EMITTER else None
+    if p is None or p.type != "MESH" or kind(p) is not None or p.get("b4d_internal"):
+        return None
+    return p
+
+
+def carried(e):
+    """The objects under an emitter: its particles show them (in turn), instead of dots and spheres."""
+    if e is None or kind(e) not in EMITTERS:
+        return []
+    from .managers import om_key
+    return sorted((c for c in e.children if kind(c) is None and not c.get("b4d_internal")
+                   and c.type in ("MESH", "CURVE", "SURFACE", "META", "FONT")), key=om_key)
+
+
+def host_image(e, h):
+    """The image a host emitter's Surface density reads: the picked one, or the first image texture on the object's
+    material (the one feeding Base Color first); None: even."""
+    if e.b4d_pe_osource != "SURFACE" or e.b4d_pe_density == "EVEN":
+        return None
+    if e.b4d_pe_density == "TEXTURE":
+        return e.b4d_pe_image
+    for slot in h.material_slots:
+        m = slot.material
+        if m is None or not m.use_nodes or m.node_tree is None:
+            continue
+        imgs = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None]
+        base = [n for n in imgs if any(l.to_socket.name == "Base Color" for o in n.outputs for l in o.links)]
+        if base or imgs:
+            return (base or imgs)[0].image
+    return None
+
+
+def uv_name(h):
+    uv = h.data.uv_layers
+    if not len(uv):
+        return None
+    act = next((u for u in uv if u.active_render), uv.active)
+    return act.name if act else uv[0].name
 
 
 def _owner_group(ob):
@@ -420,6 +474,11 @@ def _signature(group, stages):
         extra = ""
         if k == EMITTER:
             extra = f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_shape}:{o.b4d_pe_direction}:{o.b4d_pe_color_mode}"
+            h = host(o)
+            if h is not None:
+                img = host_image(o, h)
+                extra += (f":on {h.name}:{o.b4d_pe_osource}:{o.b4d_pe_density}:{o.b4d_pe_mdir}:{img.name if img else ''}:"
+                          f"{uv_name(h)}:{o.b4d_pe_restrict}:{o.b4d_pe_map}")
         elif k == MESH_EMITTER:
             src = o.b4d_pe_object
             extra = (f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_source}:{o.b4d_pe_mdir}:{o.b4d_pe_color_mode}:"
@@ -433,6 +492,8 @@ def _signature(group, stages):
                 f"{c.name}{'+' if pn.pushable(c) else ''}" for c in pn.colliders(group.users_scene[0] if group.users_scene else bpy.context.scene))
         elif k == "pt_kill":
             extra = o.b4d_pk_area
+        if k in EMITTERS:
+            extra += "|shows " + ",".join(c.name for c in carried(o))
         conds = pn.conditions_above(o) if k not in EMITTERS else []
         if conds:
             from . import moclone_fx
@@ -480,8 +541,31 @@ def sync(scene):
             if (mod is None or mod.node_group is None or mod.node_group.get("b4d_owner") != g.name
                     or list(g.get("b4d_pt_sig", [])) != _signature(g, stages)):
                 rebuild(g, scene)
+        _carry(scene)
     finally:
         _busy[0] = False
+
+
+def _carry(scene):
+    """Objects under an emitter are what its particles show: they go to wireframe and out of renders (as a Cloner's
+    children do), and come back when moved out."""
+    keep = set()
+    for e in scene.objects:
+        if kind(e) in EMITTERS and enabled(e):
+            for c in carried(e):
+                keep.add(c.name)
+                if "b4d_pt_carried" not in c:
+                    c["b4d_pt_carried"] = {"display": c.display_type, "render": int(c.hide_render)}
+                    c.display_type = "WIRE"
+                    c.hide_render = True
+    for o in scene.objects:
+        if "b4d_pt_carried" in o and o.name not in keep:
+            try:
+                display, render = str(o["b4d_pt_carried"].get("display", "TEXTURED")), bool(o["b4d_pt_carried"].get("render", 0))
+            except (TypeError, AttributeError):
+                display, render = "TEXTURED", False
+            del o["b4d_pt_carried"]
+            o.display_type, o.hide_render = display, render
 
 
 @bpy.app.handlers.persistent
@@ -694,9 +778,26 @@ def page_emission(col, ob):
         r = c.column(align=True); r.prop(ob, "b4d_pe_thick"); r.prop(ob, "b4d_pe_thick_var")
         if ob.b4d_pe_spline is None:
             _wrapped(c, "Pick the spline to emit from (or select it before making the Spline Emitter)")
+    elif host(ob) is not None:
+        c.label(text=f"Emits from {host(ob).name}", icon="OUTLINER_OB_MESH")
+        _seg(c, ob, "b4d_pe_osource", "Emit From")
+        if ob.b4d_pe_osource == "SURFACE":
+            _seg(c, ob, "b4d_pe_density", "Density")
+            if ob.b4d_pe_density == "TEXTURE":
+                c.template_ID(ob, "b4d_pe_image", open="image.open")
+            if ob.b4d_pe_density != "EVEN":
+                if uv_name(host(ob)) is None:
+                    _wrapped(c, "The object has no UVs: particles are spread evenly")
+                elif host_image(ob, host(ob)) is None:
+                    _wrapped(c, "No image texture on the object's material: particles are spread evenly"
+                             if ob.b4d_pe_density == "MATERIAL" else "Pick an image: until then particles are spread evenly")
+        c.prop(ob, "b4d_pe_restrict", icon="FACESEL")
+        c.prop(ob, "b4d_pe_map", icon="GROUP_VERTEX")
     else:
         c.prop(ob, "b4d_pe_shape")
-    if kind(ob) in (MESH_EMITTER, SPLINE_EMITTER):
+    if carried(ob):
+        c.label(text="Particles show " + ", ".join(o.name for o in carried(ob)), icon="OUTLINER_OB_GROUP_INSTANCE")
+    if kind(ob) in (MESH_EMITTER, SPLINE_EMITTER) or host(ob) is not None:
         pass
     elif ob.b4d_pe_shape in ("RECTANGLE", "CUBE"):
         s = c.column(align=True)
@@ -732,7 +833,7 @@ def page_properties(col, ob):
         r = c.column(align=True); r.prop(ob, "b4d_pe_life"); r.prop(ob, "b4d_pe_life_var", text="Lifetime Variance")
     if _section(c, ob, "vel", "Velocity"):
         r = c.column(align=True); r.prop(ob, "b4d_pe_speed"); r.prop(ob, "b4d_pe_speed_var", text="Speed Variance")
-        if kind(ob) == MESH_EMITTER:
+        if kind(ob) == MESH_EMITTER or host(ob) is not None:
             c.prop(ob, "b4d_pe_mdir")
             if ob.b4d_pe_mdir == "NORMAL":
                 c.prop(ob, "b4d_pe_spread")
@@ -952,7 +1053,10 @@ def _with_scope(page):
 # --- viewport: the emitter's shape and its direction ---------------------------------------------------------------
 
 def emitter_lines(ob):
-    """Line pairs for the emitter's shape and an arrow along its emission axis, in Blender space."""
+    """Line pairs for the emitter's shape and an arrow along its emission axis, in Blender space (none for an emitter
+    under an object: it emits from that object, not its own shape)."""
+    if host(ob) is not None:
+        return []
     m = ob.matrix_world
     cm = 0.01
     shape = ob.b4d_pe_shape
