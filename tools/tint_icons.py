@@ -47,6 +47,7 @@ COLOURS = {
     "model": "#f5b355",                                                   # the Modeling tab's commands: orange
     "mesh_tools": "#b3b3b3",                                              # tool column accents: grey
 }
+SVG_ALIAS = {"x": "panel_close"}    # icons whose SVG file has another name in Blender's source
 AXIS = {"x": "#e0605f", "y": "#7fcb6f", "z": "#5f88d8"}
 LETTER = "#d1d1d1"
 
@@ -343,7 +344,7 @@ def main():
         if not colour:
             continue
         for icon in icons:
-            svg = svg_source(icon.lower())
+            svg = svg_source(SVG_ALIAS.get(icon.lower(), icon.lower()))
             if svg is None:
                 missing.append(icon)
                 continue
