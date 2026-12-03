@@ -24,7 +24,9 @@ from . import gen_caps as gc
 from .primitives import _math, _cm
 
 MODES = [("Object", 0), ("Linear", 1), ("Radial", 2), ("Grid", 3), ("Honeycomb", 4)]
-CLONES = [("Iterate", 0), ("Random", 1)]          # Blend and Sort come with Modify Clone on the effectors
+CLONES = [("Iterate", 0), ("Random", 1)]          # Blend and Sort are added by moclone_modify.py
+CLONE_STEPS = []      # fn(nodes, links, o, n_children, geo) -> geo, after the effectors and before the clones are made
+PICK_ATTRS = []       # point attributes (INT) holding the child for each Clones entry after Iterate and Random
 PLANES = [("XY", 0), ("ZY", 1), ("XZ", 2)]
 PER = [("Per Step", 0), ("End Point", 1)]
 STEP_MODES = [("Single Value", 0), ("Cumulative", 1)]
@@ -403,7 +405,7 @@ def _pick(nodes, links, o, n_children, geo):
     i = _attr(nodes, "b4d_index", "INT")
     it = _math(nodes, "FLOORED_MODULO", i, n_children, links)
     rnd = _rand(nodes, links, 0, n_children - 1, i, o["Seed"], typ="INT")
-    return gc.index_switch(nodes, links, "INT", o["Clones"], [it, rnd])
+    return gc.index_switch(nodes, links, "INT", o["Clones"], [it, rnd] + [_attr(nodes, a, "INT") for a in PICK_ATTRS])
 
 
 CLONE_COLOR = "Clone Color"
@@ -458,6 +460,8 @@ def build_cloner(nodes, links, o, kids, effect=None):
     g2i = nodes.new("GeometryNodeGeometryToInstance")
     for g in reversed(shapes):                                   # the socket keeps the last link first
         links.new(g, g2i.inputs[0])
+    for step in CLONE_STEPS:
+        geo = step(nodes, links, o, len(shapes), geo)
     inst = nodes.new("GeometryNodeInstanceOnPoints")
     links.new(geo, inst.inputs["Points"]); links.new(g2i.outputs[0], inst.inputs["Instance"])
     inst.inputs["Pick Instance"].default_value = True
