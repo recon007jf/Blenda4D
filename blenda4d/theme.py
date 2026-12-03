@@ -258,6 +258,12 @@ def _modern(th, ui):
     _fit(ui.wcol_menu_item, "inner_sel", M_PILL)
     _fit(ui.wcol_box, "inner", (0.165, 0.165, 0.165, 1.0))   # boxes (lists, hints): a soft card, rounded
     _fit(ui.wcol_box, "roundness", 0.3)
+    sq = ui.wcol_pie_menu                               # square tiles: Blenda draws no pie menus, so their style is the
+    _fit(sq, "roundness", 0.0)                          # Asset Browser's picture tiles (a picture keeps straight corners)
+    _fit(sq, "inner", M_PUSH)
+    _fit(sq, "inner_sel", M_PILL)
+    _fit(sq, "text", M_TEXT)
+    _fit(sq, "text_sel", (1.0, 1.0, 1.0))
     _fit(ui.wcol_tooltip, "inner", M_FIELD)
     _fit(ui.wcol_tooltip, "roundness", 0.35)
     _fit(ui, "widget_text_cursor", M_ACCENT[:3])

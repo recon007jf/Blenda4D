@@ -260,9 +260,12 @@ def _draw_home(right, context):
     tile = (_inset(context)[1] * (1 - SPLIT) - 2 * 8 * unit / 20) / 2 - unit * 0.5   # one tile's width in pixels
     # every tile keeps its icon only while every name still fits beside one (Blender pads text and icon 1.75 units)
     icons = all(menus._text_width(label) + unit * 1.75 <= tile for _i, label, _t in HOME)
+    from .style import is_modern
     for icon, label, tab in HOME:
         c = grid.column(align=True)
         c.scale_y = 3.0
+        if is_modern():
+            c.emboss = "PIE_MENU"       # Modern: a tile that will hold a picture keeps square corners (theme.SQUARE)
         c.operator("blenda4d.ab_show", text=label, icon=icon if icons else "NONE").tab = tab
     _st["geom"] = None
 
