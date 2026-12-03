@@ -198,17 +198,38 @@ def octane_off():
 
 
 AWAY = [lambda: ev("MOUSEMOVE", "NOTHING", 600, 500)]          # no tooltip over the shot
-cx, cy = (int(v) for v in os.environ.get("B4D_CYCLES_AT", "1195,94").split(","))
-ox, oy = (int(v) for v in os.environ.get("B4D_OCTANE_AT", "1236,94").split(","))
+def bar_at(env, x_full):
+    """A right-hand command bar button: x_full is where it sat (from the window's left, y from the top) in a bar
+    drawn at its full zoom (1.726); the Modern bar is drawn smaller, right-aligned, so the button is that much nearer
+    the bar's right end. Or the place given in env."""
+    if os.environ.get(env):
+        return tuple(int(v) for v in os.environ[env].split(","))
+    from blenda4d import bars, fitzoom
+    _a, r = bars._palette_region(win())
+    k = fitzoom.zoom_of(r) / 1.726
+    right = r.x + r.width
+    return int(right - (right - x_full) * k), int(H - (r.y + r.height / 2))
+
+
+def click_at(env, x_full):
+    def move():
+        x, y = bar_at(env, x_full)
+        ev("MOUSEMOVE", "NOTHING", x, y)
+
+    def press():
+        x, y = bar_at(env, x_full)
+        ev("LEFTMOUSE", "PRESS", x, y)
+        ev("LEFTMOUSE", "RELEASE", x, y)
+    return [move, press]
 PLAN += [hint_on] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_hint"), hint_off]
 PLAN += [octane_on] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_engines")]
 def frame30():
     bpy.context.scene.frame_current = 30                       # the playhead away from the start, for the picture
 
 
-PLAN += click(cx, cy) + [lambda: None, engine_is("CYCLES", "clicking Cycles in the command bar renders with Cycles"),
+PLAN += click_at("B4D_CYCLES_AT", 1195) + [lambda: None, engine_is("CYCLES", "clicking Cycles in the command bar renders with Cycles"),
                          frame30] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_cycles")]
-PLAN += click(ox, oy) + [lambda: None, engine_is("CYCLES", "Octane without the Octane add-on changes nothing")]
+PLAN += click_at("B4D_OCTANE_AT", 1236) + [lambda: None, engine_is("CYCLES", "Octane without the Octane add-on changes nothing")]
 PLAN += [octane_off] + AWAY + [lambda: None, lambda: None, lambda: shot("modern_no_engines")]
 
 
@@ -246,8 +267,30 @@ def moved():
     bpy.ops.ed.undo_push(message="Move")
 
 
-ux, uy = (int(v) for v in os.environ.get("B4D_UNDO_AT", "36,94").split(","))
-PLAN += [moved, lambda: None] + click(ux, uy) + [lambda: None, lambda: None, lambda: check(
+def undo_at():
+    """The Undo button's middle in window pixels, from the command bar's own layout (its place moves with the
+    gripper and the bar's size), or B4D_UNDO_AT."""
+    if os.environ.get("B4D_UNDO_AT"):
+        return tuple(int(v) for v in os.environ["B4D_UNDO_AT"].split(","))
+    from blenda4d import bars
+    _a, r, cells = bars.palette_cells(bpy.context.window_manager.windows[0])
+    x0, y0, x1, y1, _i = next(c for c in cells if c[4] == "undo")
+    return int(r.x + (x0 + x1) / 2), int(H - (r.y + (y0 + y1) / 2))
+
+
+def click_undo():
+    x, y = undo_at()
+    print("B4D MODERN undo at", x, y, flush=True)
+    ev("MOUSEMOVE", "NOTHING", x, y)
+
+
+def press_undo():
+    x, y = undo_at()
+    ev("LEFTMOUSE", "PRESS", x, y)
+    ev("LEFTMOUSE", "RELEASE", x, y)
+
+
+PLAN += [moved, lambda: None, click_undo, press_undo] + [lambda: None, lambda: None, lambda: check(
     "clicking Undo in the command bar undoes the move (x %.2f, was %.2f)" % (bpy.data.objects["Cube"].location.x, _keep["x"]),
     abs(bpy.data.objects["Cube"].location.x - _keep["x"]) < 1e-4)]
 PLAN += [lambda: print("B4D MODERN END", flush=True)]
