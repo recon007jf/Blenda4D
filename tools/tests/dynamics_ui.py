@@ -149,6 +149,32 @@ def frame_view():
             a.spaces.active.shading.type = "SOLID"
 
 
+def make_cloner():
+    """A Cloner of a small cube, 3 m up, with a Rigid Body tag from the Object Manager's tag command, and a launch."""
+    for o in list(bpy.data.objects):
+        if o.type in ("MESH", "EMPTY") and o.name not in ("Camera",):
+            bpy.data.objects.remove(o)
+    with bpy.context.temp_override(window=W()):
+        bpy.ops.mesh.primitive_cube_add(size=0.5)
+        bpy.ops.blenda4d.add_kind(kind="cloner")
+    gen = bpy.context.view_layer.objects.active
+    gen.name = "Cloner"
+    gen.location.z = 3.0
+    tag("Cloner", "RIGID")
+    b = gen.b4d_body
+    b.use_velocity, b.local_velocity, b.direction, b.speed = True, False, (1.0, 0.0, 1.0), 6.0
+    from blenda4d import moclone_dyn
+    check(len(moclone_dyn.bodies(gen)) >= 2, "each clone is a body")
+    redraw()
+
+
+def cloner_fell():
+    from blenda4d import moclone_dyn
+    zs = [o.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.translation.z
+          for o in moclone_dyn.bodies(bpy.data.objects["Cloner"])]
+    check(min(zs) < 1.0, f"playing, the clones fly and fall ({[round(z, 2) for z in zs]})")
+
+
 def finish():
     print("B4D RESULT", "all passed" if not FAIL else f"{len(FAIL)} failed: {FAIL}", flush=True)
 
@@ -176,6 +202,11 @@ steps += [lambda: ui.select("Floor"), *N(12), *click_steps("Floor", "COLLIDER"),
           lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLIDER"), *N(),
           lambda: modern(True), *N(3), lambda: ui.shot("dyn_rigid_collision_modern"), lambda: modern(False), *N(),
           ]
+steps += [make_cloner, frame_view, lambda: ui.select("Cloner"), *N(12), *click_steps("Cloner", "RIGID"), *N(),
+          lambda: subject("Cloner", "RIGID"), lambda: tab("DYNAMICS"), *N(4), lambda: ui.shot("dyn_cloner_dynamics"),
+          lambda: tab("COLLIDER"), *N(4), lambda: ui.shot("dyn_cloner_collider")] + [step] * 40 + \
+    [*N(3), cloner_fell, lambda: ui.shot("dyn_cloner_played"),
+     lambda: bpy.context.scene.frame_set(bpy.context.scene.frame_start)]
 for pid in ("dyn_stack", "dyn_pillow", "dyn_cloth"):
     steps += [lambda pid=pid: preset(pid), frame_view, *N(3), lambda pid=pid: ui.shot(f"{pid}_start")] + [step] * 70 + \
         [*N(3), lambda pid=pid: ui.shot(f"{pid}_played")]

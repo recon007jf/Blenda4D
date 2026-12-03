@@ -39,8 +39,17 @@ _busy = [False]
 def _changed(self, context):
     ob = self.id_data
     if isinstance(ob, bpy.types.Object) and not _busy[0]:
-        sync(ob, context.scene)
+        if is_cloner(ob):                         # a Cloner's tag: every clone body takes the new settings
+            from . import moclone_dyn
+            moclone_dyn.refresh(ob)
+        else:
+            sync(ob, context.scene)
         _keep_page(context, ob)
+
+
+def is_cloner(ob):
+    """A Cloner with a Rigid Body or Collider tag: each clone is a body, set up from the Cloner's tag."""
+    return ob is not None and ob.get("b4d_type") == "cloner" and ob.get("b4d_dyn") in ("ACTIVE", "PASSIVE")
 
 
 def _vgroups(self, context, edit_text):
@@ -443,8 +452,9 @@ def _volume(ob):
     return v
 
 
-def mass_of(ob, scene):
-    b = ob.b4d_body
+def mass_of(ob, scene, b=None):
+    """kg; b: the tag's settings when they are not ob's own (a clone body reads its Cloner's)."""
+    b = b or ob.b4d_body
     if b.role == "CLOTH":
         return max(b.c_mass, 0.001)
     if b.mass_use == "MASS":
@@ -526,9 +536,9 @@ def _peak(ob, scene):
     return (best, v) if v.length > 1e-6 else None
 
 
-def launch_vector(ob, frame=None):
-    """Custom Initial Velocity as a world vector (m/s)."""
-    b = ob.b4d_body
+def launch_vector(ob, frame=None, b=None):
+    """Custom Initial Velocity as a world vector (m/s); b as in mass_of."""
+    b = b or ob.b4d_body
     from . import moclone_dyn
     m = moclone_dyn.matrix_at(ob, frame if frame is not None else bpy.context.scene.frame_start)
     if b.shoot_at is not None:
@@ -583,7 +593,7 @@ def _sync_start(ob, b, scene, rb, mass):
             rb.keyframe_insert("kinematic", frame=start + 1)
             _constant(ob, "rigid_body.kinematic")
     if b.use_velocity:
-        v = v + launch_vector(ob, start)
+        v = v + launch_vector(ob, start, b)
     if v.length < 1e-6 or not b.enabled:
         _drop_kick(ob)
         return
@@ -650,7 +660,7 @@ def _sync_rigid(ob, b, scene):
     rb.use_margin = True
     margin = b.search_radius * (b.mesh_margin / 100.0 if shape == "MESH" and not collider else 1.0)
     rb.collision_margin = max(margin, 0.0) if not collider else 0.0
-    mass = mass_of(ob, scene) if not collider else 1.0
+    mass = mass_of(ob, scene, b) if not collider else 1.0
     rb.mass = mass
     bounce = b.k_bounce if collider else b.bounce
     friction = b.k_friction if collider else b.friction
@@ -939,7 +949,8 @@ def _sync_rigid_forces(scene):
     w = scene.rigidbody_world
     if w is None:
         return
-    bodies = [o for o in scene.objects if tagged(o) and o.b4d_body.role == "RIGID"]
+    bodies = [o for o in scene.objects if (tagged(o) and o.b4d_body.role == "RIGID") or
+              (is_cloner(o) and o.get("b4d_dyn") == "ACTIVE")]
     inc = [o for o in bodies if o.b4d_body.use_forces == "INCLUDE"]
     exc = {n for o in bodies if o.b4d_body.use_forces == "EXCLUDE" for n in forces_list(o)}
     if not inc and not exc:
@@ -1034,7 +1045,15 @@ def add(context, ob, key):
         if key not in ("RIGID", "COLLIDER") or has(ob, key):
             return False
         from . import moclone_dyn
+        _busy[0] = True
+        try:
+            _preset(ob.b4d_body, key)
+            ob["b4d_dyn_adopted"] = True              # its settings are the tag's own from the start
+        finally:
+            _busy[0] = False
         moclone_dyn.tag(context, ob, "ACTIVE" if key == "RIGID" else "PASSIVE")
+        if key == "RIGID":
+            ensure_gravity(context)
         return True
     if ob.type != "MESH" or key_of(ob) == key:
         return False
@@ -1127,11 +1146,17 @@ COLLIDER_TABS = [("BASIC", "Basic", ""), ("TAG", "Tag", "")]
 TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS)]
 
 
+# Rows a Cloner's tag leaves out (its own Trigger stands in for Trigger; the rest have no meaning per clone, or cloth
+# does not meet clone colliders)
+CLONER_HIDE = {"trigger", "merge_level", "use_deformed", "k_side", "k_open", "k_thickness", "k_position"}
+_cloner_page = [False]
+
+
 def _row(col, b, name, show=True, active=True, indent=False, **kw):
     """One row as its spec says; a row Blender can't do is hidden (every row on the page does something; the hidden
     ones are listed in the mapping notes, and come back by setting ok on their spec)."""
     spec = SPEC[name]
-    if not show or not spec[5]:
+    if not show or not spec[5] or (_cloner_page[0] and name in CLONER_HIDE):
         return None
     r = col.row()
     if indent:
@@ -1205,16 +1230,18 @@ def _basic_rows(col, ob, b, key):
 
 
 def page(col, ob, key):
-    if ob.get("b4d_type") == "cloner":
-        from . import moclone_dyn
-        moclone_dyn.page(col, ob)
+    cloner = is_cloner(ob)
+    if cloner:
+        key = "RIGID" if ob["b4d_dyn"] == "ACTIVE" else "COLLIDER"      # (its settings: moclone_dyn.adopt_old)
+    elif ob.get("b4d_type") == "cloner":
         return
-    if not tagged(ob):                            # Blender's own rigid body or cloth: show it as ours from now on
+    if not cloner and not tagged(ob):                            # Blender's own rigid body or cloth: show it as ours from now on
         col.operator("blenda4d.dyn_adopt", text="Use the Full Settings", icon=NEW_TAGS.get(key, ("",) * 3)[2]
                      or "PHYSICS").name = ob.name
         return
     b, wm, sc = ob.b4d_body, bpy.context.window_manager, bpy.context.scene
-    tabs = {"RIGID": RIGID_TABS, "COLLIDER": COLLIDER_TABS}.get(b.role, CLOTH_TABS)
+    role = key if cloner else b.role
+    tabs = {"RIGID": RIGID_TABS, "COLLIDER": COLLIDER_TABS}.get(role, CLOTH_TABS)
     tab = wm.b4d_dyn_tab if wm.b4d_dyn_tab in [t[0] for t in tabs] else "BASIC"
     grid = col.grid_flow(row_major=True, columns=4 if len(tabs) > 6 else len(tabs), even_columns=True, align=True)
     grid.use_property_split = False                       # tab buttons, not label + value rows
@@ -1224,9 +1251,17 @@ def page(col, ob, key):
         else:
             grid.prop_enum(wm, "b4d_dyn_tab", t, text=label)
     col.separator()
+    _cloner_page[0] = cloner
+    try:
+        _page_rows(col, ob, b, sc, tab, key, cloner, role)
+    finally:
+        _cloner_page[0] = False
+
+
+def _page_rows(col, ob, b, sc, tab, key, cloner, role):
     if tab == "BASIC":
         _basic_rows(col, ob, b, key)
-    elif b.role == "COLLIDER":
+    elif role == "COLLIDER":
         _row(col, b, "enabled", text="Use Collider")
         _row(col, b, "k_shape")
         _row(col, b, "k_accuracy", show=b.k_shape == "HULL")
@@ -1234,21 +1269,25 @@ def page(col, ob, key):
         _row(col, b, "k_friction")
         _row(col, b, "k_sticky")
         _row(col, b, "k_side")
-        _heading(col, "Preprocess")
+        if b.k_shape == "MESH" and not cloner:      # its rows are for a mesh shape, and cloth meets no clone
+            _heading(col, "Preprocess")
         _row(col, b, "k_open", show=b.k_shape == "MESH")
         _row(col, b, "k_thickness", show=b.k_shape == "MESH", active=b.k_open != "OFF")
         _row(col, b, "k_position", show=b.k_shape == "MESH", active=b.k_open != "OFF")
         _row(col, b, "k_liquid_only", show=b.k_shape == "MESH")
         _heading(col, "Exclude Polygons", "k_draw_exclude")        # its Set / Clear / Show buttons: hidden too
         _row(col, b, "k_draw_exclude")
-    elif b.role == "RIGID":
-        _rigid_page(col, ob, b, sc, tab)
+    elif role == "RIGID":
+        _rigid_page(col, ob, b, sc, tab, cloner)
     else:
         _cloth_page(col, ob, b, sc, tab)
 
 
-def _rigid_page(col, ob, b, sc, tab):
+def _rigid_page(col, ob, b, sc, tab, cloner=False):
     if tab == "DYNAMICS":
+        if cloner:                                # the clones' Trigger, with the field-driven starts
+            from . import moclone_dyn
+            moclone_dyn.trigger_rows(col, ob)
         _row(col, b, "trigger")
         _row(col, b, "trigger_speed", show=b.trigger == "COLLISION")
         _row(col, b, "use_velocity")
@@ -1266,6 +1305,8 @@ def _rigid_page(col, ob, b, sc, tab):
         _row(col, b, "damping_override")
         _row(col, b, "linear_damping", active=b.damping_override)
         _row(col, b, "angular_damping", active=b.damping_override)
+        if cloner:
+            return
         _heading(col, "Init State")
         col.label(text=f"Init State: {'Set' if ob.get('b4d_dyn_initial') is not None else 'Not set'}")
         r = col.row(align=True)
@@ -1290,7 +1331,13 @@ def _rigid_page(col, ob, b, sc, tab):
         _row(col, b, "custom_center")
         _row(col, b, "center", indent=True, show=b.custom_center)
         r = col.row()                            # a read-out, shown at full strength
-        r.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
+        if cloner:
+            from . import moclone_dyn
+            bs = moclone_dyn.bodies(ob)
+            if bs:
+                r.label(text=f"Mass now: {mass_of(bs[0], sc, b):,.2f} kg a clone")
+        else:
+            r.label(text=f"Mass now: {mass_of(ob, sc):,.2f} kg")
     elif tab == "FORCES":
         _row(col, b, "follow_pos")
         _row(col, b, "follow_pos_damp", indent=True)
@@ -1389,6 +1436,9 @@ def _world_changed(self, context):
     for ob in sc.objects:
         if tagged(ob):
             sync(ob, sc)
+        elif is_cloner(ob):
+            from . import moclone_dyn
+            moclone_dyn.refresh(ob)
 
 
 _SCENE = [
@@ -1761,6 +1811,61 @@ def _on_load(*_args):
                 _sync_view(ob, ob.b4d_body, sc)
 
 
+# --- Draw (Dynamics tab): the launch speed as an arrow, at the start frame -----------------------------------------------
+_handle = [None]
+
+
+def launches(scene):
+    """[(from, to)] in the world: each body with Custom Initial Velocity and Draw on, an arrow a quarter second long."""
+    if scene.frame_current != frame_range(scene)[0]:
+        return []
+    out = []
+    for ob in scene.objects:
+        if tagged(ob):
+            b, obs = ob.b4d_body, [ob]
+        elif is_cloner(ob) and ob.get("b4d_dyn") == "ACTIVE":
+            from . import moclone_dyn
+            b, obs = ob.b4d_body, moclone_dyn.bodies(ob)[:500]
+        else:
+            continue
+        if b.role != "RIGID" or not (b.enabled and b.use_velocity and b.draw):
+            continue
+        for o in obs:
+            p = o.matrix_world.translation
+            out.append((p.copy(), p + launch_vector(o, None, b) * 0.25))
+    return out
+
+
+def _draw_launch():
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    ctx = bpy.context
+    if ctx.scene is None:
+        return
+    lines = launches(ctx.scene)
+    if not lines:
+        return
+    pts = []
+    for a, z in lines:
+        pts += [a, z]
+        d = z - a
+        if d.length > 1e-6:                              # two barbs at the tip
+            side = d.cross(Vector((0.0, 0.0, 1.0)))
+            if side.length < 1e-6:
+                side = d.cross(Vector((1.0, 0.0, 0.0)))
+            side = side.normalized() * d.length * 0.12
+            for s_ in (side, -side):
+                pts += [z, z - d * 0.2 + s_]
+    sh = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
+    batch = batch_for_shader(sh, "LINES", {"pos": [tuple(p) for p in pts]})
+    gpu.state.blend_set("ALPHA")
+    sh.uniform_float("viewportSize", gpu.state.viewport_get()[2:])
+    sh.uniform_float("lineWidth", 2.0)
+    sh.uniform_float("color", (1.0, 0.8, 0.1, 1.0))
+    batch.draw(sh)
+    gpu.state.blend_set("NONE")
+
+
 def register():
     from . import om_menu, tag_pages
     for c in classes:
@@ -1796,11 +1901,16 @@ def register():
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
     from . import dynamics_presets
     dynamics_presets.register()
+    if _handle[0] is None and not bpy.app.background:
+        _handle[0] = bpy.types.SpaceView3D.draw_handler_add(_draw_launch, (), "WINDOW", "POST_VIEW")
 
 
 def unregister():
     from . import dynamics_presets, om_menu, tag_pages
     dynamics_presets.unregister()
+    if _handle[0] is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_handle[0], "WINDOW")
+        _handle[0] = None
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
