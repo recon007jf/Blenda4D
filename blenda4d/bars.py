@@ -697,7 +697,7 @@ CREATE_GROUPS = (
                    ("Gravity", "FORCE_FORCE"), ("Wind", "FORCE_WIND"), ("Turbulence", "FORCE_TURBULENCE"), ("Rotation", "FORCE_VORTEX"),
                    ("Attractor", "FORCE_MAGNETIC"), ("Field Force", "FORCE_HARMONIC"), ("Friction", "FORCE_DRAG"),
                    ("Color Mapper", "COLOR"), ("Data Mapper", "FCURVE"), ("Spin", "DRIVER_ROTATIONAL_DIFFERENCE"),
-                   ("Kill", "X"), ("Collide", "MOD_PHYSICS"))]),
+                   ("Kill", "X"), ("Collide", "MOD_PHYSICS"), ("Time Condition", "TIME"), ("Field Condition", "MOD_MASK"))]),
     None,
     ("environment", [(n, i, None, {}) for n, i in (("Sky", "WORLD"), ("Floor", "MESH_PLANE"), ("Background", "IMAGE_BACKGROUND"))]),
     ("camera", [("Camera", "OUTLINER_OB_CAMERA", "object.camera_add", {})]),

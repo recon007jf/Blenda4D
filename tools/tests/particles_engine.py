@@ -586,6 +586,93 @@ def test_forces(em, grp):
     particles.sync(sc)
 
 
+def test_conditions(em, grp):
+    """A force made with a Condition selected goes under it and acts only on the particles it passes: Time Condition
+    by age or by frame, Invert, Field Condition by its fields; a Condition turned off turns off what is under it."""
+    from mathutils import Vector
+    from blenda4d import moclone_fx_ui
+    try:
+        moclone_fx_ui.register()
+    except Exception:
+        pass
+    sc = bpy.context.scene
+    saved = {k: getattr(em, k) for k in ("b4d_pe_shape", "b4d_pe_rate", "b4d_pe_per", "b4d_pe_life", "b4d_pe_speed", "b4d_pe_spread", "b4d_pe_direction")}
+    hidden = [o for k, o in particles.stages_of(grp, sc) if o != em and not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    em.b4d_pe_shape, em.b4d_pe_rate, em.b4d_pe_per, em.b4d_pe_life, em.b4d_pe_speed = "POINT", 300.0, "SECOND", 0.0, 0.0
+    em.b4d_pe_spread, em.b4d_pe_direction = 0.0, "AXIS"
+
+    def pick(o):
+        for x in bpy.context.view_layer.objects:
+            x.select_set(False)
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+
+    def snap():
+        pc = cloud(grp)
+        return [Vector(p) for p in attr(pc, "position")], [Vector(v) for v in attr(pc, "velocity")], attr(pc, "age")
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    tc = next(o for o in make("pt_timecondition") if o.get("b4d_type") == "pt_timecondition")
+    tc.b4d_pt_from, tc.b4d_pt_to = 0, 15
+    pick(tc)
+    gv = next(o for o in make("pt_gravity") if o.get("b4d_type") == "pt_gravity")
+    check(gv.parent == tc, "Gravity made with the Time Condition selected goes under it")
+    check(("pt_timecondition", tc) not in particles.stages_of(grp, sc) and ("pt_gravity", gv) in particles.stages_of(grp, sc),
+          "the Condition is not a stage itself; what is under it is")
+    play_to(60)
+    pos, vel, age = snap()
+    old = [v.length for v, a in zip(vel, age) if a > 25 / 30]
+    check(old and 9.81 * 15 / 30 < min(old) and max(old) < 9.81 * 17 / 30,
+          f"Age 0 to 15: gravity pulls each particle only in its first 16 frames ({min(old):.2f} to {max(old):.2f} m/s)")
+    tc.b4d_pt_invert = True
+    play_to(60)
+    pos, vel, age = snap()
+    check(all(v.length < 1e-6 for v, a in zip(vel, age) if a < 15 / 30), "Invert: the young ones are left alone instead")
+    check(any(v.length > 0.1 for v in vel), "and the older ones fall")
+    tc.b4d_pt_invert, tc.b4d_pt_mode, tc.b4d_pt_from, tc.b4d_pt_to = False, "FRAME", 30, 1000
+    particles.sync(sc)
+    play_to(25)
+    check(all(v.length < 1e-6 for v in snap()[1]), "Frame 30 to 1000: nothing falls before frame 30")
+    play_to(40)
+    check(any(v.length > 0.1 for v in snap()[1]), "and they fall after it")
+    tc.hide_viewport = True
+    check(("pt_gravity", gv) not in particles.stages_of(grp, sc), "a Condition turned off turns off what is under it")
+    for o in (gv, tc):
+        bpy.data.objects.remove(o)
+
+    em.b4d_pe_speed = 100.0
+    eloc = em.matrix_world.translation.copy()
+    axis = (em.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    fc = next(o for o in make("pt_fieldcondition") if o.get("b4d_type") == "pt_fieldcondition")
+    pick(fc)
+    sph = next(o for o in make("fd_sphere") if o.get("b4d_type") == "fd_sphere")
+    check([f.obj for f in fc.b4d_field_list] == [sph], "a Spherical Field made with the Field Condition selected joins its Fields list")
+    centre = eloc + axis * 1.0
+    sph.location, sph.b4d_fd_radius = centre, 30.0
+    pick(fc)
+    kl = next(o for o in make("pt_kill") if o.get("b4d_type") == "pt_kill")
+    check(kl.parent == fc, "Kill made with the Field Condition selected goes under it")
+    play_to(75)
+    pos = snap()[0]
+    check(pos and all((p - centre).length > 0.13 for p in pos) and all((p - eloc).dot(axis) < 1.0 for p in pos),
+          f"Field Condition, Threshold 50%: Kill removes them only in the middle of the field ({len(pos)} left before it)")
+    sph.location = eloc + Vector((10, 10, 10))
+    play_to(75)
+    pos = snap()[0]
+    check(max((p - eloc).dot(axis) for p in pos) > 1.5, "with the field moved away they fly on through")
+    for o in (kl, sph, fc):
+        bpy.data.objects.remove(o)
+    for key, v in saved.items():
+        setattr(em, key, v)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
 def test_collide(em, grp):
     """Collide: particles fired at a floor with a Collider Body tag stop at it and bounce; Kill removes them."""
     sc = bpy.context.scene
@@ -691,6 +778,7 @@ def main():
     test_spline_emitter(grp)
     test_kill_spin(em, grp)
     test_forces(em, grp)
+    test_conditions(em, grp)
     test_collide(em, grp)
     test_push(em, grp)
     timing(em, grp, 100_000, "100k")

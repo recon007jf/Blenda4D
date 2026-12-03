@@ -29,8 +29,11 @@ SPLINE_EMITTER = "pt_splineemitter"
 EMITTERS = (EMITTER, MESH_EMITTER, SPLINE_EMITTER)
 FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_attractor", "pt_fieldforce", "pt_friction")
 MAPPERS = ("pt_colormapper", "pt_datamapper")
+CONDITIONS = pn.CONDITIONS
+TAKES_FIELDS = FORCES + ("pt_fieldcondition",)          # these have a Fields tab
 MOD = "Blenda Particles"
-LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_wind": "Wind", "pt_rotation": "Rotation",
+LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_timecondition": "Time Condition",
+          "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
           "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_group": "Particle Group", "pt_gravity": "Gravity",
           "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_colormapper": "Color Mapper",
           "pt_datamapper": "Data Mapper"}
@@ -41,6 +44,8 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_rotation": "Swirls particles round its Y axis, like a whirlpool",
         "pt_attractor": "Pulls particles towards its centre (or pushes them away)",
         "pt_fieldforce": "Pushes particles along its Z axis wherever its fields reach, as hard as they say",
+        "pt_timecondition": "What you put under it acts only on particles of a certain age, or during certain frames",
+        "pt_fieldcondition": "What you put under it acts only on particles where its fields reach",
         "pt_kill": "Removes particles: everywhere or inside its ball or box, at once or by a chance each second",
         "pt_spin": "Turns particles as they fly, so the clones or objects that follow them tumble",
         "pt_collide": "Particles hit objects that have a Collider Body tag: they bounce off them or die there",
@@ -51,10 +56,10 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
         "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
-         "pt_fieldforce": "FORCE_HARMONIC", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
+         "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
          "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
 ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
-         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide")
+         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
 
 
 def kind(ob):
@@ -75,22 +80,28 @@ def _live(self, context):
     _restart_bodies(context.scene)
 
 
-def _restart_bodies(scene):
-    """Particles that push Rigid Bodies: when the particles start over, the bodies must too (their cached motion came
-    from the old particles)."""
+def _pushing(scene):
+    return any(g.get("b4d_push_bodies") for g in groups(scene))
+
+
+def _restart_bodies(scene, was_pushing=False):
+    """Particles that push (or pushed) Rigid Bodies: when the particles start over, the bodies must too (their cached
+    motion came from the old particles)."""
     rbw = scene.rigidbody_world if scene is not None else None
-    if rbw is None or not any(g.get("b4d_push_bodies") for g in groups(scene)):
+    if rbw is None or not (was_pushing or _pushing(scene)):
         return
-    pc = rbw.point_cache
-    pc.frame_end = pc.frame_end                         # (any change to the cache settings marks it out of date)
+    ts = rbw.time_scale                                 # a change to the world resets its cache (measured: a change
+    rbw.time_scale = ts + 0.001                         # to the cache's own frame range leaves it current)
+    rbw.time_scale = ts
 
 
 def _rebuild(self, context):
     """A changed mode changes the group's nodes: the next sync builds them again."""
+    was = _pushing(bpy.context.scene)
     for g in groups(bpy.context.scene):
         g["b4d_pt_sig"] = []
     sync(bpy.context.scene)
-    _restart_bodies(bpy.context.scene)
+    _restart_bodies(bpy.context.scene, was)
 
 
 def _material(self, context):
@@ -214,6 +225,15 @@ def _props():
                                         description="How much of its speed along the surface a particle loses when it hits", **live)
     O.b4d_pc_push = P.BoolProperty(name="Push Objects", default=False,
                                    description="Particles push the Rigid Body objects they hit, by their mass and speed", **rb)
+    # Conditions
+    O.b4d_pt_mode = P.EnumProperty(name="Mode", items=[
+        ("AGE", "Age", "Particles whose age, in frames, is from From to To"),
+        ("FRAME", "Frame", "Every particle, but only on the frames from From to To")], default="AGE", **rb)
+    O.b4d_pt_from = P.IntProperty(name="From", default=0, description="The first frame (of age, or of the scene) it passes", **live)
+    O.b4d_pt_to = P.IntProperty(name="To", default=30, description="The last frame (of age, or of the scene) it passes", **live)
+    O.b4d_pt_threshold = P.FloatProperty(name="Threshold", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                         description="It passes particles where its fields are at least this strong", **live)
+    O.b4d_pt_invert = P.BoolProperty(name="Invert", default=False, description="Pass the other particles instead", **live)
     # Kill
     O.b4d_pk_area = P.EnumProperty(name="Area", items=[
         ("EVERYWHERE", "Everywhere", "Every particle it acts on"),
@@ -327,7 +347,8 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pe_mdir", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
          "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass",
          "b4d_pk_area", "b4d_pk_radius", "b4d_pk_size", "b4d_pk_chance", "b4d_ps_time", "b4d_ps_var", "b4d_ps_friction",
-         "b4d_ps_axis", "b4d_ps_vector")
+         "b4d_ps_axis", "b4d_ps_vector",
+         "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert")
 
 
 # --- the stages of a group -----------------------------------------------------------------------------------------
@@ -369,8 +390,10 @@ def stages_of(group, scene):
     out = []
     for o in _om_walk(scene):
         k = kind(o)
-        if k is None or k == GROUP or not enabled(o):
+        if k is None or k == GROUP or k in CONDITIONS or not enabled(o):
             continue
+        if k not in EMITTERS and not all(enabled(c) for c in pn.conditions_above(o)):
+            continue                                         # a Condition turned off turns off what is under it
         if k in EMITTERS:
             if o.b4d_pe_group == group:
                 out.append((k, o))
@@ -400,6 +423,11 @@ def _signature(group, stages):
                 f"{c.name}{'+' if pn.pushable(c) else ''}" for c in pn.colliders(group.users_scene[0] if group.users_scene else bpy.context.scene))
         elif k == "pt_kill":
             extra = o.b4d_pk_area
+        conds = pn.conditions_above(o) if k not in EMITTERS else []
+        if conds:
+            from . import moclone_fx
+            extra += "|if " + ",".join(f"{c.name}:{c['b4d_type']}:{c.b4d_pt_mode}:" + "+".join(
+                f"{f.obj.name}:{f.obj['b4d_type']}" for _i, f in moclone_fx.fields_of(c)) for c in conds)
         if k in FORCES:
             from . import moclone_fx
             extra += "|" + ",".join(f"{f.obj.name}:{f.obj['b4d_type']}" for _i, f in moclone_fx.fields_of(o))
@@ -577,7 +605,7 @@ def create(context, k):
             ob.location = picked.matrix_world.translation
     elif k != GROUP:
         sel = context.view_layer.objects.active
-        if sel is not None and kind(sel) == GROUP and sel.select_get():        # made with a group selected: only that group
+        if sel is not None and kind(sel) in (GROUP,) + CONDITIONS and sel.select_get():   # made with a group or condition selected: under it
             from . import managers
             managers.place([ob], sel, scene=context.scene)
     sync(context.scene)
@@ -770,6 +798,21 @@ def page_fieldforce(col, ob):
         _wrapped(col, "Add fields on the Fields tab: it pushes only where they reach")
 
 
+def page_condition(col, ob):
+    c = col.column()
+    if kind(ob) == "pt_timecondition":
+        _seg(c, ob, "b4d_pt_mode", "Mode")
+        r = c.column(align=True); r.prop(ob, "b4d_pt_from"); r.prop(ob, "b4d_pt_to")
+    else:
+        c.prop(ob, "b4d_pt_threshold")
+        if not len(ob.b4d_field_list):
+            _wrapped(c, "Add fields on the Fields tab: with none, every particle passes")
+    c.prop(ob, "b4d_pt_invert")
+    under = [o.name for o in ob.children if kind(o) is not None]
+    _wrapped(c, ("Acts through: " + ", ".join(under)) if under else
+             "Put forces and modifiers under it: they act only on the particles it passes", icon="OUTLINER")
+
+
 def page_force_fields(col, ob):
     from . import moclone_fx_ui
     moclone_fx_ui.page_fields(col, ob)
@@ -879,6 +922,9 @@ def page_spin(col, ob):
 def _scope_hint(col, ob):
     owner = _owner_group(ob)
     _wrapped(col, f"Acts on {owner.name} only" if owner else "Acts on every Particle Group (put it under one to limit it)")
+    conds = pn.conditions_above(ob) if kind(ob) not in CONDITIONS else []
+    if conds:
+        _wrapped(col, "Only on the particles " + " and ".join(c.name for c in reversed(conds)) + " lets through", icon="FILTER")
 
 
 def _with_scope(page):
@@ -1037,6 +1083,9 @@ def register():
                                 {"EMISSION": page_emission, "PROPERTIES": page_properties}),
              "pt_splineemitter": ([("EMISSION", "Emission"), ("PROPERTIES", "Properties")],
                                   {"EMISSION": page_emission, "PROPERTIES": page_properties}),
+             "pt_timecondition": ([("CONDITION", "Condition")], {"CONDITION": _with_scope(page_condition)}),
+             "pt_fieldcondition": ([("CONDITION", "Condition"), ("FIELDS", "Fields")],
+                                   {"CONDITION": _with_scope(page_condition), "FIELDS": page_force_fields}),
              "pt_kill": ([("KILL", "Kill")], {"KILL": _with_scope(page_kill)}),
              "pt_spin": ([("SPIN", "Spin")], {"SPIN": _with_scope(page_spin)}),
              "pt_collide": ([("COLLIDE", "Collide")], {"COLLIDE": _with_scope(page_collide)}),

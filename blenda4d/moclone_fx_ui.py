@@ -216,9 +216,9 @@ def create(context, k):
 
 
 def _particle_force(ob):
-    """A particle force (Gravity, Wind, Field Force, ...): it takes fields like an effector."""
+    """A particle force (Gravity, Wind, Field Force, ...) or Field Condition: it takes fields like an effector."""
     from . import particles
-    return ob is not None and particles.kind(ob) in particles.FORCES
+    return ob is not None and particles.kind(ob) in particles.TAKES_FIELDS
 
 
 def add_effector(gen, eff, lst="b4d_fx_list"):

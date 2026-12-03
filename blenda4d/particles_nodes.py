@@ -25,6 +25,7 @@ class B:
         self.t, self.n, self.l, self.scene = tree, tree.nodes, tree.links, scene
         self.needs = set()
         self.push = []          # [(mesh of loose vertices with b4d_push, [body names])] from Collide stages
+        self.mask = None        # while a stage under Conditions is built: 1 for the particles they pass
 
     def new(self, typ, **attrs):
         node = self.n.new(typ)
@@ -101,6 +102,8 @@ class B:
         self.l.new(geo, st.inputs["Geometry"])
         st.inputs["Name"].default_value = name
         self.put(st.inputs["Value"], value)
+        if self.mask is not None:                       # under Conditions: only the particles they pass change
+            selection = self.mask if selection is None else self.math("MULTIPLY", self.mask, selection)
         if selection is not None:
             self.put(st.inputs["Selection"], selection)
         return st.outputs["Geometry"]
@@ -755,6 +758,8 @@ def kill(b, geo, k, dt):
     step = b.math("SUBTRACT", 1.0, b.math("POWER", b.math("SUBTRACT", 1.0, p), dt))     # the chance in this step
     hit = b.math("LESS_THAN", b.rand(b.attr("id", "INT"), _frame_seed(b, 0.0), 91), b.math("MAXIMUM", step, b.math("GREATER_THAN", p, 0.9999)))
     dead = hit if inside is None else b.math("MULTIPLY", hit, inside)
+    if b.mask is not None:
+        dead = b.math("MULTIPLY", dead, b.mask)
     dg = b.new("GeometryNodeDeleteGeometry", domain="POINT")
     b.l.new(geo, dg.inputs["Geometry"]); b.put(dg.inputs["Selection"], dead)
     return dg.outputs[0]
@@ -783,6 +788,59 @@ def spin(b, geo, s, dt):
     rr = b.new("FunctionNodeRotateRotation", rotation_space="GLOBAL")
     b.put(rr.inputs["Rotation"], b.attr("rotation", "QUATERNION")); b.put(rr.inputs["Rotate By"], aa.outputs[0])
     return b.store(geo, "rotation", "QUATERNION", rr.outputs[0])
+
+
+# --- conditions --------------------------------------------------------------------------------------------------
+
+CONDITIONS = ("pt_timecondition", "pt_fieldcondition")
+
+
+def conditions_above(ob):
+    """The Conditions ob sits under (nearest first): a stage under them acts only on the particles all of them pass."""
+    out, p = [], ob.parent
+    while p is not None:
+        if p.get("b4d_type") in CONDITIONS:
+            out.append(p)
+        p = p.parent
+    return out
+
+
+def condition_mask(b, c):
+    """1 for the particles Condition c passes, 0 for the rest."""
+    if c["b4d_type"] == "pt_timecondition":
+        if c.b4d_pt_mode == "AGE":                      # the particle's age, in frames
+            age = b.attr("age", "FLOAT")
+            lo = b.driven(c, "b4d_pt_from", "(var - 0.5) / fps", (b.fps(),))
+            hi = b.driven(c, "b4d_pt_to", "(var + 0.5) / fps", (b.fps(),))
+        else:                                           # the scene's frame
+            age = b.new("GeometryNodeInputSceneTime").outputs["Frame"]
+            lo, hi = b.driven(c, "b4d_pt_from", "var - 0.5"), b.driven(c, "b4d_pt_to", "var + 0.5")
+        ok = b.math("MULTIPLY", b.math("GREATER_THAN", age, lo), b.math("LESS_THAN", age, hi))
+    else:
+        w = _fields(b, c)
+        ok = 1.0 if w is None else b.math("GREATER_THAN", w, b.driven(c, "b4d_pt_threshold", "var / 100 - 1e-6"))
+    return b.math("ABSOLUTE", b.math("SUBTRACT", ok, b.driven(c, "b4d_pt_invert", "1.0 if var else 0.0")))
+
+
+def within(b, geo, conds, run, split=False):
+    """Run a stage only on the particles every condition passes. Most stages only store values, so the conditions
+    become the stores' selection (cheap); a stage that does more (Collide) gets them split off and joined back."""
+    mask = 1.0
+    for c in conds:
+        mask = b.math("MULTIPLY", mask, condition_mask(b, c))
+    if not split:
+        b.mask = mask
+        try:
+            return run(geo)
+        finally:
+            b.mask = None
+    sep = b.new("GeometryNodeSeparateGeometry", domain="POINT")
+    b.l.new(geo, sep.inputs["Geometry"]); b.put(sep.inputs["Selection"], b.math("GREATER_THAN", mask, 0.5))
+    done = run(sep.outputs["Selection"])
+    join = b.new("GeometryNodeJoinGeometry")
+    b.l.new(done, join.inputs[0])
+    b.l.new(sep.outputs["Inverted"], join.inputs[0])
+    return join.outputs[0]
 
 
 STAGES = {"pt_emitter": None, "pt_kill": kill, "pt_spin": spin, "pt_wind": wind, "pt_rotation": rotation,
@@ -932,7 +990,11 @@ def build(group_ob, stages, scene):
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             geo, next_id = emit(b, geo, next_id, ob, dt)
         elif STAGES.get(kind):
-            geo = STAGES[kind](b, geo, ob, dt)
+            conds = conditions_above(ob)
+            if conds:
+                geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
+            else:
+                geo = STAGES[kind](b, geo, ob, dt)
     geo = integrate(b, geo, dt)
     b.l.new(geo, sim_out.inputs["Geometry"])
     bodies = []
