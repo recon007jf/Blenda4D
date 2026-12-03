@@ -220,7 +220,12 @@ def splash():
     make("pt_gravity").b4d_pf_accel = 981.0
     select(grp)
     col = make("pt_collide")
-    col.b4d_pc_mode = "SPLASH"
+    col.b4d_pc_mode, col.b4d_pc_spawned = "KILL", "PASS"
+    select(grp)
+    sp = make("pt_spawn")
+    sp.b4d_sp_style = "RAIN"
+    check(sp.b4d_sp_when == "HIT" and sp.b4d_sp_dir == "SURFACE", "the Rain Splash style fills in the Spawn")
+    sp.b4d_sp_count, sp.b4d_sp_count_var, sp.b4d_sp_size = 6, 0.0, 40.0
     select(block)
     sf = make("pt_surfaceflow")
     from blenda4d import managers as mg
@@ -241,7 +246,7 @@ def splash():
         for i in range(len(a["position"].data)):
             out.append(dict(p=inv @ Vector(a["position"].data[i].vector), v=Vector(a["velocity"].data[i].vector),
                             r=a["b4d_radius"].data[i].value if "b4d_radius" in a else a["radius"].data[i].value, id=a["id"].data[i].value,
-                            sp=a["b4d_splash"].data[i].value if "b4d_splash" in a else 0.0,
+                            sp=a["b4d_spawned"].data[i].value if "b4d_spawned" in a else 0.0,
                             held=a["b4d_held"].data[i].value if "b4d_held" in a else 0.0))
         return out
     before = state(5)
@@ -250,7 +255,7 @@ def splash():
     drops = [d for d in after if d["sp"] > 0.5]
     rain = [d for d in after if d["sp"] < 0.5]
     print(f"     just after: {len(rain)} raindrops left, {len(drops)} droplets", flush=True)
-    check(not rain and len(drops) == 20 * col.b4d_pc_splash_count, f"each raindrop burst into {col.b4d_pc_splash_count} droplets where it hit")
+    check(not rain and len(drops) == 20 * sp.b4d_sp_count, f"each raindrop burst into {sp.b4d_sp_count} droplets where it hit")
     check(len({d["id"] for d in after}) == len(after), "every droplet is a particle of its own (its own id)")
     check(all(d["r"] < 0.2 * 0.01 for d in drops), "smaller than the drop")
     up = sum(1 for d in drops if d["p"].z > 1.0 + 0.002) / len(drops)
@@ -277,8 +282,9 @@ def rain_preset():
     a = lib.find(f"{presets.LIBRARY}|{presets.TYPE}|Rain on Objects")
     check(a is not None and a["catalog"] == presets.FOLDER, "Rain on Objects is an Asset Browser entry under Presets/Particles")
     root = assets.place(bpy.context, a, location=(0.0, 0.0, 0.0), target=None)
-    letters, flow, hit, grp = (presets.part(root, r) for r in ("floor", "flow", "hit", "group"))
-    check(letters is not None and letters.type == "FONT" and flow.b4d_sf_object == letters and hit.b4d_pc_mode == "SPLASH",
+    letters, flow, hit, grp, spl = (presets.part(root, r) for r in ("floor", "flow", "hit", "group", "splash"))
+    check(letters is not None and letters.type == "FONT" and flow.b4d_sf_object == letters and hit.b4d_pc_mode == "KILL"
+          and spl is not None and spl.b4d_sp_style == "RAIN",
           "it rains on stand-in 3D letters: splashing on them, running along them")
     for row in presets.PRESETS["rain_objects"]["controls"]:
         if row is not None:
@@ -290,7 +296,7 @@ def rain_preset():
     ev = grp.evaluated_get(bpy.context.evaluated_depsgraph_get())
     geo = ev.evaluated_geometry()                     # (held: the point cloud lives as long as it does)
     at = geo.pointcloud.attributes
-    splashed = sum(1 for d in at["b4d_splash"].data if d.value > 0.5) if "b4d_splash" in at else 0
+    splashed = sum(1 for d in at["b4d_spawned"].data if d.value > 0.5) if "b4d_spawned" in at else 0
     held = sum(1 for d in at["b4d_held"].data if d.value > 0.5) if "b4d_held" in at else 0
     print(f"     after 2 s: {len(at['position'].data)} particles, {splashed} splash droplets, {held} on the letters", flush=True)
     check(splashed > 50 and held > 20, "drops splash on the letters and run down them")
@@ -305,7 +311,7 @@ def rain_preset():
     check(presets.part(root, "floor") is None and flow.b4d_sf_object == mine and mine.get("b4d_collider"),
           "dropped on your own 3D text, the rain falls on that instead (no stand-in letters)")
     grp = presets.part(root, "group")
-    for f in range(1, 49):
+    for f in range(1, 73):                            # (3 s: the water builds up on it)
         sc.frame_set(f)
     geo = grp.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
     at = geo.pointcloud.attributes

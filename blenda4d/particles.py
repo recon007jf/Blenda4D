@@ -34,7 +34,7 @@ TAKES_FIELDS = FORCES + ("pt_fieldcondition",)          # these have a Fields ta
 MOD = "Blenda Particles"
 LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_timecondition": "Time Condition",
           "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
-          "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_group": "Particle Group", "pt_gravity": "Gravity",
+          "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_spawn": "Spawn", "pt_hitmarks": "Hit Marks", "pt_group": "Particle Group", "pt_gravity": "Gravity",
           "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_surfaceflow": "Surface Flow", "pt_vortex": "Vortex", "pt_colormapper": "Color Mapper",
           "pt_datamapper": "Data Mapper"}
 TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which way they go, how long they live",
@@ -49,6 +49,8 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_kill": "Removes particles: everywhere or inside its ball or box, at once or by a chance each second",
         "pt_spin": "Turns particles as they fly, so the clones or objects that follow them tumble",
         "pt_collide": "Particles hit objects that have a Collider Body tag: they bounce off them or die there",
+        "pt_spawn": "Makes new particles where particles hit, die, or as they move: splashes, sparks, debris, trails",
+        "pt_hitmarks": "Particles leave marks where they hit a surface: it darkens there and dents, more with every hit",
         "pt_group": "Holds particles: emitters linked to it fill it, forces and mappers under it act only on it",
         "pt_gravity": "Pulls particles down (along the Gravity object's -Y), faster and faster",
         "pt_turbulence": "Pushes particles around in a swirling noise",
@@ -61,10 +63,10 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
         "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
-         "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
+         "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_spawn": "MOD_EXPLODE", "pt_hitmarks": "MOD_DYNAMICPAINT", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
          "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_surfaceflow": "MOD_SHRINKWRAP", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
 ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex",
-         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
+         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_spawn", "pt_hitmarks", "pt_timecondition", "pt_fieldcondition")
 
 
 def kind(ob):
@@ -159,6 +161,62 @@ def _maps(self, context, edit_text):
         return []
     names = [g.name for g in src.vertex_groups] + _tag_names(src, ("VERTEX_MAP",))
     return sorted(n for n in set(names) if edit_text.lower() in n.lower())
+
+
+# Spawn styles: each fills a Spawn's settings from a real-world reference (values refined against footage; see
+# tools/tests/particles_spawn.py for the references). Keys: the b4d_sp_ settings they set.
+def _style(name, tip, **kw):
+    if "spread" in kw:
+        kw["spread"] = math.radians(kw["spread"])
+    base = dict(chance=100.0, count_var=50.0, inherit=0.0, speed_var=60.0, size_var=50.0, life_var=50.0,
+                color_mode="KEEP")
+    base.update(kw)
+    return {"name": name, "tip": tip, "set": base}
+
+
+SPAWN_STYLES = {
+    "CUSTOM": {"name": "Custom", "tip": "Your own settings"},
+    # raindrop splash on a hard surface (high-speed footage, MIT 2025; crown droplets a small fraction of the drop,
+    # thrown low all round, landing within tens of cm)
+    "RAIN": _style("Rain Splash", "A crown of small droplets thrown low and out all round where a drop lands",
+                   when="HIT", dir="SURFACE", spread=50.0, count=8, speed=150.0, size=35.0, life=6.0),
+    # a bullet on steel (ricochet studies): a flat, fast fan of white-hot specks round the way it bounces, gone in a
+    # fraction of a second, skipping along the plate (each far smaller than the bullet in truth; drawn about its
+    # size, as a glowing streak needs some width to show)
+    "METAL": _style("Metal Sparks", "A fast fan of hot specks off a bullet or blade striking metal, round the way it bounces",
+                    when="HIT", dir="BOUNCE", spread=40.0, count=40, speed=6000.0, speed_var=100.0, size=150.0,
+                    life=0.25, life_var=80.0, color_mode="SET", color=(1.0, 0.72, 0.32)),
+    # a blaster bolt's hit (film convention): sparks in the bolt's colour, out from the surface in a wide cone,
+    # slower than metal sparks, fading over half a second
+    "LASER": _style("Energy Sparks", "Sparks in the bolt's own colour where an energy bolt or beam hits, out from the surface",
+                    when="HIT", dir="SURFACE", spread=90.0, count=25, speed=1000.0, speed_var=80.0, size=60.0,
+                    life=0.4, life_var=60.0),
+    # a bullet into concrete or brick (impact ejecta studies): a few chips, out from the hole in a cone, falling and
+    # bouncing for about a second
+    "DEBRIS": _style("Debris", "Chips knocked out of concrete, brick or stone, out from the hole, falling and bouncing",
+                     when="HIT", dir="BOUNCE", spread=70.0, count=12, speed=2500.0, speed_var=80.0, size=100.0,
+                     size_var=120.0, life=1.5, color_mode="SET", color=(0.55, 0.53, 0.5)),
+    # the dust a hit kicks up (plaster, concrete, dirt): many small puffs thrown out fast, which the air stops within
+    # a fraction of a second (give their group Friction); they linger a few seconds
+    "DUST": _style("Dust Puff", "A puff of dust kicked up where something hits plaster, concrete or dirt",
+                   when="HIT", dir="BOUNCE", spread=110.0, count=40, speed=800.0, speed_var=80.0, size=300.0,
+                   life=2.0, color_mode="SET", color=(0.6, 0.57, 0.52)),
+    # embers off a fire (wind-tunnel and field studies of lofted firebrands): now and then a burning speck carries
+    # on up with the hot air, glowing orange for seconds
+    "EMBERS": _style("Embers", "Now and then a glowing ember drifts on up out of a dying flame",
+                     when="DEATH", dir="CARRY", spread=90.0, count=1, count_var=0.0, chance=15.0, speed=150.0,
+                     inherit=50.0, size=40.0, life=4.0, life_var=60.0, color_mode="SET", color=(1.0, 0.45, 0.12)),
+    # a firework star's glitter or willow tail: sparks shed behind it as it flies, falling and burning out
+    "TRAIL": _style("Spark Trail", "Sparks shed along the way each particle goes: a firework star's glittering tail",
+                    when="TRAIL", dir="ALL", rate=120.0, speed=50.0, speed_var=100.0, inherit=10.0, size=40.0,
+                    life=1.5, life_var=60.0),
+}
+
+
+def _spawn_style(self, context):
+    st = SPAWN_STYLES.get(self.b4d_sp_style, {})
+    for k, v in st.get("set", {}).items():
+        setattr(self, "b4d_sp_" + k, v)
 
 
 def _props():
@@ -260,20 +318,11 @@ def _props():
     # Collide
     O.b4d_pc_mode = P.EnumProperty(name="Mode", items=[
         ("BOUNCE", "Bounce", "Particles bounce off what they hit"),
-        ("KILL", "Kill", "Particles die where they hit"),
-        ("SPLASH", "Splash", "Particles burst where they hit into a few small droplets, thrown out in gentle arcs "
-                             "(rain on a surface)")], default="BOUNCE", **rb)
-    O.b4d_pc_splash_count = P.IntProperty(name="Droplets", default=6, min=1, soft_max=40,
-                                          description="How many droplets each particle bursts into", **live)
-    O.b4d_pc_splash_speed = P.FloatProperty(name="Splash Speed", default=150.0, min=0.0,
-                                            description="How fast the droplets fly out, in cm per second (raindrops "
-                                                        "on a hard surface: one to two m/s)", **live)
-    O.b4d_pc_splash_angle = P.FloatProperty(name="Splash Angle", default=math.radians(50.0), min=math.radians(10.0),
-                                            max=math.radians(90.0), subtype="ANGLE",
-                                            description="How steeply up from the surface they may fly: low gives flat, "
-                                                        "skimming droplets, high a tall crown", **live)
-    O.b4d_pc_splash_size = P.FloatProperty(name="Droplet Size", default=40.0, min=1.0, max=100.0, subtype="PERCENTAGE",
-                                           description="The droplets' size, as a share of the particle's", **live)
+        ("KILL", "Kill", "Particles die where they hit")], default="BOUNCE", **rb)
+    O.b4d_pc_spawned = P.EnumProperty(name="Spawned Particles", items=[
+        ("HIT", "Hit", "Particles a Spawn made hit what this Collide hits, as the others do"),
+        ("PASS", "Pass Through", "Particles a Spawn made pass through: a Surface Flow can take them (rain droplets)")],
+        default="HIT", **rb)
     O.b4d_pc_bounce = P.FloatProperty(name="Bounce", default=50.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
                                       description="How much of its speed into the surface a particle keeps, coming back out", **live)
     O.b4d_pc_friction = P.FloatProperty(name="Friction", default=10.0, min=0.0, max=100.0, subtype="PERCENTAGE",
@@ -289,6 +338,68 @@ def _props():
     O.b4d_pt_threshold = P.FloatProperty(name="Threshold", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                          description="It passes particles where its fields are at least this strong", **live)
     O.b4d_pt_invert = P.BoolProperty(name="Invert", default=False, description="Pass the other particles instead", **live)
+    # Spawn
+    O.b4d_sp_style = P.EnumProperty(name="Style", items=[(k, v["name"], v["tip"]) for k, v in SPAWN_STYLES.items()],
+                                    default="CUSTOM", update=_spawn_style,
+                                    description="Fills in the settings below from a real-world reference; change any of them after")
+    O.b4d_sp_when = P.EnumProperty(name="When", items=[
+        ("HIT", "Hit", "Where a particle hits something a Collide in its group hits"),
+        ("DEATH", "Death", "Where a particle dies (its lifetime ends, a Kill or a Collide removes it)"),
+        ("TRAIL", "Moving", "All the time, along the way each particle goes: a trail")], default="HIT", **rb)
+    O.b4d_sp_into = P.PointerProperty(name="Into", type=bpy.types.Object, poll=lambda s, o: kind(o) == GROUP, **rb,
+                                      description="The Particle Group the new particles go into, with its own look and "
+                                                  "forces (empty: the same group)")
+    O.b4d_sp_chance = P.FloatProperty(name="Chance", default=100.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                      description="How likely each hit or death is to spawn at all", **live)
+    O.b4d_sp_count = P.IntProperty(name="Count", default=6, min=0, soft_max=100,
+                                   description="How many particles each hit or death makes", **live)
+    O.b4d_sp_count_var = P.FloatProperty(name="Count Variation", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                         description="Up to this much fewer, at random (100%: from none to Count)", **live)
+    O.b4d_sp_rate = P.FloatProperty(name="Rate", default=30.0, min=0.0, soft_max=500.0,
+                                    description="How many particles each moving particle leaves behind every second", **live)
+    O.b4d_sp_dir = P.EnumProperty(name="Direction", items=[
+        ("BOUNCE", "Bounce", "Off the surface the way the particle bounces, spread in a cone (sparks)"),
+        ("SURFACE", "Up", "Up and out from the surface all round, as a splash's crown (spread: how steep it gets)"),
+        ("CARRY", "Onward", "On the way the particle was going, spread in a cone (debris, trails)"),
+        ("ALL", "Every Way", "Every way at random (bursts)")], default="BOUNCE", **rb)
+    O.b4d_sp_spread = P.FloatProperty(name="Spread", default=math.radians(60.0), min=0.0, max=math.pi, subtype="ANGLE",
+                                      description="The width of the cone they leave in (Up: how steeply up from the "
+                                                  "surface they may go, the lowest about 20 degrees)", **live)
+    O.b4d_sp_speed = P.FloatProperty(name="Speed", default=300.0, min=0.0, description="How fast they leave, in cm per second", **live)
+    O.b4d_sp_speed_var = P.FloatProperty(name="Speed Variation", default=50.0, min=0.0, max=200.0, subtype="PERCENTAGE",
+                                         description="Spread of the speed, half each way (50%: 75% to 125%)", **live)
+    O.b4d_sp_inherit = P.FloatProperty(name="Inherit", default=0.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
+                                       description="How much of the particle's own speed they carry on with", **live)
+    O.b4d_sp_size = P.FloatProperty(name="Size", default=30.0, min=0.0, soft_max=200.0, subtype="PERCENTAGE",
+                                    description="Their radius, as a share of the particle's", **live)
+    O.b4d_sp_size_var = P.FloatProperty(name="Size Variation", default=50.0, min=0.0, max=200.0, subtype="PERCENTAGE",
+                                        description="Spread of the size, half each way", **live)
+    O.b4d_sp_life = P.FloatProperty(name="Lifetime", default=1.0, min=0.0, unit="TIME_ABSOLUTE",
+                                    description="Seconds they live (0: as long as they last)", **live)
+    O.b4d_sp_life_var = P.FloatProperty(name="Lifetime Variation", default=50.0, min=0.0, max=200.0, subtype="PERCENTAGE",
+                                        description="Spread of the lifetime, half each way", **live)
+    O.b4d_sp_color_mode = P.EnumProperty(name="Color", items=[
+        ("KEEP", "Keep", "The colour of the particle they came from"),
+        ("SET", "Set", "The Color below")], default="KEEP", **rb)
+    O.b4d_sp_color = P.FloatVectorProperty(name="Color", subtype="COLOR", size=3, min=0.0, max=1.0,
+                                           default=(1.0, 0.6, 0.2), **live)
+    # Hit Marks
+    O.b4d_hm_object = P.PointerProperty(name="Surface", type=bpy.types.Object,
+                                        poll=lambda s, o: o.type == "MESH" and kind(o) is None, **rb,
+                                        description="The object that takes the marks (it needs a Collider Body tag, "
+                                                    "and a Collide in the group, for particles to hit it)")
+    O.b4d_hm_radius = P.FloatProperty(name="Radius", default=4.0, min=0.01, description="How far round each hit the mark "
+                                      "reaches, in cm", **live)
+    O.b4d_hm_strength = P.FloatProperty(name="Strength", default=10.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                        description="How much each hit adds, of a full mark", **live)
+    O.b4d_hm_fade = P.FloatProperty(name="Fade", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                    description="How much of the mark goes each second (0: it stays)", **live)
+    O.b4d_hm_darken = P.FloatProperty(name="Darken", default=85.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                      description="How far a full mark turns the surface to Scorch", **live)
+    O.b4d_hm_color = P.FloatVectorProperty(name="Scorch", subtype="COLOR", size=3, min=0.0, max=1.0,
+                                           default=(0.02, 0.016, 0.012), **live)
+    O.b4d_hm_depth = P.FloatProperty(name="Depth", default=0.3, min=0.0, soft_max=10.0,
+                                     description="How far a full mark pushes the surface in, in cm (a dent)", **live)
     # Kill
     O.b4d_pk_area = P.EnumProperty(name="Area", items=[
         ("EVERYWHERE", "Everywhere", "Every particle it acts on"),
@@ -483,7 +594,7 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
          "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
-         "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass", "b4d_pc_splash_count", "b4d_pc_splash_speed", "b4d_pc_splash_angle", "b4d_pc_splash_size",
+         "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass", "b4d_pc_spawned", "b4d_sp_style", "b4d_sp_when", "b4d_sp_into", "b4d_sp_chance", "b4d_sp_count", "b4d_sp_count_var", "b4d_sp_rate", "b4d_sp_dir", "b4d_sp_spread", "b4d_sp_speed", "b4d_sp_speed_var", "b4d_sp_inherit", "b4d_sp_size", "b4d_sp_size_var", "b4d_sp_life", "b4d_sp_life_var", "b4d_sp_color_mode", "b4d_sp_color", "b4d_hm_object", "b4d_hm_radius", "b4d_hm_strength", "b4d_hm_fade", "b4d_hm_darken", "b4d_hm_color", "b4d_hm_depth",
          "b4d_pk_area", "b4d_pk_radius", "b4d_pk_size", "b4d_pk_chance", "b4d_ps_time", "b4d_ps_var", "b4d_ps_friction",
          "b4d_ps_axis", "b4d_ps_vector",
          "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert")
@@ -599,12 +710,25 @@ def stages_of(group, scene):
     return out
 
 
+def incoming(group, scene):
+    """[(Spawn, source group)]: Spawns acting on another group that put their new particles into this one."""
+    out = []
+    for g in groups(scene):
+        if g == group:
+            continue
+        for k, o in stages_of(g, scene):
+            if k == "pt_spawn" and o.b4d_sp_into == group:
+                out.append((o, g))
+    return out
+
+
 def _signature(group, stages):
     sc = group.users_scene[0] if group.users_scene else bpy.context.scene
     from . import particles_looks as looks
     rl = group.b4d_pg_render
     look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}:{group.b4d_pg_clear}" if rl in looks.LOOKS else "-"
-    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}"]
+    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}",
+           "in:" + ",".join(f"{o.name}<{g.name}" for o, g in incoming(group, sc))]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
@@ -623,13 +747,18 @@ def _signature(group, stages):
             extra = (f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_ssource}:{o.b4d_pe_sdist}:{o.b4d_pe_sdir}:{o.b4d_pe_color_mode}:"
                      f"{src.name if src else ''}")
         elif k == "pt_collide":
-            extra = f"{o.b4d_pc_mode}:{o.b4d_pc_push}:" + ",".join(
-                f"{c.name}{'+' if pn.pushable(c) else ''}" for c in pn.colliders(group.users_scene[0] if group.users_scene else bpy.context.scene))
+            extra = f"{o.b4d_pc_mode}:{o.b4d_pc_push}:{o.b4d_pc_spawned}:" + ",".join(
+                f"{c.name}{'+' if pn.pushable(c) else ''}{'~' if pn.solid(c) != c else ''}" for c in pn.colliders(group.users_scene[0] if group.users_scene else bpy.context.scene))
         elif k == "pt_kill":
             extra = o.b4d_pk_area
+        elif k == "pt_hitmarks":
+            extra = o.b4d_hm_object.name if o.b4d_hm_object else ""
+        elif k == "pt_spawn":
+            into = o.b4d_sp_into
+            extra = f"{o.b4d_sp_when}:{o.b4d_sp_dir}:{o.b4d_sp_color_mode}:{into.name if into else ''}"
         elif k == "pt_surfaceflow":
             src = o.b4d_sf_object
-            extra = f"{src.name if src else ''}:{o.b4d_sf_cling > 0}:{o.b4d_sf_speed > 0}:{o.animation_data is not None}"
+            extra = f"{src.name if src else ''}{'~' if src and pn.solid(src) != src else ''}:{o.b4d_sf_cling > 0}:{o.b4d_sf_speed > 0}:{o.animation_data is not None}"
         if k in EMITTERS:
             extra += "|shows " + ",".join(c.name for c in carried(o))
         conds = pn.conditions_above(o) if k not in EMITTERS else []
@@ -671,6 +800,8 @@ def sync(scene):
         return
     _busy[0] = True
     try:
+        from . import particles_marks
+        particles_marks.sync(scene)                     # (first: a surface's unmarked stand-in, for the groups to hit)
         for g in groups(scene):
             mod = g.modifiers.get(MOD)
             stages = stages_of(g, scene)
@@ -870,6 +1001,8 @@ def create(context, k):
     elif k != GROUP:
         if k == "pt_surfaceflow":
             ob.b4d_pf_response = 100.0                 # Grip: held firmly on the surface
+        if k == "pt_hitmarks" and picked is not None and picked.type == "MESH" and kind(picked) is None and picked.select_get():
+            ob.b4d_hm_object = picked                  # made with a model selected: it takes the marks
         if k == "pt_surfaceflow" and picked is not None and picked.type in pn.SURFACE_TYPES and kind(picked) is None \
                 and picked.select_get():
             ob.b4d_sf_object = picked                  # made with a model selected: they flow along it
@@ -1243,9 +1376,7 @@ def page_collide(col, ob):
     _seg(c, ob, "b4d_pc_mode", "Mode")
     if ob.b4d_pc_mode == "BOUNCE":
         c.prop(ob, "b4d_pc_bounce"); c.prop(ob, "b4d_pc_friction")
-    if ob.b4d_pc_mode == "SPLASH":
-        c.prop(ob, "b4d_pc_splash_count"); c.prop(ob, "b4d_pc_splash_speed"); c.prop(ob, "b4d_pc_splash_angle")
-        c.prop(ob, "b4d_pc_splash_size")
+    _seg(c, ob, "b4d_pc_spawned", "Spawned")
     c.prop(ob, "b4d_pc_push")
     if ob.b4d_pc_push:
         c.prop(ob, "b4d_pc_mass")
@@ -1259,6 +1390,45 @@ def page_collide(col, ob):
                      "Nothing to push: only objects with a Rigid Body tag move", icon="FORCE_WIND")
     else:
         _wrapped(c, "Nothing to hit yet: give an object a Collider Body tag (Simulation tags)")
+
+
+def page_spawn(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_sp_style")
+    _seg(c, ob, "b4d_sp_when", "When")
+    if ob.b4d_sp_when == "TRAIL":
+        c.prop(ob, "b4d_sp_rate")
+    else:
+        r = c.column(align=True); r.prop(ob, "b4d_sp_count"); r.prop(ob, "b4d_sp_count_var")
+        c.prop(ob, "b4d_sp_chance")
+    c.prop(ob, "b4d_sp_into")
+    c.separator()
+    _seg(c, ob, "b4d_sp_dir", "Direction")
+    if ob.b4d_sp_dir != "ALL":
+        c.prop(ob, "b4d_sp_spread")
+    r = c.column(align=True); r.prop(ob, "b4d_sp_speed"); r.prop(ob, "b4d_sp_speed_var")
+    c.prop(ob, "b4d_sp_inherit")
+    r = c.column(align=True); r.prop(ob, "b4d_sp_size"); r.prop(ob, "b4d_sp_size_var")
+    r = c.column(align=True); r.prop(ob, "b4d_sp_life"); r.prop(ob, "b4d_sp_life_var")
+    _seg(c, ob, "b4d_sp_color_mode", "Color")
+    if ob.b4d_sp_color_mode == "SET":
+        c.prop(ob, "b4d_sp_color")
+    if ob.b4d_sp_when == "HIT" and not any(k == "pt_collide" for g in groups(bpy.context.scene)
+                                           for k, _o in stages_of(g, bpy.context.scene)):
+        _wrapped(c, "Hits come from a Collide: add one to the group", icon="ERROR")
+    _wrapped(c, "New particles never spawn again from this Spawn (they can from another)")
+
+
+def page_hitmarks(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_hm_object")
+    c.prop(ob, "b4d_hm_radius"); c.prop(ob, "b4d_hm_strength"); c.prop(ob, "b4d_hm_fade")
+    c.separator()
+    c.prop(ob, "b4d_hm_darken"); c.prop(ob, "b4d_hm_color")
+    c.prop(ob, "b4d_hm_depth")
+    if ob.b4d_hm_object is None:
+        _wrapped(c, "Pick the Surface that takes the marks (or make Hit Marks with it selected)", icon="ERROR")
+    _wrapped(c, "The marks are a vertex map, b4d_hit_map, on the surface: a finer mesh shows finer marks")
 
 
 def page_kill(col, ob):
@@ -1747,6 +1917,8 @@ def register():
              "pt_kill": ([("KILL", "Kill")], {"KILL": _with_scope(page_kill)}),
              "pt_spin": ([("SPIN", "Spin")], {"SPIN": _with_scope(page_spin)}),
              "pt_collide": ([("COLLIDE", "Collide")], {"COLLIDE": _with_scope(page_collide)}),
+             "pt_spawn": ([("SPAWN", "Spawn")], {"SPAWN": _with_scope(page_spawn)}),
+             "pt_hitmarks": ([("MARKS", "Hit Marks")], {"MARKS": _with_scope(page_hitmarks)}),
              "pt_group": ([("GROUP", "Group"), ("RENDER", "Render")], {"GROUP": page_group, "RENDER": page_render}),
              "pt_gravity": _force(page_gravity), "pt_wind": _force(page_wind), "pt_turbulence": _force(page_turbulence),
              "pt_rotation": _force(page_rotation), "pt_attractor": _force(page_attractor),
@@ -1769,6 +1941,8 @@ def register():
         bpy.app.handlers.depsgraph_update_post.append(_bump)
     if _push_bodies not in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.append(_push_bodies)
+    if _follow_marks not in bpy.app.handlers.frame_change_pre:
+        bpy.app.handlers.frame_change_pre.append(_follow_marks)
     if _carry_gravity not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_carry_gravity)
     if _handle is None:
@@ -1777,6 +1951,12 @@ def register():
         bpy.app.timers.register(_watch_shading, first_interval=1.0, persistent=True)
     from . import handles
     handles.outlines(outlines)
+
+
+@bpy.app.handlers.persistent
+def _follow_marks(scene, *_a):
+    from . import particles_marks
+    particles_marks.follow(scene)
 
 
 def unregister():
@@ -1789,6 +1969,8 @@ def unregister():
         bpy.app.handlers.depsgraph_update_post.remove(_bump)
     if _push_bodies in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.remove(_push_bodies)
+    if _follow_marks in bpy.app.handlers.frame_change_pre:
+        bpy.app.handlers.frame_change_pre.remove(_follow_marks)
     if _carry_gravity in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_carry_gravity)
     if _handle is not None:

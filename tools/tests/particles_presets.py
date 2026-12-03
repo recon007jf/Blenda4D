@@ -161,7 +161,12 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True),
          "tornado": ((0, -1300, 40), (0, 0, 290), 120, (0.3, 0.33, 0.33), 0.7, True),
          "tire_smoke": ((6.5, 0.6, 1.5), (0, -1.6, 0.6), 96, (0.3, 0.34, 0.4), 0.6, True),
-         "rain_objects": ((0.7, -1.7, 1.15), (0.05, 0, 0.5), 96, (0.05, 0.06, 0.08), 1.0, True)}
+         "rain_objects": ((0.7, -1.7, 1.15), (0.05, 0, 0.5), 96, (0.05, 0.06, 0.08), 1.0, True),
+         "laser_bolts": ((2.6, 5.4, 2.0), (0.0, 8.8, 1.5), 61, (0.02, 0.02, 0.03), 1.0, True),
+         "laser_beam": ((2.4, 4.6, 2.0), (0.0, 7.0, 1.5), 72, (0.02, 0.02, 0.03), 1.0, True),
+         "gunfire_impacts": ((1.3, 13.0, 1.8), (0.0, 14.9, 1.45), 60, (0.04, 0.045, 0.05), 1.0, True),
+         "grinder_sparks": ((3.2, 0.2, 1.1), (0.0, 1.8, 0.5), 30, (0.015, 0.015, 0.02), 1.0, False),
+         "welding_sparks": ((1.5, -1.5, 1.3), (0.0, 0.0, 0.75), 40, (0.015, 0.015, 0.02), 1.0, False)}
 
 
 def shots():
@@ -254,6 +259,57 @@ def others():
             bpy.data.objects.remove(o)
 
 
+def radii(grp):
+    """The particles' true radii (what renders), however the viewport draws them."""
+    ev = grp.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    geo = ev.evaluated_geometry()                     # (kept: the point cloud lives as long as it)
+    pc = geo.pointcloud
+    if pc is None or not len(pc.points):
+        return []
+    a = pc.attributes.get("b4d_radius") or pc.attributes["radius"]
+    return [d.value for d in a.data]
+
+
+def impacts():
+    """The hit presets: each comes in whole, its controls resolve, what it fires hits the wall and what a hit throws
+    out appears at a size that renders; the wall is marked where it is hit."""
+    sc = bpy.context.scene
+    seconds = {"laser_bolts": ("spark_group",), "laser_beam": ("spark_group",),
+               "gunfire_impacts": ("dust_group", "chip_group"), "grinder_sparks": (), "welding_sparks": ()}
+    for i, (pid, others_) in enumerate(seconds.items()):
+        root = presets.build(bpy.context, pid, location=(60 + 40 * i, 0, 0))
+        name = presets.PRESETS[pid]["name"]
+        for row in presets.PRESETS[pid]["controls"]:
+            if row is not None:
+                owner = presets.part(root, row[0])
+                check(owner is not None and hasattr(owner, row[1]), f"{name}: control {row[2]} has its setting")
+        groups = [presets.part(root, "group")] + [presets.part(root, r) for r in others_]
+        check(all(g is not None for g in groups), f"{name}: its groups")
+        most = [0] * len(groups)
+        small = []
+        for f in range(0, 49):
+            sc.frame_set(f)
+            if f >= 20:
+                for k, g in enumerate(groups):
+                    r = radii(g)
+                    most[k] = max(most[k], len(r))
+                    if k and r:
+                        small.append(min(r))
+        check(most[0] > 0, f"{name}: fires ({most[0]})")
+        for k, g in enumerate(groups[1:], 1):
+            check(most[k] > 0, f"{name}: hits throw out {g.name} ({most[k]})")
+        if small:
+            check(min(small) > 1e-4, f"{name}: what a hit throws out has a size ({min(small) * 100:.2f} cm)")
+        wall = presets.part(root, "floor")
+        if wall is not None and pid != "welding_sparks" and pid != "grinder_sparks":
+            ev = wall.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            at = ev.data.attributes.get("b4d_hit_map")
+            mx = max((d.value for d in at.data), default=0.0) if at else 0.0
+            check(mx > 0.05, f"{name}: the wall is marked where hit ({mx:.2f})")
+        for o in [root] + list(root.children_recursive):
+            bpy.data.objects.remove(o)
+
+
 def main():
     menus.register(); bars.register(); managers.register()
     bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
@@ -271,6 +327,7 @@ def main():
     tracer(cube)
     smoke(rocket)
     others()
+    impacts()
     check(any(r["name"] == "Tracer Fire" for r in presets.rows()), "the presets list")
     path = os.path.join(OUT, "presets.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)

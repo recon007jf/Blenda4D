@@ -212,10 +212,72 @@ PRESETS = {
         "floor": True,
         "controls": [("source", "b4d_pe_rate", "Rain"), ("source", "b4d_pe_speed", "Fall Speed"),
                      ("source", "b4d_pe_pradius", "Drop Size"), None,
-                     ("hit", "b4d_pc_splash_count", "Droplets"), ("hit", "b4d_pc_splash_speed", "Splash Speed"),
-                     ("hit", "b4d_pc_splash_angle", "Splash Angle"), None,
+                     ("splash", "b4d_sp_count", "Droplets"), ("splash", "b4d_sp_speed", "Splash Speed"),
+                     ("splash", "b4d_sp_spread", "Splash Angle"), None,
                      ("flow", "b4d_sf_cling", "Surface Tension"), ("flow", "b4d_sf_drip", "Drip Angle"), None,
                      ("group", "b4d_pg_size", "Blob Size"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
+    "laser_bolts": {
+        "name": "Laser Bolts",
+        "description": "Glowing energy bolts fired at a wall: where each hits it throws sparks in its own colour and "
+                       "leaves a scorch mark. Drop it on your model to fire at that instead of the stand-in wall",
+        "tags": ("laser", "blaster", "bolts", "energy", "sci-fi", "weapon", "sparks", "scorch", "impact"),
+        "attach": False,
+        "floor": True,
+        "controls": [("source", "b4d_pe_rate", "Shots per Second"), ("source", "b4d_pe_speed", "Bolt Speed"),
+                     ("source", "b4d_pe_spread", "Spread"), None,
+                     ("group", "b4d_pg_core", "Core Color"), ("group", "b4d_pg_glow_color", "Glow Color"),
+                     ("group", "b4d_pg_length", "Bolt Length"), None,
+                     ("burst", "b4d_sp_count", "Sparks per Hit"), ("burst", "b4d_sp_speed", "Spark Speed"), None,
+                     ("marks", "b4d_hm_radius", "Scorch Size"), ("marks", "b4d_hm_strength", "Scorch per Hit"),
+                     ("marks", "b4d_hm_depth", "Dent")],
+    },
+    "laser_beam": {
+        "name": "Laser Beam",
+        "description": "A continuous beam held on a wall: a steady shower of sparks where it touches, and the spot "
+                       "burns darker and sinks in the longer it stays. Drop it on your model to burn that instead",
+        "tags": ("laser", "beam", "energy", "cutting", "sci-fi", "weapon", "sparks", "burn", "scorch"),
+        "attach": False,
+        "floor": True,
+        "controls": [("group", "b4d_pg_core", "Core Color"), ("group", "b4d_pg_glow_color", "Glow Color"),
+                     ("group", "b4d_pg_size", "Thickness"), ("group", "b4d_pg_glow", "Glow"), None,
+                     ("burst", "b4d_sp_chance", "Spark Amount"), ("burst", "b4d_sp_speed", "Spark Speed"), None,
+                     ("marks", "b4d_hm_radius", "Burn Size"), ("marks", "b4d_hm_strength", "Burn Speed"),
+                     ("marks", "b4d_hm_fade", "Cooling"), ("marks", "b4d_hm_depth", "Melt Depth")],
+    },
+    "gunfire_impacts": {
+        "name": "Gunfire Impacts",
+        "description": "Bullets striking a concrete wall: each hit kicks out a puff of dust, a few chips of concrete "
+                       "and now and then a spark, and leaves a hole. Drop it on your model to hit that instead",
+        "tags": ("gun", "bullets", "impact", "hits", "dust", "debris", "chips", "sparks", "wall", "action"),
+        "attach": False,
+        "floor": True,
+        "controls": [("source", "b4d_pe_rate", "Rounds per Second"), ("source", "b4d_pe_spread", "Spread"), None,
+                     ("puff", "b4d_sp_count", "Dust"), ("chips", "b4d_sp_count", "Chips"),
+                     ("glint", "b4d_sp_chance", "Spark Chance"), None,
+                     ("dust_group", "b4d_pg_density", "Dust Density"), ("marks", "b4d_hm_radius", "Hole Size")],
+    },
+    "grinder_sparks": {
+        "name": "Grinder Sparks",
+        "description": "The fan of sparks off an angle grinder cutting steel: fast, white-hot specks that cool to "
+                       "orange, fork as they burn and skip along the floor",
+        "tags": ("sparks", "grinder", "metal", "cutting", "workshop", "industrial", "hot", "steel"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("source", "b4d_pe_spread", "Fan Width"), ("source", "b4d_pe_life", "Burn Time"), None,
+                     ("fork", "b4d_sp_chance", "Forking"), ("bounce", "b4d_pc_bounce", "Floor Bounce"), None,
+                     ("group", "b4d_pg_core", "Core Color"), ("group", "b4d_pg_glow_color", "Glow Color"),
+                     ("group", "b4d_pg_length", "Streak Length")],
+    },
+    "welding_sparks": {
+        "name": "Welding Sparks",
+        "description": "Spatter from an arc weld: glowing drops of metal thrown up and out from the weld, slower and "
+                       "fatter than grinder sparks, glowing as they fall and roll on the floor",
+        "tags": ("sparks", "welding", "spatter", "metal", "workshop", "industrial", "hot", "molten"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("source", "b4d_pe_life", "Glow Time"), ("source", "b4d_pe_pradius", "Drop Size"), None,
+                     ("bounce", "b4d_pc_bounce", "Floor Bounce"), ("group", "b4d_pg_glow_color", "Glow Color")],
     },
     "tire_smoke": {
         "name": "Tire Smoke",
@@ -499,6 +561,12 @@ def build(context, pid, location=None, target=None):
         flow = part(root, "flow")
         if flow is not None:
             flow.b4d_sf_object = target               # and flow along it
+        marks = part(root, "marks")
+        if marks is not None and target.type == "MESH":
+            marks.b4d_hm_object = target              # and take the marks
+        tgt = part(root, "target")
+        if tgt is not None:                           # aimed at it
+            tgt.matrix_world.translation = target.matrix_world.translation
         bpy.data.objects.remove(floor)
         target = None
     if p.get("attach", True) and target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
@@ -1205,8 +1273,11 @@ def _rain_objects(context, root):
     src.b4d_pe_pradius_var = 0.1
     src.b4d_pe_color = (0.85, 0.9, 1.0)
     _gravity(context, grp, 981.0)
-    hit = _part(context, "pt_collide", "hit", grp, "Splash")
-    hit.b4d_pc_mode = "SPLASH"
+    hit = _part(context, "pt_collide", "hit", grp, "Hit")
+    hit.b4d_pc_mode = "KILL"                          # the drop ends where it lands, in a splash
+    hit.b4d_pc_spawned = "PASS"                       # the droplets come back down onto the surface, for Run Off
+    splash = _part(context, "pt_spawn", "splash", grp, "Splash")
+    splash.b4d_sp_style = "RAIN"
     flow = _part(context, "pt_surfaceflow", "flow", grp, "Run Off")
     flow.b4d_pf_response = 100.0
     flow.b4d_sf_catch = 0.3
@@ -1445,11 +1516,315 @@ def _tornado(context, root):
     return [grp, dust, debris]
 
 
+def _wall(context, root, name, distance, width, height, color, roughness=0.8, cell=0.025):
+    """A stand-in wall to hit, standing distance metres ahead (Blender +Y), fine enough to take marks; role floor
+    (dropped on a model, the model takes its place)."""
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=int(width / cell), y_subdivisions=int(height / cell), size=1.0,
+                                    location=(0.0, distance, height / 2), rotation=(math.pi / 2, 0.0, 0.0))
+    wall = context.active_object
+    wall.name = name
+    wall.data.name = name
+    wall.scale = (width, height, 1.0)
+    with context.temp_override(object=wall, active_object=wall, selected_objects=[wall], selected_editable_objects=[wall]):
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    for c in list(wall.users_collection):
+        c.objects.unlink(wall)
+    context.collection.objects.link(wall)
+    wall["b4d_fx_role"] = "floor"
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bs = m.node_tree.nodes.get("Principled BSDF")
+    if bs is not None:
+        bs.inputs["Base Color"].default_value = (*color, 1.0)
+        bs.inputs["Roughness"].default_value = roughness
+    wall.data.materials.append(m)
+    wall.parent = root
+    collider(wall)
+    return wall
+
+
+def _shooter(context, root, grp, distance):
+    """The muzzle, 1.5 m up, and the Target on the wall it aims at."""
+    from . import particles
+    src = _part(context, particles.EMITTER, "source", root, "Muzzle")
+    src.b4d_pe_group = grp
+    src.b4d_pe_shape = "POINT"
+    src.location = (0.0, 0.0, 1.5)
+    tgt = bpy.data.objects.new("Target", None)
+    tgt.empty_display_type = "SPHERE"
+    tgt.empty_display_size = 0.2
+    tgt["b4d_fx_role"] = "target"
+    context.collection.objects.link(tgt)
+    tgt.parent = root
+    tgt.location = (0.0, distance, 1.5)
+    aim = src.constraints.new("DAMPED_TRACK")
+    aim.name = "Aim"
+    aim.track_axis = "TRACK_Y"
+    aim.target = tgt
+    root.b4d_fx_aim = tgt
+    return src
+
+
+def _hits(context, grp, wall, name, radius, strength, depth, fade=0.0, scorch=(0.02, 0.016, 0.012), darken=85.0):
+    hit = _part(context, "pt_collide", "hit", grp, "Hit")
+    hit.b4d_pc_mode = "KILL"
+    marks = _part(context, "pt_hitmarks", "marks", grp, name)
+    marks.b4d_hm_object = wall
+    marks.b4d_hm_radius, marks.b4d_hm_strength, marks.b4d_hm_depth, marks.b4d_hm_fade = radius, strength, depth, fade
+    marks.b4d_hm_color, marks.b4d_hm_darken = scorch, darken
+    return hit, marks
+
+
+def _spark_group(context, root, role, name, core, glow, length=1.2, brightness=25.0, gravity=981.0, drag=0.0):
+    from . import particles
+    g = _part(context, particles.GROUP, role, root, name)
+    g.b4d_pg_render = "STREAKS"
+    g.b4d_pg_draw = "ARROWS"
+    g.b4d_pg_core, g.b4d_pg_glow_color, g.b4d_pg_glow, g.b4d_pg_length = core, glow, brightness, length
+    if gravity:
+        grav = _part(context, "pt_gravity", role + "_fall", g, "Gravity")
+        grav.b4d_pf_accel = gravity
+    if drag:
+        f = _part(context, "pt_friction", role + "_drag", g, "Air Drag")
+        f.b4d_pf_friction = drag
+    _fade(context, g, [(0.0, 1.0), (0.6, 0.85), (1.0, 0.0)], name="Burn Out").name = name + " Burn Out"
+    return g
+
+
+def _laser_bolts(context, root):
+    # blaster bolts (A New Hope, measured on screen: handheld bolts about 15 m/s; a long, tapered glowing core, the
+    # colour lighter at its middle): fired at a wall 10 m off, each hit a flash of sparks in the bolt's colour and a
+    # scorch mark
+    from . import particles
+    grp = _part(context, particles.GROUP, "group", root, "Bolts")
+    src = _shooter(context, root, grp, 10.0)
+    src.b4d_pe_rate = 4.0
+    src.b4d_pe_speed = 1500.0
+    src.b4d_pe_spread = math.radians(3.0)
+    src.b4d_pe_life = 48.0
+    src.b4d_pe_pradius = 4.0
+    src.b4d_pe_color = (1.0, 0.1, 0.06)
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (1.0, 0.7, 0.62)
+    grp.b4d_pg_glow_color = (1.0, 0.06, 0.03)
+    grp.b4d_pg_glow = 30.0
+    grp.b4d_pg_length = 2.5                         # about 1.5 m long at 15 m/s
+    wall = _wall(context, root, "Stand-in Wall", 10.0, 6.0, 3.0, (0.32, 0.31, 0.3))
+    _hits(context, grp, wall, "Scorch Marks", radius=7.0, strength=60.0, depth=0.15)
+    sparks = _spark_group(context, root, "spark_group", "Bolt Sparks", (1.0, 0.75, 0.65), (1.0, 0.12, 0.05),
+                          length=1.0, brightness=20.0)
+    burst = _part(context, "pt_spawn", "burst", grp, "Impact Sparks")
+    burst.b4d_sp_style = "LASER"
+    burst.b4d_sp_into = sparks
+    return [grp, sparks]
+
+
+def _laser_beam(context, root):
+    # a beam (an industrial laser cutting or a sci-fi beam): a solid line of light from the emitter to what it hits; a
+    # steady shower of sparks where it touches, and the spot glows, darkens and sinks in as it burns
+    from . import particles
+    grp = _part(context, particles.GROUP, "group", root, "Beam")
+    src = _shooter(context, root, grp, 8.0)
+    src.b4d_pe_rate = 400.0                         # pulses so close together they read as one solid beam
+    src.b4d_pe_speed = 4000.0
+    src.b4d_pe_spread = 0.0
+    src.b4d_pe_life = 24.0
+    src.b4d_pe_pradius = 1.5
+    src.b4d_pe_color = (0.2, 0.55, 1.0)
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (0.85, 0.95, 1.0)
+    grp.b4d_pg_glow_color = (0.1, 0.4, 1.0)
+    grp.b4d_pg_glow = 30.0
+    grp.b4d_pg_length = 1.5                         # each pulse far longer than the gap to the next: unbroken
+    wall = _wall(context, root, "Stand-in Wall", 8.0, 5.0, 3.0, (0.42, 0.42, 0.44), roughness=0.4)
+    _hits(context, grp, wall, "Burn", radius=6.0, strength=0.1, depth=0.6, scorch=(0.01, 0.008, 0.006), darken=95.0)
+    sparks = _spark_group(context, root, "spark_group", "Beam Sparks", (0.9, 0.95, 1.0), (0.25, 0.5, 1.0),
+                          length=0.4, brightness=18.0)
+    burst = _part(context, "pt_spawn", "burst", grp, "Sparks")
+    burst.b4d_sp_style = "LASER"
+    burst.b4d_sp_count = 2
+    burst.b4d_sp_chance = 30.0                      # 400 hits a second: a steady shower, not a flood
+    burst.b4d_sp_into = sparks
+    return [grp, sparks]
+
+
+def _gunfire_impacts(context, root):
+    # bullets into concrete (a pistol round at some 370 m/s; ballistics and impact-ejecta studies): each hit kicks
+    # out a fast puff of dust that the air stops within a fraction of a second and that hangs a few seconds, a few
+    # chips that fly out from the hole and bounce, now and then a spark; the hole is dark
+    from . import particles
+    grp = _part(context, particles.GROUP, "group", root, "Bullets")
+    src = _shooter(context, root, grp, 15.0)
+    src.b4d_pe_rate = 6.0
+    src.b4d_pe_speed = 37000.0
+    src.b4d_pe_spread = math.radians(4.0)
+    src.b4d_pe_life = 6.0
+    src.b4d_pe_pradius = 0.45
+    src.b4d_pe_color = (0.6, 0.55, 0.45)
+    grp.b4d_pg_render = "STREAKS"                   # (a faint streak: a bullet is a blur, if anything)
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (0.5, 0.48, 0.45)
+    grp.b4d_pg_glow_color = (0.2, 0.18, 0.15)
+    grp.b4d_pg_glow = 0.5
+    grp.b4d_pg_length = 0.3
+    wall = _wall(context, root, "Stand-in Wall", 15.0, 4.0, 3.0, (0.3, 0.29, 0.28), roughness=0.95, cell=0.015)
+    _hits(context, grp, wall, "Bullet Holes", radius=3.5, strength=100.0, depth=1.5, scorch=(0.06, 0.055, 0.05))
+    dust = _part(context, particles.GROUP, "dust_group", root, "Impact Dust")
+    dust.b4d_pg_render = "VOLUME"
+    dust.b4d_pg_density = 1.5
+    dust.b4d_pg_vol_size = 250.0
+    dust.b4d_pg_vol_grow = 400.0
+    drag = _part(context, "pt_friction", "dust_drag", dust, "Air Drag")
+    drag.b4d_pf_friction = 99.0                     # stopped within a fraction of a second
+    sink = _part(context, "pt_gravity", "dust_fall", dust, "Settling")
+    sink.b4d_pf_accel = 20.0
+    puff = _part(context, "pt_spawn", "puff", grp, "Dust Puff")
+    puff.b4d_sp_style = "DUST"
+    puff.b4d_sp_into = dust
+    puff.b4d_sp_count = 15
+    puff.b4d_sp_size = 1500.0                       # (sized from the bullet: a puff some 30 cm across as it spreads)
+    chips = _part(context, particles.GROUP, "chip_group", root, "Chips")
+    chips.b4d_pg_render = "SOLID"
+    cg = _part(context, "pt_gravity", "chip_fall", chips, "Gravity")
+    cg.b4d_pf_accel = 981.0
+    floor = _part(context, "pt_collide", "chip_bounce", chips, "Floor Bounce")
+    floor.b4d_pc_bounce = 35.0
+    floor.b4d_pc_friction = 40.0
+    bit = _part(context, "pt_spawn", "chips", grp, "Chips")
+    bit.b4d_sp_style = "DEBRIS"
+    bit.b4d_sp_count = 6
+    bit.b4d_sp_into = chips
+    bit.b4d_sp_size = 250.0                         # chips of about a centimetre
+    bit.b4d_sp_speed = 900.0                        # (concrete ejecta: some 5 to 15 m/s)
+    glints = _spark_group(context, root, "spark_group", "Sparks", (1.0, 0.85, 0.6), (1.0, 0.45, 0.1), length=0.8)
+    glint = _part(context, "pt_spawn", "glint", grp, "Sparks")
+    glint.b4d_sp_style = "METAL"
+    glint.b4d_sp_count = 8
+    glint.b4d_sp_chance = 30.0
+    glint.b4d_sp_into = glints
+    _ground(context, root)
+    return [grp, dust, chips, glints]
+
+
+def _ground(context, root, size=30.0):
+    """A ground to land on, hidden from renders (what falls stops there); dropped on a model, it stays."""
+    me = bpy.data.meshes.new("Ground")
+    h = size / 2
+    me.from_pydata([(-h, -h, 0.0), (h, -h, 0.0), (h, h, 0.0), (-h, h, 0.0)], [], [(0, 1, 2, 3)])
+    g = bpy.data.objects.new("Ground", me)
+    g["b4d_fx_role"] = "ground"
+    g.hide_render = True
+    g.display_type = "WIRE"
+    context.collection.objects.link(g)
+    g.parent = root
+    collider(g)
+    return g
+
+
+def _grinder_sparks(context, root):
+    # an angle grinder on steel (high-speed spark tracking): a 115 mm disc at 11,000 rpm runs at about 66 m/s at its
+    # rim; sparks leave along it at a large share of that, in a fan of 10 to 20 degrees, white-hot (1500 to 1700 C)
+    # and cooling to orange; carbon steel sparks burst into forks as they burn; under a second in the air; they skip
+    # along the floor
+    from . import particles
+    grp, src = _start(context, root, "Sparks", "Contact")
+    src.location = (0.0, 0.0, 0.8)
+    src.rotation_euler = (math.radians(-12.0), 0.0, 0.0)   # thrown forward and a little down off the disc
+    src.b4d_pe_shape = "POINT"
+    src.b4d_pe_rate = 1500.0
+    src.b4d_pe_speed = 4500.0
+    src.b4d_pe_speed_var = 3500.0
+    src.b4d_pe_spread = math.radians(18.0)
+    src.b4d_pe_life = 14.0
+    src.b4d_pe_life_var = 12.0
+    src.b4d_pe_pradius = 0.15
+    src.b4d_pe_pradius_var = 0.1
+    src.b4d_pe_color = (1.0, 0.75, 0.4)
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (1.0, 0.95, 0.8)
+    grp.b4d_pg_glow_color = (1.0, 0.4, 0.05)
+    grp.b4d_pg_glow = 25.0
+    grp.b4d_pg_length = 0.5                         # (a camera's exposure: about half a frame of their flight)
+    _gravity(context, grp, 981.0)
+    drag = _part(context, "pt_friction", "drag", grp, "Air Drag")
+    drag.b4d_pf_friction = 60.0                     # tiny specks: the air slows them fast
+    bounce = _part(context, "pt_collide", "bounce", grp, "Floor Bounce")
+    bounce.b4d_pc_bounce = 30.0
+    bounce.b4d_pc_friction = 30.0
+    fork = _part(context, "pt_spawn", "fork", grp, "Forks")
+    fork.b4d_sp_when = "DEATH"
+    fork.b4d_sp_dir = "CARRY"
+    fork.b4d_sp_spread = math.radians(70.0)
+    fork.b4d_sp_count, fork.b4d_sp_count_var, fork.b4d_sp_chance = 3, 30.0, 35.0
+    fork.b4d_sp_speed, fork.b4d_sp_inherit = 250.0, 40.0
+    fork.b4d_sp_size, fork.b4d_sp_life, fork.b4d_sp_life_var = 60.0, 0.12, 60.0
+    _fade(context, grp, [(0.0, 1.0), (0.7, 0.8), (1.0, 0.0)])
+    _floor_plane(context, root, (0.25, 0.25, 0.26))
+    return [grp]
+
+
+def _welding_sparks(context, root):
+    # arc welding spatter (no measured arc numbers found; laser-melt spatter studies give 1 to 9 m/s): glowing drops of
+    # metal a fraction of a mm to a mm across, thrown up and out from the weld, glowing for about a second as they
+    # fall, rolling on the floor
+    grp, src = _start(context, root, "Spatter", "Weld")
+    src.location = (0.0, 0.0, 0.8)
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)    # up from the weld
+    src.b4d_pe_shape = "POINT"
+    src.b4d_pe_rate = 120.0
+    src.b4d_pe_speed = 350.0
+    src.b4d_pe_speed_var = 500.0
+    src.b4d_pe_spread = math.radians(170.0)
+    src.b4d_pe_life = 30.0
+    src.b4d_pe_life_var = 24.0
+    src.b4d_pe_pradius = 0.25
+    src.b4d_pe_pradius_var = 0.2
+    src.b4d_pe_color = (1.0, 0.55, 0.15)
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (1.0, 0.85, 0.5)
+    grp.b4d_pg_glow_color = (1.0, 0.3, 0.03)
+    grp.b4d_pg_glow = 18.0
+    grp.b4d_pg_length = 1.0
+    _gravity(context, grp, 981.0)
+    bounce = _part(context, "pt_collide", "bounce", grp, "Floor Bounce")
+    bounce.b4d_pc_bounce = 20.0
+    bounce.b4d_pc_friction = 50.0
+    _fade(context, grp, [(0.0, 1.0), (0.5, 0.75), (1.0, 0.0)])
+    _floor_plane(context, root, (0.25, 0.25, 0.26))
+    return [grp]
+
+
+def _floor_plane(context, root, color, size=6.0):
+    """A floor to land on (it stays when the effect is dropped on a model: the effect attaches to the model)."""
+    me = bpy.data.meshes.new("Floor")
+    h = size / 2
+    me.from_pydata([(-h, -h, 0.0), (h, -h, 0.0), (h, h, 0.0), (-h, h, 0.0)], [], [(0, 1, 2, 3)])
+    floor = bpy.data.objects.new("Floor", me)
+    floor["b4d_fx_role"] = "ground"
+    m = bpy.data.materials.new("Floor")
+    m.use_nodes = True
+    bs = m.node_tree.nodes.get("Principled BSDF")
+    if bs is not None:
+        bs.inputs["Base Color"].default_value = (*color, 1.0)
+        bs.inputs["Roughness"].default_value = 0.7
+    me.materials.append(m)
+    context.collection.objects.link(floor)
+    floor.parent = root
+    collider(floor)
+    return floor
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
             "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear,
-            "tornado": _tornado, "tire_smoke": _tire_smoke, "rain_objects": _rain_objects}
+            "tornado": _tornado, "tire_smoke": _tire_smoke, "rain_objects": _rain_objects,
+            "laser_bolts": _laser_bolts, "laser_beam": _laser_beam, "gunfire_impacts": _gunfire_impacts,
+            "grinder_sparks": _grinder_sparks, "welding_sparks": _welding_sparks}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

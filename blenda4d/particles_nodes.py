@@ -31,6 +31,9 @@ class B:
         self.iteration = None   # with Substeps: which substep (random draws differ from one to the next)
         self.carriers = []      # names of the emitters with objects under them: their particles show those objects
         self.last = {}          # emitter name -> where it was on the last frame (a simulation state): births between
+        self.want = set()       # the events a Spawn listens for: "HIT", "DEATH"
+        self.events = {"HIT": [], "DEATH": []}   # this step's: points where particles hit or died (see _events)
+        self.handout = []       # new particles a Spawn puts into another group, leaving with the group's geometry
 
     def new(self, typ, **attrs):
         node = self.n.new(typ)
@@ -727,12 +730,12 @@ def surface_flow(b, geo, f, dt):
     Turbulence push it about, and it follows the surface round curves. Surface Tension slows it as water creeps on a
     surface. Where the surface turns away more sharply than Drip Angle just ahead of it (a corner, an edge), or at an
     open edge, or under an overhang, it lets go and falls, as water drips; gentler bends it follows round. Flow Speed (if set) keeps held
-    particles moving at least that fast; Grip is how firmly they are held. Splash droplets (from a Collide's Splash)
+    particles moving at least that fast; Grip is how firmly they are held. Particles a Spawn made (splash droplets)
     are caught only as they come back down onto it. Runs after the other forces, so it works on what they did."""
     ob = f.b4d_sf_object
     if ob is None or ob.type not in SURFACE_TYPES:
         return geo
-    mesh = b.object_info(ob).outputs["Geometry"]
+    mesh = b.object_info(solid(ob)).outputs["Geometry"]
     normal = b.new("GeometryNodeInputNormal").outputs["Normal"]
 
     def normal_at(p):
@@ -778,13 +781,13 @@ def surface_flow(b, geo, f, dt):
                        b.driven(f, "b4d_sf_drip", "1.0 if var < 3.14 else 0.0"))
         lets_go = b.math("MAXIMUM", lets_go, under)
     # caught when close, or when it would pass through the surface within this step (a fast drop moves further in a
-    # step than Catch Distance); splash droplets only as they come back down onto it
+    # step than Catch Distance); spawned ones (splash droplets) only as they come back down onto it
     ahead = b.vmath("DOT_PRODUCT", b.vmath("ADD", off, b.vmath("SCALE", v0, scale=dt)), n)
     through = b.math("MULTIPLY", b.math("LESS_THAN", ahead, 0.0),
                      b.math("LESS_THAN", prox.outputs["Distance"],
                             b.math("ADD", catch, b.math("MULTIPLY", b.vmath("LENGTH", v0), dt))))
     near_now = b.math("MAXIMUM", b.math("LESS_THAN", prox.outputs["Distance"], catch), through)
-    rising = b.math("MULTIPLY", b.attr("b4d_splash", "FLOAT"), b.math("GREATER_THAN", b.vmath("DOT_PRODUCT", v0, n), 0.0))
+    rising = b.math("MULTIPLY", b.attr("b4d_spawned", "FLOAT"), b.math("GREATER_THAN", b.vmath("DOT_PRODUCT", v0, n), 0.0))
     caught = b.math("MULTIPLY", b.math("MULTIPLY", near_now, prox.outputs["Is Valid"]), b.math("SUBTRACT", 1.0, rising))
     held = b.math("MULTIPLY", b.math("MAXIMUM", b.attr("b4d_held", "FLOAT"), caught), b.math("SUBTRACT", 1.0, lets_go))
     # once it has let go it is not caught again until it has fallen clear (Catch Distance and more)
@@ -941,6 +944,13 @@ def data_mapper(b, geo, m, dt):
 SURFACE_TYPES = ("MESH", "FONT", "CURVE", "SURFACE", "META")   # objects with a surface particles can hit or flow on
 
 
+def solid(o):
+    """What particles hit or flow on for object o: o itself, or for a surface taking Hit Marks its unmarked stand-in
+    (the marks read the particles, so the particles must not read the marks)."""
+    p = o.get("b4d_hm_proxy")
+    return p if isinstance(p, bpy.types.Object) and p.name in bpy.data.objects else o
+
+
 def colliders(scene):
     """The objects particles hit, shown in the viewport: every mesh with a Collider Body (or Rigid Body) tag, and
     other objects with a surface (3D text, extruded curves) marked as particle colliders (b4d_collider, set by a
@@ -963,10 +973,14 @@ def collide(b, geo, c, dt):
     hits = colliders(b.scene)
     if not hits:
         return geo
+    if c.b4d_pc_mode == "KILL":                       # those that reached a surface last step are gone now
+        gone = b.new("GeometryNodeDeleteGeometry", domain="POINT")
+        b.l.new(geo, gone.inputs["Geometry"]); b.put(gone.inputs["Selection"], b.math("GREATER_THAN", b.attr("b4d_dying", "FLOAT"), 0.5))
+        geo = gone.outputs[0]
     push = c.b4d_pc_push and any(pushable(o) for o in hits)
     join = b.new("GeometryNodeJoinGeometry")
     for i, o in enumerate(hits):
-        g = b.object_info(o).outputs["Geometry"]
+        g = b.object_info(solid(o)).outputs["Geometry"]
         if push:                                        # which collider a ray hit: its number on every face
             st = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT", domain="FACE")
             b.l.new(g, st.inputs["Geometry"]); st.inputs["Name"].default_value = "_cid"; st.inputs["Value"].default_value = float(i)
@@ -983,10 +997,11 @@ def collide(b, geo, c, dt):
     if push:
         b.put(rc.inputs["Attribute"], b.attr("_cid", "FLOAT"))
     hit = b.math("MULTIPLY", rc.outputs["Is Hit"], b.math("GREATER_THAN", speed, 1e-6))
-    splash = c.b4d_pc_mode == "SPLASH"
-    if splash:                                        # splash droplets do not splash again: they fall back, and a
-        hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_splash", "FLOAT")))   # Surface Flow takes them
-    kill = c.b4d_pc_mode in ("KILL", "SPLASH")
+    hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_dying", "FLOAT")))   # (one hit each)
+    if c.b4d_pc_spawned == "PASS":                    # spawned particles (splash droplets) pass through: a Surface
+        hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_spawned", "FLOAT")))   # Flow takes them
+    kill = c.b4d_pc_mode == "KILL"
+    events = "HIT" in b.want or (kill and "DEATH" in b.want)
     if kill:
         bounced = b.xyz(0.0, 0.0, 0.0)
     else:
@@ -1033,62 +1048,175 @@ def collide(b, geo, c, dt):
         b.put(cap.inputs["imp"], b.vmath("SCALE", b.vmath("SUBTRACT", v, bounced), scale=mass))
         b.put(cap.inputs["cid"], rc.outputs["Attribute"])
         _hand_out(b, c, hits, cap)
-    if splash:
+    if events:
         cap.capture_items.new("VECTOR", "hp"); cap.capture_items.new("VECTOR", "hn")
         b.put(cap.inputs["hp"], rc.outputs["Hit Position"])
         hn = b.vmath("NORMALIZE", rc.outputs["Hit Normal"])          # facing the way the drop came from
         b.put(cap.inputs["hn"], b.vmath("SCALE", hn, scale=b.math("SIGN", b.math("ADD", b.math("MULTIPLY", b.vmath("DOT_PRODUCT", hn, way), -1.0), 1e-6))))
+    if events:                                            # where they hit, for Spawns (and dying there, if it kills)
+        ev = _events(b, cap.outputs["Geometry"], cap.outputs["hit"], pos=cap.outputs["hp"], n=cap.outputs["hn"])
+        if "HIT" in b.want:
+            b.events["HIT"].append(ev)
+        if kill and "DEATH" in b.want:
+            b.events["DEATH"].append(ev)
     if kill:
-        dead = b.new("GeometryNodeDeleteGeometry", domain="POINT")
-        b.l.new(cap.outputs["Geometry"], dead.inputs["Geometry"]); b.put(dead.inputs["Selection"], cap.outputs["hit"])
-        if splash:
-            return _splash(b, c, cap, dead.outputs[0])
-        return dead.outputs[0]
+        # it ends this step where it hit (the step's move takes it there: start it back by one step), still moving
+        # as it came, so a streak reaches right up to the surface; it is removed on the next step
+        geo = b.store(cap.outputs["Geometry"], "b4d_dying", "FLOAT", 1.0, selection=cap.outputs["hit"])
+        sp = b.new("GeometryNodeSetPosition")
+        b.l.new(geo, sp.inputs["Geometry"]); b.put(sp.inputs["Selection"], cap.outputs["hit"])
+        b.put(sp.inputs["Position"], b.vmath("SUBTRACT", cap.outputs["pos"], b.vmath("SCALE", v, scale=dt)))
+        return sp.outputs[0]
     geo = b.store(cap.outputs["Geometry"], "velocity", "FLOAT_VECTOR", cap.outputs["vel"], selection=cap.outputs["hit"])
     sp = b.new("GeometryNodeSetPosition")
     b.l.new(geo, sp.inputs["Geometry"]); b.put(sp.inputs["Selection"], cap.outputs["hit"]); b.put(sp.inputs["Position"], cap.outputs["pos"])
     return sp.outputs[0]
 
 
-def _splash(b, c, cap, rest):
-    """Splash: each drop that hit throws out Droplets small drops from where it hit, outward in every direction round
-    the surface's normal and up at Splash Angle or lower, at about Splash Speed: gentle arcs (raindrop footage: a drop
-    hitting a hard surface sheds a crown of droplets a fraction of its size, low and outward at one to two m/s). They
-    are new particles, marked as splash so they do not splash again. Returns rest + the droplets; moves b.next_id on."""
+def _events(b, geo, sel, pos=None, n=None):
+    """The particles of geo where sel is 1, as event points for Spawns: at pos (default where they are), with their
+    velocity as they came (b4d_ev_v) and the normal of the surface they hit, facing them (b4d_ev_n; none: up, and
+    b4d_ev_hasn 0)."""
+    mask, b.mask = b.mask, None                     # (Conditions limit the stage, not these new points)
+    try:
+        sep = b.new("GeometryNodeDeleteGeometry", domain="POINT")
+        b.l.new(geo, sep.inputs["Geometry"]); b.put(sep.inputs["Selection"], b.math("LESS_THAN", sel, 0.5))
+        ev = b.store(sep.outputs[0], "b4d_ev_v", "FLOAT_VECTOR", b.attr("velocity", "FLOAT_VECTOR"))
+        ev = b.store(ev, "b4d_ev_n", "FLOAT_VECTOR", n if n is not None else b.xyz(0.0, 0.0, 1.0))
+        ev = b.store(ev, "b4d_ev_hasn", "FLOAT", 1.0 if n is not None else 0.0)
+        if pos is not None:
+            sp = b.new("GeometryNodeSetPosition")
+            b.l.new(ev, sp.inputs["Geometry"]); b.put(sp.inputs["Position"], pos)
+            ev = sp.outputs[0]
+        return ev
+    finally:
+        b.mask = mask
+
+
+def _int_is(b, value, number):
+    cmp_ = b.new("FunctionNodeCompare", data_type="INT", operation="EQUAL")
+    a_, b_ = (next(i for i in cmp_.inputs if i.name == n and i.type == "INT" and i.enabled) for n in ("A", "B"))
+    b.put(a_, value); b_.default_value = number
+    return cmp_.outputs[0]
+
+
+def spawn_uid(s):
+    """A Spawn's own number: the particles it made carry it (b4d_spawned_by), so it never spawns from them again."""
+    if not s.get("b4d_sp_uid"):
+        import random
+        s["b4d_sp_uid"] = random.randint(1, 2 ** 30)
+    return int(s["b4d_sp_uid"])
+
+
+def _cone(b, axis, width, u, v):
+    """A random direction inside a cone of the given width round axis."""
+    c = b.math("SUBTRACT", 1.0, b.math("MULTIPLY", u, b.math("SUBTRACT", 1.0, b.math("COSINE", b.math("MULTIPLY", width, 0.5)))))
+    sn = b.math("SQRT", b.math("MAXIMUM", b.math("SUBTRACT", 1.0, b.math("MULTIPLY", c, c)), 0.0))
+    a = b.math("MULTIPLY", v, 2 * math.pi)
+    cone = b.xyz(b.math("MULTIPLY", sn, b.math("COSINE", a)), c, b.math("MULTIPLY", sn, b.math("SINE", a)))
+    al = b.new("FunctionNodeAlignRotationToVector", axis="Y")
+    b.put(al.inputs["Vector"], axis)
+    rv = b.new("FunctionNodeRotateVector")
+    b.put(rv.inputs["Vector"], cone); b.put(rv.inputs["Rotation"], al.outputs[0])
+    return rv.outputs[0]
+
+
+def spawn(b, s, ev, dt, trail=False):
+    """The new particles Spawn s makes from event points ev (_events; for a trail, the moving particles themselves):
+    Count each (fewer by Count Variation, each event by Chance), or for a trail Rate a second each. They leave in
+    Direction (Bounce: a cone of Spread round the way the particle bounces off the surface; Up: up and out all round
+    the surface's normal, from about 20 degrees up to Spread, as a splash's crown; Onward: a cone round the way it was
+    going; Every Way) at Speed, carrying Inherit of the particle's own velocity, Size of its radius, living Lifetime;
+    each spread by its Variation. They carry b4d_spawned (1) and b4d_spawned_by (this Spawn's number). No ids yet."""
+    uid = spawn_uid(s)
+    # never from particles this Spawn made itself
+    own = b.new("GeometryNodeDeleteGeometry", domain="POINT")
+    b.l.new(ev, own.inputs["Geometry"])
+    b.put(own.inputs["Selection"], _int_is(b, b.attr("b4d_spawned_by", "INT"), uid))
+    ev = own.outputs[0]
+    pid = b.attr("id", "INT")
+    seed = _frame_seed(b, 313.0)
+    if trail:
+        amount = b.math("FLOOR", b.math("MULTIPLY_ADD", b.driven(s, "b4d_sp_rate"), dt, b.rand(pid, seed, 1)))
+    else:
+        n = b.math("MULTIPLY", b.driven(s, "b4d_sp_count"),
+                   b.math("SUBTRACT", 1.0, b.math("MULTIPLY", b.driven(s, "b4d_sp_count_var", "var / 100"), b.rand(pid, seed, 2))))
+        lucky = b.math("LESS_THAN", b.rand(pid, seed, 3), b.driven(s, "b4d_sp_chance", "var / 100 + 1e-6"))
+        amount = b.math("MULTIPLY", b.math("FLOOR", b.math("ADD", n, 0.5)), lucky)
     dup = b.new("GeometryNodeDuplicateElements", domain="POINT")
-    b.l.new(cap.outputs["Geometry"], dup.inputs["Geometry"]); b.put(dup.inputs["Selection"], cap.outputs["hit"])
-    b.put(dup.inputs["Amount"], b.driven(c, "b4d_pc_splash_count"))
-    drops = dup.outputs["Geometry"]
-    idx = b.new("GeometryNodeInputIndex").outputs[0]
-    ident = b.imath("ADD", b.next_id, idx)
-    seed = 977.0
-    n = cap.outputs["hn"]
-    u = _unit(b, b.rand(ident, seed, 1), b.rand(ident, seed, 2))
-    t = b.vmath("NORMALIZE", b.vmath("SUBTRACT", u, b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", u, n))))
-    top = b.driven(c, "b4d_pc_splash_angle")
-    low = b.math("MINIMUM", 0.35, top)                                                       # 20 degrees up to the top
-    up = b.math("MULTIPLY_ADD", b.rand(ident, seed, 3), b.math("SUBTRACT", top, low), low)
-    way = b.vmath("ADD", b.vmath("SCALE", t, scale=b.math("COSINE", up)), b.vmath("SCALE", n, scale=b.math("SINE", up)))
-    speed = b.math("MULTIPLY", b.driven(c, "b4d_pc_splash_speed", "var * 0.01"), b.math("MULTIPLY_ADD", b.rand(ident, seed, 4), 0.7, 0.5))
-    rad = b.math("MULTIPLY", b.attr("radius", "FLOAT"),
-                 b.math("MULTIPLY", b.driven(c, "b4d_pc_splash_size", "var / 100"), b.math("MULTIPLY_ADD", b.rand(ident, seed, 5), 0.6, 0.7)))
-    drops = b.store(drops, "velocity", "FLOAT_VECTOR", b.vmath("SCALE", way, scale=speed))
+    b.l.new(ev, dup.inputs["Geometry"]); b.put(dup.inputs["Amount"], amount)
+    new = dup.outputs["Geometry"]
+    k = b.math("ADD", b.imath("MULTIPLY", pid, 131), b.new("GeometryNodeInputIndex").outputs[0])   # each new one's draws
+    vin = b.attr("b4d_ev_v", "FLOAT_VECTOR") if not trail else b.attr("velocity", "FLOAT_VECTOR")
+    nrm = b.attr("b4d_ev_n", "FLOAT_VECTOR") if not trail else b.xyz(0.0, 0.0, 1.0)
+    hasn = b.attr("b4d_ev_hasn", "FLOAT") if not trail else 0.0
+    way = b.vmath("NORMALIZE", b.vmath("ADD", vin, b.vmath("SCALE", nrm, scale=-1e-6)))
+    u, v = b.rand(k, seed, 11), b.rand(k, seed, 12)
+    width = b.driven(s, "b4d_sp_spread")
+    mode = s.b4d_sp_dir
+    if mode == "ALL":
+        d = _unit(b, u, v)
+    elif mode == "SURFACE":
+        t = b.vmath("NORMALIZE", b.vmath("SUBTRACT", _unit(b, u, v), b.vmath("SCALE", nrm, scale=b.vmath("DOT_PRODUCT", _unit(b, u, v), nrm))))
+        low = b.math("MINIMUM", 0.35, width)
+        up = b.math("MULTIPLY_ADD", b.rand(k, seed, 13), b.math("SUBTRACT", width, low), low)
+        d = b.vmath("ADD", b.vmath("SCALE", t, scale=b.math("COSINE", up)), b.vmath("SCALE", nrm, scale=b.math("SINE", up)))
+    else:
+        axis = way
+        if mode == "BOUNCE":                              # the way it bounces off the surface (no surface: onward)
+            refl = b.vmath("SUBTRACT", way, b.vmath("SCALE", nrm, scale=b.math("MULTIPLY", 2.0, b.vmath("DOT_PRODUCT", way, nrm))))
+            axis = b.vmath("NORMALIZE", b.vmath("ADD", b.vmath("SCALE", refl, scale=hasn),
+                                                b.vmath("SCALE", way, scale=b.math("SUBTRACT", 1.0, hasn))))
+        d = _cone(b, axis, width, u, v)
+    speed = b.math("MULTIPLY", b.driven(s, "b4d_sp_speed", "var * 0.01"),
+                   b.math("MAXIMUM", b.math("MULTIPLY_ADD", b.math("SUBTRACT", b.rand(k, seed, 14), 0.5), b.driven(s, "b4d_sp_speed_var", "var / 100"), 1.0), 0.0))
+    vel = b.vmath("ADD", b.vmath("SCALE", d, scale=speed), b.vmath("SCALE", vin, scale=b.driven(s, "b4d_sp_inherit", "var / 100")))
+    rad = b.math("MULTIPLY", b.attr("radius", "FLOAT"), b.math("MULTIPLY", b.driven(s, "b4d_sp_size", "var / 100"),
+                 b.math("MAXIMUM", b.math("MULTIPLY_ADD", b.math("SUBTRACT", b.rand(k, seed, 15), 0.5), b.driven(s, "b4d_sp_size_var", "var / 100"), 1.0), 0.0)))
+    life = b.math("MULTIPLY", b.driven(s, "b4d_sp_life"),
+                  b.math("MAXIMUM", b.math("MULTIPLY_ADD", b.math("SUBTRACT", b.rand(k, seed, 16), 0.5), b.driven(s, "b4d_sp_life_var", "var / 100"), 1.0), 0.01))
+    # where: just off the surface it hit; a trail along the way the particle went this step
+    off = b.vmath("SCALE", nrm, scale=b.math("MULTIPLY", hasn, b.math("ADD", rad, 0.002)))
+    if trail:
+        off = b.vmath("SCALE", vin, scale=b.math("MULTIPLY", dt, b.math("SUBTRACT", 0.0, b.rand(k, seed, 17))))
     sp = b.new("GeometryNodeSetPosition")
-    b.l.new(drops, sp.inputs["Geometry"])
-    b.put(sp.inputs["Position"], b.vmath("ADD", cap.outputs["hp"], b.vmath("SCALE", n, scale=b.math("ADD", rad, 0.002))))
-    drops = sp.outputs[0]
-    drops = b.store(drops, "radius", "FLOAT", rad)
-    drops = b.store(drops, "age", "FLOAT", 0.0)
-    drops = b.store(drops, "id", "INT", ident)
-    drops = b.store(drops, "b4d_splash", "FLOAT", 1.0)
-    drops = b.store(drops, "b4d_held", "FLOAT", 0.0)
+    b.l.new(new, sp.inputs["Geometry"]); b.put(sp.inputs["Offset"], off)
+    new = sp.outputs[0]
+    new = b.store(new, "velocity", "FLOAT_VECTOR", vel)
+    new = b.store(new, "radius", "FLOAT", rad)
+    if "birth_radius" in b.needs:
+        new = b.store(new, "birth_radius", "FLOAT", rad)
+    new = b.store(new, "lifetime", "FLOAT", life)
+    new = b.store(new, "age", "FLOAT", 0.0)
+    if s.b4d_sp_color_mode == "SET":
+        col = b.new("FunctionNodeCombineColor")
+        for i, ch in enumerate(("Red", "Green", "Blue")):
+            b.put(col.inputs[ch], b.driven(s, f"b4d_sp_color[{i}]"))
+        new = b.store(new, "Color", "FLOAT_COLOR", col.outputs[0])
+    for name in ("b4d_held", "b4d_let_go", "b4d_dying"):
+        new = b.store(new, name, "FLOAT", 0.0)
+    new = b.store(new, "b4d_spawned", "FLOAT", 1.0)
+    new = b.store(new, "b4d_spawned_by", "INT", uid)
+    for name in ("b4d_ev_v", "b4d_ev_n", "b4d_ev_hasn"):
+        rm = b.new("GeometryNodeRemoveAttribute")
+        b.l.new(new, rm.inputs["Geometry"]); rm.inputs["Name"].default_value = name
+        new = rm.outputs[0]
+    return new
+
+
+def _join(b, geos):
+    j = b.new("GeometryNodeJoinGeometry")
+    for g in reversed(geos):                            # (a multi-input lists the last link first)
+        b.l.new(g, j.inputs[0])
+    return j.outputs[0]
+
+
+def _with_ids(b, new, next_id):
+    """new particles get ids following on from next_id; returns (new, next_id)."""
+    new = b.store(new, "id", "INT", b.imath("ADD", next_id, b.new("GeometryNodeInputIndex").outputs[0]))
     size = b.new("GeometryNodeAttributeDomainSize", component="POINTCLOUD")
-    b.l.new(drops, size.inputs["Geometry"])
-    b.next_id = b.imath("ADD", b.next_id, size.outputs["Point Count"])
-    join = b.new("GeometryNodeJoinGeometry")
-    b.l.new(drops, join.inputs[0])
-    b.l.new(rest, join.inputs[0])
-    return join.outputs[0]
+    b.l.new(new, size.inputs["Geometry"])
+    return new, b.imath("ADD", next_id, size.outputs["Point Count"])
 
 
 def _hand_out(b, c, hits, cap):
@@ -1146,6 +1274,8 @@ def integrate(b, geo, dt):
     age = b.math("ADD", b.attr("age", "FLOAT"), dt)
     life = b.attr("lifetime", "FLOAT")
     dead = b.math("MULTIPLY", b.math("GREATER_THAN", life, 0.0), b.math("GREATER_THAN", age, life))
+    if "DEATH" in b.want:
+        b.events["DEATH"].append(_events(b, geo, dead))
     # (the aged value is stored after the removal: the Delete node's field reads the points before it)
     kill = b.new("GeometryNodeDeleteGeometry", domain="POINT")
     b.l.new(geo, kill.inputs["Geometry"]); b.put(kill.inputs["Selection"], dead)
@@ -1198,6 +1328,8 @@ def kill(b, geo, k, dt):
     dead = hit if inside is None else b.math("MULTIPLY", hit, inside)
     if b.mask is not None:
         dead = b.math("MULTIPLY", dead, b.mask)
+    if "DEATH" in b.want:
+        b.events["DEATH"].append(_events(b, geo, dead))
     dg = b.new("GeometryNodeDeleteGeometry", domain="POINT")
     b.l.new(geo, dg.inputs["Geometry"]); b.put(dg.inputs["Selection"], dead)
     return dg.outputs[0]
@@ -1350,6 +1482,10 @@ def material(group_ob):
     if mode in looks.LOOKS:
         looks.material_nodes(nt, out, group_ob, _mdriven, _mmath)
         mat.surface_render_method = "BLENDED" if mode != "BLOBS" else "DITHERED"
+        # light itself casts no shadow (a beam's many overlapping pulses would stop a renderer's shadow rays: a dark line)
+        glows = mode == "STREAKS" or (mode in looks.CARDS and group_ob.b4d_pg_shading == "GLOW")
+        if group_ob.visible_shadow == glows:
+            group_ob.visible_shadow = not glows
         for i, n in enumerate(nt.nodes):
             n.location = ((i % 6) * 200.0 - 1000.0, -(i // 6) * 220.0)
         return mat
@@ -1437,6 +1573,11 @@ def build(group_ob, stages, scene):
     from .particles import carried, EMITTERS
     b.carriers = [o.name for k, o in stages if k in EMITTERS and carried(o)]
     b.gravities = [o for k, o in stages if k == "pt_gravity"]
+    spawns = [o for k, o in stages if k == "pt_spawn"]
+    b.want = {o.b4d_sp_when for o in spawns} - {"TRAIL"}
+    marks = any(k == "pt_hitmarks" for k, _o in stages)   # a Hit Marks takes this group's hits
+    if marks:
+        b.want.add("HIT")
     gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
     sim_in, sim_out = b.new("GeometryNodeSimulationInput"), b.new("GeometryNodeSimulationOutput")
     sim_in.pair_with_output(sim_out)
@@ -1457,6 +1598,19 @@ def build(group_ob, stages, scene):
     b.l.new(start.outputs[0], sim_in.inputs["Geometry"])
     frame_dt = sim_in.outputs["Delta Time"]
     geo, next_id = sim_in.outputs["Geometry"], sim_in.outputs["Next ID"]
+    from .particles import incoming
+    intake = []                                         # particles another group's Spawn put into this one this frame
+    for s, src in incoming(group_ob, scene):
+        m2p = b.new("GeometryNodeMeshToPoints", mode="VERTICES")
+        b.l.new(b.object_info(src).outputs["Geometry"], m2p.inputs["Mesh"])
+        b.put(m2p.inputs["Selection"], _int_is(b, b.attr("b4d_spawn_from", "INT"), spawn_uid(s)))
+        b.put(m2p.inputs["Radius"], b.attr("b4d_hand_r", "FLOAT"))
+        got = m2p.outputs[0]
+        for name in ("b4d_spawn_from", "b4d_hand_r", "b4d_mark", "b4d_ev_v", "b4d_ev_n", "b4d_ev_hasn"):   # (handout bookkeeping)
+            rm = b.new("GeometryNodeRemoveAttribute")
+            b.l.new(got, rm.inputs["Geometry"]); rm.inputs["Name"].default_value = name
+            got = rm.outputs[0]
+        intake.append(got)
     sub = substeps(scene)
     if sub > 1:                                         # Substeps: the frame worked out in sub smaller steps
         ri, ro = b.new("GeometryNodeRepeatInput"), b.new("GeometryNodeRepeatOutput")
@@ -1474,10 +1628,11 @@ def build(group_ob, stages, scene):
     # will really move by this step (a force after it, gravity on a small slow ball, would carry it through unseen)
     # Surface Flow after every force and the project Gravity (it keeps only the part of what they did along the
     # surface), Collide last
-    # (a Splash collide before Surface Flow: the drop splashes where it lands rather than being caught there)
+    # (a Collide that kills before Surface Flow: a raindrop dies (and splashes) where it lands rather than being
+    # caught there)
     late = ("pt_surfaceflow", "pt_collide")
     def splashes(s):
-        return s[0] == "pt_collide" and s[1].b4d_pc_mode == "SPLASH"
+        return s[0] == "pt_collide" and s[1].b4d_pc_mode == "KILL"
     for kind, ob in [s for s in stages if s[0] not in late] + [("scene_gravity", None)] + \
             [s for s in stages if splashes(s)] + [s for s in stages if s[0] == "pt_surfaceflow"] + \
             [s for s in stages if s[0] == "pt_collide" and not splashes(s)]:
@@ -1487,14 +1642,26 @@ def build(group_ob, stages, scene):
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
         elif STAGES.get(kind):
-            b.next_id = next_id                           # (a Splash makes new particles: their ids follow on)
             conds = conditions_above(ob)
             if conds:
                 geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
-            next_id = b.next_id
     geo = integrate(b, geo, dt)
+    for s in spawns:                                    # the Spawns: new particles from this step's hits, deaths, trails
+        if s.b4d_sp_when == "TRAIL":
+            new = spawn(b, s, geo, dt, trail=True)
+        elif b.events[s.b4d_sp_when]:
+            new = spawn(b, s, _join(b, b.events[s.b4d_sp_when]), dt)
+        else:
+            continue
+        if s.b4d_sp_into is None or s.b4d_sp_into == group_ob:
+            new, next_id = _with_ids(b, new, next_id)
+            geo = _join(b, [geo, new])
+        else:                                           # into another group: they leave with this one's geometry
+            b.handout.append(b.store(new, "b4d_spawn_from", "INT", spawn_uid(s)))
+    if marks and b.events["HIT"]:                       # where they hit, for the surfaces' Hit Marks
+        b.handout.append(b.store(_join(b, b.events["HIT"]), "b4d_mark", "FLOAT", 1.0))
     if sub > 1:
         b.l.new(geo, ro.inputs["Geometry"]); b.l.new(next_id, ro.inputs["Next ID"])
         summed = []
@@ -1510,8 +1677,15 @@ def build(group_ob, stages, scene):
             b.l.new(b.store(g, "b4d_push", "FLOAT_VECTOR", total), ro.inputs[name])
             summed.append((ro.outputs[name], names))
         b.push = summed
+        if b.handout:                                   # every substep's handed-out particles, together
+            ro.repeat_items.new("GEOMETRY", "Handout")
+            b.l.new(_join(b, [ri.outputs["Handout"]] + b.handout), ro.inputs["Handout"])
+            b.handout = [ro.outputs["Handout"]]
         b.gate = b.iteration = None
         geo, next_id = ro.outputs["Geometry"], ro.outputs["Next ID"]
+    for new in intake:                                  # (they join at the end of the frame, where they were made:
+        new, next_id = _with_ids(b, new, next_id)       # they move from the next one, as a Spawn's own do)
+        geo = _join(b, [geo, new])
     b.l.new(geo, sim_out.inputs["Geometry"])
     bodies = []
     if b.push:                                          # the pushes leave the zone as their own state
@@ -1523,6 +1697,10 @@ def build(group_ob, stages, scene):
             bodies += names
         b.l.new(pj.outputs[0], sim_out.inputs["Push"])
     group_ob["b4d_push_bodies"] = bodies
+    if b.handout:                                       # particles for other groups leave the zone as their own state
+        sim_out.state_items.new("GEOMETRY", "Handout")
+        hand = _join(b, b.handout)                      # (as loose vertices the radius would be lost: carried by name)
+        b.l.new(b.store(hand, "b4d_hand_r", "FLOAT", b.attr("radius", "FLOAT")), sim_out.inputs["Handout"])
     b.l.new(next_id, sim_out.inputs["Next ID"])
     out = sim_out.outputs["Geometry"]
     if group_ob.b4d_pg_draw != "RADIUS" or b.carriers:  # each particle's own radius, for what reads the group (a Cloner)
@@ -1560,6 +1738,10 @@ def build(group_ob, stages, scene):
         b.l.new(carried_objects(b, sim_out.outputs["Geometry"]), fj.inputs[0])
         b.l.new(final, fj.inputs[0])
         final = fj.outputs[0]
+    if b.handout:                                       # as loose vertices: neither drawn nor rendered, read by them
+        pv = b.new("GeometryNodePointsToVertices")
+        b.l.new(sim_out.outputs["Handout"], pv.inputs["Points"])
+        final = _join(b, [final, pv.outputs[0]])
     if b.push:
         fj = b.new("GeometryNodeJoinGeometry")
         b.l.new(sim_out.outputs["Push"], fj.inputs[0])
