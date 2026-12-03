@@ -259,6 +259,11 @@ def apply():
         node_previews.restyle()                         # flat previews under Modern's cards, Blender's balls in Classic
     except (ImportError, AttributeError, ReferenceError):
         pass
+    try:
+        from . import mac_dialogs
+        mac_dialogs.refresh()                           # Modern on a Mac: Cmd O / S / Shift S open the macOS panels
+    except (ImportError, AttributeError, ReferenceError):
+        pass
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             area.tag_redraw()

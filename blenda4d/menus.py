@@ -88,6 +88,8 @@ def draw_items(layout, items):
             layout.menu(it[2], text=it[1], icon=it[3])
             continue
         label, op, props, icon = it
+        from . import mac_dialogs
+        op = mac_dialogs.swap(op)                          # Modern on a Mac: the macOS Open and Save panels
         if op == "blenda4d.check_updates":                 # found a newer version: the item installs it
             from . import updates
             new = updates.available()
