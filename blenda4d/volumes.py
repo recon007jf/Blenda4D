@@ -73,11 +73,11 @@ def _rebuild(self, context):
     sync(context.scene)
 
 
-PROPS = ("b4d_vs_type", "b4d_vs_voxel", "b4d_vs_falloff", "b4d_vs_pick",
+PROPS = ("b4d_vs_type", "b4d_vs_voxel", "b4d_vs_falloff", "b4d_vs_pick", "b4d_vs_show_inputs",
          "b4d_vc_on", "b4d_vc_mode", "b4d_vc_shape", "b4d_vc_radius", "b4d_vc_point_radius", "b4d_vc_use_psize", "b4d_vc_psize_scale",
          "b4d_vf_on", "b4d_vf_type", "b4d_vf_operator", "b4d_vf_width", "b4d_vf_iterations", "b4d_vf_reshape", "b4d_vf_offset",
          "b4d_vf_strength",
-         "b4d_vm_threshold", "b4d_vm_absolute", "b4d_vm_surface", "b4d_vm_adaptive", "b4d_vm_sharp", "b4d_vm_sharpness")
+         "b4d_vm_threshold", "b4d_vm_absolute", "b4d_vm_surface", "b4d_vm_adaptive", "b4d_vm_sharp", "b4d_vm_sharpness", "b4d_vm_polys")
 
 
 def _props():
@@ -94,6 +94,10 @@ def _props():
                                                  "voxels along the longest side the voxels grow, so nothing can hang")
     O.b4d_vs_falloff = P.FloatProperty(name="Falloff", default=10.0, min=0.0, soft_max=200.0, **live,
                                        description="Fog: how far in from the surface (cm) the density rises from 0 to 1")
+    O.b4d_vs_show_inputs = P.BoolProperty(
+        name="Show Input Objects", default=False, update=lambda self, context: sync(context.scene),
+        description="Draw the objects the volume is made of as wires. Off: they are hidden, and one shows as a wire "
+                    "only while it is selected")
     O.b4d_vs_pick = P.StringProperty(name="Picked", description="The object whose volume settings show below the list")
     # each object under a Shaper
     O.b4d_vc_on = P.BoolProperty(name="On", default=True, description="This object takes part in its Volume Shaper", **rb)
@@ -148,6 +152,10 @@ def _props():
     O.b4d_vm_sharp = P.BoolProperty(name="Sharp Edges", default=False, **rb,
                                     description="Keeps corners and edges crisp, which the plain mesher rounds off by up to a "
                                                 "voxel. Slower: about 60 ms for a 2 m shape at 2 cm voxels")
+    O.b4d_vm_polys = P.EnumProperty(name="Polygons", items=[
+        ("QUADS", "Quads", "Four-sided polygons: clean rows that are easy to edit, subdivide and select in loops"),
+        ("TRIS", "Triangles", "Every polygon split into triangles (Triangulate): for exports, games and other apps that want them")],
+        default="QUADS", **rb, description="Which polygons the surface is made of")
     O.b4d_vm_sharpness = P.FloatProperty(name="Edge Detection", default=95.0, min=0.0, max=100.0, subtype="PERCENTAGE", **rb,
                                          description="Sharp Edges: higher finds weaker edges, lower smooths noise")
 
@@ -167,7 +175,7 @@ def _signature(ob):
                 sig.append(f"{ik}:{o.name}:{o.b4d_vc_mode}:{o.b4d_vc_shape}:{extra}")
         return sig
     sh = shaper_of(ob)
-    return [f"shaper:{sh.name if sh else ''}:{sh.b4d_vs_type if sh else ''}", f"abs:{ob.b4d_vm_absolute}", f"sharp:{ob.b4d_vm_sharp}"]
+    return [f"shaper:{sh.name if sh else ''}:{sh.b4d_vs_type if sh else ''}", f"abs:{ob.b4d_vm_absolute}", f"sharp:{ob.b4d_vm_sharp}", f"polys:{ob.b4d_vm_polys}"]
 
 
 def rebuild(ob):
@@ -182,13 +190,15 @@ def rebuild(ob):
     ob.update_tag()
 
 
-def _consume(ob, display):
+def _consume(ob, display, hide=False):
     if "b4d_vol_consumed" not in ob:
-        ob["b4d_vol_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render)}
+        ob["b4d_vol_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render), "hidden": int(ob.hide_get())}
     if ob.display_type != display:
         ob.display_type = display
     if not ob.hide_render:
         ob.hide_render = True
+    if ob.hide_get() != hide:
+        ob.hide_set(hide)
 
 
 def _release(ob):
@@ -199,7 +209,10 @@ def _release(ob):
         display, render = str(was.get("display", "TEXTURED")), bool(was.get("render", 0))
     except (TypeError, AttributeError):
         display, render = "TEXTURED", False
+    hidden = bool(was.get("hidden", 0)) if hasattr(was, "get") else False
     del ob["b4d_vol_consumed"]
+    if ob.hide_get() != hidden:
+        ob.hide_set(hidden)
     try:
         ob.display_type = display
     except TypeError:
@@ -225,14 +238,17 @@ def sync(scene):
                     or list(ob.get("b4d_vol_sig", [])) != _signature(ob)):
                 rebuild(ob)
             if k == SHAPER and enabled(ob):
+                show = ob.b4d_vs_show_inputs
+                vl = getattr(bpy.context, "view_layer", None)
+                act = vl.objects.active if vl else None     # a hidden object can't stay selected, but it can be active
                 for o, ik in layers_of(ob):
-                    if ik != "filter":
-                        keep[o.name] = "WIRE"           # what it is made of shows as a wire, out of renders
+                    if ik != "filter":                  # what it is made of: out of renders, a wire when shown or selected
+                        keep[o.name] = ("WIRE", not (show or o == act or o.select_get()))
                 if skin_of(ob) is not None:
-                    keep[ob.name] = "BOUNDS"            # a Shaper in a Skin: the Skin shows it
+                    keep[ob.name] = ("BOUNDS", not (show or ob == act or ob.select_get()))   # in a Skin: the Skin shows it
         for ob in scene.objects:
             if ob.name in keep:
-                _consume(ob, keep[ob.name])
+                _consume(ob, *keep[ob.name])
             elif "b4d_vol_consumed" in ob:
                 _release(ob)
     finally:
@@ -408,6 +424,7 @@ def page_shaper(col, ob):
     c = col.column()
     c.prop(ob, "b4d_vs_type")
     c.prop(ob, "b4d_vs_voxel")
+    c.prop(ob, "b4d_vs_show_inputs")
     if ob.b4d_vs_type == "FOG":
         c.prop(ob, "b4d_vs_falloff")
     col.separator()
@@ -488,6 +505,7 @@ def page_skin(col, ob):
     sh = shaper_of(ob)
     if sh is None:
         col.label(text="Put a Volume Shaper under the Volume Skin", icon="INFO")
+    c.prop(ob, "b4d_vm_polys")
     c.prop(ob, "b4d_vm_absolute")
     if ob.b4d_vm_absolute:
         c.prop(ob, "b4d_vm_surface")
@@ -502,6 +520,67 @@ def page_skin(col, ob):
         c.prop(ob, "b4d_vm_sharpness")
         if sh is not None and sh.b4d_vs_type == "FOG":
             col.label(text="Sharp Edges works on SDF volumes only", icon="INFO")
+
+
+# --- Make Editable (C) ---------------------------------------------------------------------------------------------
+
+def make_editable(context, ob):
+    """C on a Volume Skin: its surface becomes a plain polygon object in its place, and the Shaper with everything under
+    it goes. C on a Volume Shaper that has no Skin: the same, meshed with a Skin's default settings. True when it did."""
+    from . import collapse
+    k = kind(ob)
+    if k == SHAPER and skin_of(ob) is None:
+        skin = _new(context, SKIN)                          # a Skin with default settings, only for this
+        skin.parent, skin.matrix_parent_inverse = ob.parent, ob.matrix_parent_inverse.copy()
+        mw = ob.matrix_world.copy()
+        ob.parent = skin
+        ob.matrix_parent_inverse.identity()
+        skin.matrix_world = mw.copy()
+        ob.matrix_world = mw
+        name = ob.name
+        sync(context.scene)
+        context.view_layer.update()
+        done = make_editable(context, skin)
+        if done:
+            skin.name = name
+        return done
+    if k != SKIN:
+        return False
+    sync(context.scene)
+    dg = context.evaluated_depsgraph_get()
+    dg.update()
+    sharpen(context.scene, dg)
+    dg = context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    if not len(me.polygons):
+        bpy.data.meshes.remove(me)
+        return False
+    for key in [k_ for k_ in me.attributes.keys() if k_.startswith("b4d_")]:
+        me.attributes.remove(me.attributes[key])
+    tree = (ob.modifiers.get(MOD).node_group if ob.modifiers.get(MOD) else None)
+    collapse._quiet()
+    _busy[0] = True
+    try:
+        for c in list(ob.children):
+            collapse._remove_tree(c)
+        old = ob.data
+        ob.data = me
+        if ob.modifiers.get(MOD):
+            ob.modifiers.remove(ob.modifiers[MOD])
+        for key in ("b4d_type", "b4d_vol_sig", "b4d_vol_consumed", "b4d_vol_stamp"):
+            if key in ob:
+                del ob[key]
+        if old is not None and old.users == 0:
+            bpy.data.meshes.remove(old)
+        if tree is not None and tree.users == 0:
+            bpy.data.node_groups.remove(tree)
+        _last.pop(ob.name, None)
+    finally:
+        _busy[0] = False
+        collapse._loud()
+    collapse._select(context, [ob])
+    context.view_layer.objects.active = ob
+    return True
 
 
 def register():

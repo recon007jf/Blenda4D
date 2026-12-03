@@ -31,6 +31,8 @@ def setup():
     bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
     particles.register()
     volumes.register()
+    from blenda4d import editable
+    bpy.utils.register_class(editable.BLENDA4D_OT_make_editable)
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob)
 
@@ -452,8 +454,62 @@ def test_timings():
     check(TIMES[0][1] < 100.0, "an edit at 5 cm voxels takes under 100 ms")
 
 
+def _sides(ob):
+    dg = refresh()
+    me = ob.evaluated_get(dg).to_mesh()
+    try:
+        return {len(p.vertices) for p in me.polygons}
+    finally:
+        ob.evaluated_get(dg).to_mesh_clear()
+
+
+def test_polys_and_editable():
+    for sharp in (False, True):
+        clear()
+        c = prim("cube", {"cube.size": (200.0, 200.0, 200.0)})
+        s = prim("sphere", loc=(1.0, 0.0, 0.0))
+        deselect()
+        for o in (c, s):
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = c
+        skin = volumes.create(bpy.context, volumes.SKIN)
+        sh = volumes.shaper_of(skin)
+        sh.b4d_vs_voxel = 5.0
+        skin.b4d_vm_sharp = sharp
+        tag = "Sharp Edges" if sharp else "plain"
+        quads = _sides(skin)
+        check(4 in quads, f"{tag}: Polygons Quads gives quads {sorted(quads)}")
+        skin.b4d_vm_polys = "TRIS"
+        check(_sides(skin) == {3}, f"{tag}: Polygons Triangles gives only triangles")
+        skin.b4d_vm_polys = "QUADS"
+        _v, vol, faces = mesh_of(skin)
+        n_before = len(bpy.data.objects)
+        deselect(); skin.select_set(True); bpy.context.view_layer.objects.active = skin
+        r = bpy.ops.blenda4d.make_editable()
+        ob = bpy.context.view_layer.objects.active
+        ok = r == {"FINISHED"} and ob is not None and ob.type == "MESH" and "b4d_type" not in ob and not ob.modifiers.get(volumes.MOD)
+        check(ok, f"{tag}: C on a Skin makes a plain polygon object")
+        _v, vol2, faces2 = mesh_of(ob)
+        check(abs(vol2 - vol) < 0.01 and faces2 == faces, f"{tag}: it keeps the shape ({vol:.3f} -> {vol2:.3f} m³, {faces} -> {faces2} faces)")
+        check(len(bpy.data.objects) == n_before - 3 and not ob.children, "the Shaper and its inputs go")
+        check(not any(k.startswith("b4d_") for k in ob.data.attributes.keys()), "no working attributes left on the mesh")
+    clear()
+    c = prim("cube", {"cube.size": (100.0, 100.0, 100.0)}, loc=(2.0, 0.0, 0.0))
+    deselect(); c.select_set(True); bpy.context.view_layer.objects.active = c
+    sh = volumes.create(bpy.context, volumes.SHAPER)
+    sh.b4d_vs_voxel = 5.0
+    refresh()
+    deselect(); sh.select_set(True); bpy.context.view_layer.objects.active = sh
+    r = bpy.ops.blenda4d.make_editable()
+    ob = bpy.context.view_layer.objects.active
+    _v, vol, faces = mesh_of(ob)
+    check(r == {"FINISHED"} and ob.name == "Volume Shaper" and "b4d_type" not in ob and abs(vol - 1.0) < 0.05,
+          f"C on a Shaper alone meshes it with default settings: {ob.name}, {vol:.3f} m³, {faces} faces")
+    check(len(bpy.data.objects) == 1, "only the polygon object is left")
+
+
 setup()
-for fn in (test_registered, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_timings):
+for fn in (test_registered, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:

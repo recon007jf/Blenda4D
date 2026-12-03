@@ -36,7 +36,9 @@ def _add_phong(context, ob, angle):
 
 def make_editable(context, ob):
     """True when the object changed."""
-    from . import collapse
+    from . import collapse, volumes
+    if volumes.kind(ob) in (volumes.SHAPER, volumes.SKIN, volumes.FILTER):   # the volume's surface takes its place
+        return volumes.make_editable(context, ob)
     if collapse.is_generator(ob):                          # a generator: its result takes its place
         return collapse.make_editable(context, ob)
     kind = ob.get("b4d_type")

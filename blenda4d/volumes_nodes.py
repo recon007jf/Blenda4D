@@ -533,6 +533,10 @@ def build_skin(skin, shaper):
         b.put(gm.inputs["Threshold"], thr)
         b.put(gm.inputs["Adaptivity"], _dv(b, skin, "b4d_vm_adaptive", "var * 0.01"))
         out = gm.outputs[0]
+    if skin.b4d_vm_polys == "TRIS":
+        tri = b.new("GeometryNodeTriangulate")
+        b.put(tri.inputs[0], out)
+        out = tri.outputs[0]
     from .primitives import _phong
     out = _phong(tree, out)
     b.put(go.inputs[0], out)

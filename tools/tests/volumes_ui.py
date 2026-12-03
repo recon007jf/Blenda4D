@@ -103,4 +103,37 @@ def skin_mesh():
 W = [lambda: None] * 5
 PLAN += [setup] + W + [frame] + W + [lambda: shot("vol_shaper_page"), pick_and_set] + W + [lambda: shot("vol_shaper_picked"), add_filter] + W
 PLAN += [lambda: (only([_k["filter"]]), setattr(bpy.context.window_manager, "b4d_am_tab", "FILTER"))] + W + [lambda: shot("vol_filter_page"), shaper_mesh, make_skin] + W * 2 + [frame] + W
-PLAN += [skin_mesh, lambda: shot("vol_skin_page"), lambda: bpy.ops.wm.quit_blender()]
+def inputs_hidden():
+    kids = [_k["cyl"], _k["sph"]]
+    check("inputs hidden by default", all(o.hide_get() for o in kids))
+
+
+def pick_sphere():
+    only([_k["sph"]])         # as an Object Manager click does
+
+
+def sphere_shown():
+    check("a selected input shows as a wire", not _k["sph"].hide_get() and _k["sph"].display_type == "WIRE")
+    check("the other inputs stay hidden", _k["cyl"].hide_get())
+
+
+def press_c():
+    am(_k["skin"])
+    _k["n"] = len(bpy.data.objects)
+    area = max((a for a in w().screen.areas if a.type == "VIEW_3D"), key=lambda a: a.width * a.height)
+    x, y = area.x + area.width // 2, area.y + area.height // 2
+    w().event_simulate("MOUSEMOVE", "NOTHING", x=x, y=y)
+    w().event_simulate("C", "PRESS", x=x, y=y); w().event_simulate("C", "RELEASE", x=x, y=y)
+
+
+def made_editable():
+    ob = bpy.context.view_layer.objects.active
+    check("C turns the Skin into a plain polygon object",
+          ob is not None and ob.type == "MESH" and "b4d_type" not in ob and len(ob.data.polygons) > 100 and not ob.children)
+    check("its inputs are gone", len(bpy.data.objects) == _k["n"] - 5)
+
+
+PLAN += [skin_mesh, inputs_hidden, lambda: shot("vol_skin_page"), pick_sphere] + W + [sphere_shown, lambda: shot("vol_input_selected"),
+         lambda: (am(_k["shaper"]), setattr(_k["shaper"], "b4d_vs_show_inputs", True))] + W + [
+         lambda: check("Show Input Objects draws them all", not _k["cyl"].hide_get()), lambda: shot("vol_show_inputs"),
+         press_c] + W * 2 + [made_editable, lambda: shot("vol_after_c"), lambda: bpy.ops.wm.quit_blender()]
