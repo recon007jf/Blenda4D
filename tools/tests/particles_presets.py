@@ -149,7 +149,10 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "magic_dust": ((1.6, -1.6, 0.6), (0, 0, 0), 60, (0.03, 0.02, 0.06), 1.0, False),
          "confetti": ((5, -5, 2.5), (0, 0, 2.5), 24, (0.12, 0.1, 0.18), 1.0, True),
          "snow": ((9, -9, 3), (0, 0, 3), 120, (0.05, 0.07, 0.12), 1.0, False),
-         "rain": ((9, -9, 3), (0, 0, 3), 40, (0.04, 0.05, 0.07), 1.0, False)}
+         "rain": ((9, -9, 3), (0, 0, 3), 40, (0.04, 0.05, 0.07), 1.0, False),
+         # flocks: the camera is placed from the flock's middle once it has flown ("flock")
+         "birds": ((-9, -16, -4), "flock", 150, (0.62, 0.66, 0.72), 1.0, False),
+         "fish": ((-2.2, -3.0, -0.6), "flock", 150, (0.02, 0.16, 0.24), 1.0, True)}
 
 
 def shots():
@@ -183,9 +186,13 @@ def shots():
             light.rotation_euler = (0.7, 0.2, 0.9); light.data.energy = 3
         bg.inputs[0].default_value = (*color, 1)
         bg.inputs[1].default_value = strength
+        play_to(frame)
+        if look == "flock":
+            pos, _vel = points(presets.part(root, "group"))
+            look = sum(pos, Vector()) / len(pos)
+            cam_at = look + Vector(cam_at)
         cam.location = cam_at
         cam.rotation_euler = (Vector(look) - cam.location).to_track_quat("-Z", "Y").to_euler()
-        play_to(frame)
         sc.render.filepath = os.path.join(os.environ.get("B4D_SHOT_DIR", presets.PREVIEWS), pid + ".png")
         bpy.ops.render.render(write_still=True)
         print("shot", sc.render.filepath, flush=True)

@@ -478,8 +478,22 @@ def carried(e):
     if e is None or kind(e) not in EMITTERS:
         return []
     from .managers import om_key
-    return sorted((c for c in e.children if kind(c) is None and not c.get("b4d_internal")
+    kids = list(e.children)
+    top = e.parent
+    if e.get("b4d_fx_role") == "source" and top is not None and top.get("b4d_type") == "pt_effect":
+        kids += list(top.children)                   # a model dropped on a preset's top object counts as its source's
+    kids = sorted((c for c in kids if kind(c) is None and not c.get("b4d_internal")
                    and c.type in ("MESH", "CURVE", "SURFACE", "META", "FONT")), key=om_key)
+    own = [c for c in kids if not c.get("b4d_standin")]
+    return own or kids                               # a preset's stand-in model gives way to any model of the user's
+
+
+def standins_off(e):
+    """A preset's stand-in models under emitter e that a model of the user's has replaced."""
+    if e is None or kind(e) not in EMITTERS:
+        return []
+    shown = set(carried(e))
+    return [c for c in e.children if c.get("b4d_standin") and c not in shown]
 
 
 def host_image(e, h):
@@ -624,6 +638,15 @@ def _carry(scene):
     children do), and come back when moved out."""
     keep, touched = set(), []
     for e in scene.objects:
+        if kind(e) in EMITTERS:
+            for c in standins_off(e):                # replaced stand-ins hide; they come back when the model is taken out
+                if not c.hide_viewport:
+                    c.hide_viewport = True
+                    touched.append(c)
+            for c in e.children:
+                if c.get("b4d_standin") and c.hide_viewport and c not in standins_off(e):
+                    c.hide_viewport = False
+                    touched.append(c)
         if kind(e) in EMITTERS and enabled(e):
             for c in carried(e):
                 keep.add(c.name)

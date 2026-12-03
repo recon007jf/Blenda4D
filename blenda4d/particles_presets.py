@@ -112,6 +112,32 @@ PRESETS = {
                      ("group", "b4d_pg_core", "Color"), ("group", "b4d_pg_length", "Length"),
                      ("group", "b4d_pg_size", "Thickness"), ("group", "b4d_pg_opacity", "Opacity")],
     },
+    "birds": {
+        "name": "Birds Flocking",
+        "description": "A murmuration: hundreds of small dark birds flying as one flowing flock. Drop it on a spline "
+                       "and the flock follows the spline; drag your own bird model onto it to replace the stand-in",
+        "tags": ("birds", "flock", "murmuration", "starlings", "swarm", "flying"),
+        "attach": False,
+        "controls": [("", "@model", "Model"), ("path", "b4d_fs_spline", "Follow Spline"), None,
+                     ("source", "b4d_pe_count", "Birds"), ("flock", "b4d_fl_speed", "Speed"),
+                     ("flock", "b4d_fl_space", "Personal Space"), ("flock", "b4d_fl_align", "Alignment"),
+                     ("flock", "b4d_fl_cohere", "Cohesion"), None,
+                     ("source", "b4d_pe_pradius", "Bird Size"), ("path", "b4d_fs_radius", "Path Width"),
+                     ("path", "b4d_pf_response", "Path Steering")],
+    },
+    "fish": {
+        "name": "School of Fish",
+        "description": "A tight school of small silver fish swimming side by side, turning as one. Drop it on a "
+                       "spline and the school follows the spline; drag your own fish model onto it to replace the stand-in",
+        "tags": ("fish", "school", "shoal", "bait ball", "sardines", "underwater", "ocean"),
+        "attach": False,
+        "controls": [("", "@model", "Model"), ("path", "b4d_fs_spline", "Follow Spline"), None,
+                     ("source", "b4d_pe_count", "Fish"), ("flock", "b4d_fl_speed", "Speed"),
+                     ("flock", "b4d_fl_space", "Personal Space"), ("flock", "b4d_fl_align", "Alignment"),
+                     ("flock", "b4d_fl_cohere", "Cohesion"), None,
+                     ("source", "b4d_pe_pradius", "Fish Size"), ("path", "b4d_fs_radius", "Path Width"),
+                     ("path", "b4d_pf_response", "Path Steering")],
+    },
 }
 
 
@@ -198,6 +224,65 @@ def attach(root, model, at=None):
         _set(root, model)
 
 
+def _model_poll(self, ob):
+    return ob.type in ("MESH", "CURVE", "SURFACE", "META", "FONT") and effect_of(ob) in (None, self) \
+        and not ob.get("b4d_standin") and ob.get("b4d_type") is None
+
+
+def _model_update(self, context):
+    """Model: the user's own object the particles show in place of the preset's stand-in. It goes under the top
+    object (where it was in the world stays as it was), as a drag onto the top object or its emitter does."""
+    from . import particles
+    if _quiet[0]:
+        return
+    new = self.b4d_fx_model
+    old = bpy.data.objects.get(self.get("_b4d_fx_model", ""))
+    if old is not None and old != new and old.parent == self:
+        mw = old.matrix_world.copy()
+        old.parent = None
+        old.matrix_world = mw
+    if new is not None and new.parent != self:
+        mw = new.matrix_world.copy()
+        new.parent = self
+        new.matrix_world = mw
+    self["_b4d_fx_model"] = new.name if new is not None else ""
+    particles.sync(context.scene)
+
+
+def model_of(root):
+    """The model the effect's particles show: the user's own, else its stand-in (None: dots or shapes)."""
+    from . import particles
+    src = part(root, "source")
+    shown = particles.carried(src) if src is not None else []
+    return shown[0] if shown else None
+
+
+def standin(context, root, name, verts, faces, color, metallic=0.0, roughness=0.5):
+    """A stand-in model under the effect's emitter: the shape its particles show until the user drops their own
+    model on the effect (or picks it as Model). verts in cm, nose along +Z (the way particles fly)."""
+    src = part(root, "source")
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(x * 0.01, y * 0.01, z * 0.01) for x, y, z in verts], [], faces)
+    me.validate()
+    for poly in me.polygons:
+        poly.use_smooth = False
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*color, 1.0)
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    ob["b4d_standin"] = True
+    ob.display_type = "WIRE"
+    ob.hide_render = True
+    context.collection.objects.link(ob)
+    ob.parent = src
+    return ob
+
+
 def _set(root, model):
     _quiet[0] = True
     try:
@@ -222,6 +307,17 @@ def page(col, ob):
         if owner is None:
             r = c.row(); r.enabled = False; r.label(text=f"{label}: its part was deleted")
             continue
+        if prop == "@model":
+            c.prop(owner, "b4d_fx_model", text=label)
+            shown = model_of(owner)
+            r = c.row(); r.enabled = False
+            if shown is None:
+                r.label(text="Drag your model onto this effect", icon="INFO")
+            elif shown.get("b4d_standin"):
+                r.label(text=f"Showing the stand-in: drag your model onto this effect", icon="INFO")
+            elif owner.b4d_fx_model != shown:
+                r.label(text=f"Showing {shown.name}", icon="INFO")
+            continue
         if prop == "@ramp":
             g = bpy.data.node_groups.get(owner.get("b4d_ramp", ""))
             node = g.nodes.get("Gradient") if g is not None else None
@@ -239,8 +335,13 @@ def page(col, ob):
 
 def _part(context, k, role, root, name):
     from . import particles
+    from .primitives import tidy_name
     ob = particles.make_group(context) if k == particles.GROUP else particles._new_empty(context, k)
+    top = effect_of(root) or root
+    if name == PRESETS.get(top.get("b4d_effect"), {}).get("name"):
+        name += " Group"                              # not the top object's own name (Blender would number it .001)
     ob.name = name
+    tidy_name(ob)
     ob["b4d_fx_role"] = role
     ob.parent = root
     return ob
@@ -268,6 +369,10 @@ def build(context, pid, location=None, target=None):
     finally:
         particles._busy[0] = False
     context.view_layer.update()
+    fs = part(root, "path")
+    if fs is not None and target is not None and target.type == "CURVE" and particles.kind(target) is None:
+        fs.b4d_fs_spline = target                     # dropped on a spline: the flock or school follows it
+        target = None
     if p.get("attach", True) and target is not None and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY") \
             and effect_of(target) is None and particles.kind(target) is None:
         root["_b4d_fx_placed"] = True
@@ -543,8 +648,85 @@ def _rain(context, root):
     return [grp]
 
 
+def _bird_mesh():
+    """A starling stand-in in cm, nose +Z: about 20 cm long, 40 cm across pointed, swept-back wings."""
+    v = [(0, 0, 10), (0, 2, 2), (2.5, 0, 1), (0, -2, 1), (-2.5, 0, 1), (0, 0, -7),           # body 0-5
+         (0, 0, -6), (-3, 0, -11), (3, 0, -11),                                              # tail 6-8
+         (-2, 0, 3), (-11, 0, -1), (-20, 0, -8), (-2, 0, -4),                                # left wing 9-12
+         (2, 0, 3), (11, 0, -1), (20, 0, -8), (2, 0, -4)]                                    # right wing 13-16
+    f = [(0, 2, 1), (0, 1, 4), (0, 4, 3), (0, 3, 2), (5, 1, 2), (5, 4, 1), (5, 3, 4), (5, 2, 3),
+         (6, 7, 8), (9, 10, 11, 12), (13, 16, 15, 14)]
+    return v, f
+
+
+def _fish_mesh():
+    """A sardine stand-in in cm, nose +Z: about 20 cm long, slim and tall-sided, with a forked tail."""
+    rings = [(5.0, 1.0, 1.9), (0.0, 1.3, 2.6), (-5.0, 0.8, 1.6), (-8.0, 0.25, 0.5)]   # (z, half width, half height)
+    v = [(0.0, 0.0, 9.0)]
+    for z, w, h in rings:
+        for i in range(8):
+            a = i * math.pi / 4
+            v.append((w * math.sin(a), h * math.cos(a), z))
+    f = [(0, 1 + (i + 1) % 8, 1 + i) for i in range(8)]
+    for r in range(len(rings) - 1):
+        a, b = 1 + r * 8, 1 + (r + 1) * 8
+        f += [(a + i, a + (i + 1) % 8, b + (i + 1) % 8, b + i) for i in range(8)]
+    last = 1 + (len(rings) - 1) * 8
+    f.append(tuple(last + i for i in range(8)))
+    t = len(v)
+    v += [(0.0, 0.0, -8.5), (0.0, 2.8, -11.5), (0.0, 0.0, -10.0), (0.0, -2.8, -11.5),     # forked tail
+          (0.0, 2.4, 2.0), (0.0, 3.6, -1.0), (0.0, 2.4, -2.0)]                               # dorsal fin
+    f += [(t, t + 1, t + 2), (t, t + 2, t + 3), (t + 4, t + 5, t + 6)]
+    return v, f
+
+
+def _swarm(context, root, group_name, source_name, count, area, speed, space, separate, align, cohere,
+           size, size_var, path_radius):
+    """A flock: a cloud of count particles born at once, heading roughly one way, that line up and fly together (Flock);
+    a Follow Spline ready for a spline (until one is set it does nothing)."""
+    grp, src = _start(context, root, group_name, source_name)
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = count
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "CUBE"
+    src.b4d_pe_size = area
+    src.b4d_pe_direction = "AXIS"                    # roughly one way (level, along the emitter's flight axis),
+    src.b4d_pe_spread = math.radians(60.0)            # as a flock already flying: it settles into one within seconds
+    src.b4d_pe_speed = speed
+    src.b4d_pe_life = 0.0                             # they live for the whole shot
+    src.b4d_pe_pradius = size
+    src.b4d_pe_pradius_var = size_var
+    fl = _part(context, "pt_flock", "flock", grp, "Flock")
+    fl.b4d_fl_speed, fl.b4d_fl_space, fl.b4d_fl_separate = speed, space, separate
+    fl.b4d_fl_align, fl.b4d_fl_cohere = align, cohere
+    fs = _part(context, "pt_followspline", "path", grp, "Follow Spline")
+    fs.b4d_fs_speed = speed
+    fs.b4d_fs_radius = path_radius
+    fs.b4d_pf_response = 60.0
+    return grp, src
+
+
+def _birds(context, root):
+    # starlings (murmuration footage, Kettering): ~20 cm birds, 10 to 15 m/s, about a metre to the nearest bird,
+    # the flock a wide thin sheet
+    grp, _src = _swarm(context, root, "Starlings", "Flock Source", count=2000, area=(4000.0, 4000.0, 400.0),
+                       speed=1200.0, space=120.0, separate=1500.0, align=150.0, cohere=60.0,
+                       size=10.0, size_var=2.0, path_radius=600.0)
+    standin(context, root, "Stand-in Bird", *_bird_mesh(), color=(0.025, 0.025, 0.03), metallic=0.3, roughness=0.35)
+    return [grp]
+
+
+def _fish(context, root):
+    # a bait ball (Bonaire footage): ~20 cm silver fish packed under a body length apart, all parallel
+    grp, _src = _swarm(context, root, "Sardines", "School Source", count=600, area=(400.0, 250.0, 250.0),
+                       speed=120.0, space=15.0, separate=150.0, align=250.0, cohere=80.0,
+                       size=10.0, size_var=1.5, path_radius=80.0)
+    standin(context, root, "Stand-in Fish", *_fish_mesh(), color=(0.85, 0.88, 0.9), metallic=0.8, roughness=0.3)
+    return [grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
-            "confetti": _confetti, "snow": _snow, "rain": _rain}
+            "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------
@@ -559,6 +741,10 @@ def register():
     O.b4d_fx_attach = P.PointerProperty(
         name="Attach To", type=bpy.types.Object, update=_attach_update,
         description="The model the effect rides along with; drop the preset on a model to attach it where you dropped it")
+    O.b4d_fx_model = P.PointerProperty(
+        name="Model", type=bpy.types.Object, poll=_model_poll, update=_model_update,
+        description="Your own model for the particles to show, in place of the stand-in; or drag your model onto the "
+                    "effect in the Object Manager")
     O.b4d_fx_aim = P.PointerProperty(
         name="Aim At", type=bpy.types.Object, update=_aim_update,
         description="What the effect points at: its own Target, or any object, which it follows as it moves")
@@ -567,7 +753,7 @@ def register():
 
 
 def unregister():
-    for n in ("b4d_fx_attach", "b4d_fx_aim"):
+    for n in ("b4d_fx_attach", "b4d_fx_aim", "b4d_fx_model"):
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
     kinds.KINDS.pop(KIND, None)
