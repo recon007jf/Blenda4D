@@ -20,9 +20,12 @@ def tool_icon(name):
 
 def active_tool(context):
     try:
-        return context.workspace.tools.from_space_view3d_mode(context.mode, create=False).idname
+        idname = context.workspace.tools.from_space_view3d_mode(context.mode, create=False).idname
     except Exception:
         return ""
+    if context.mode == "PAINT_GREASE_PENCIL" and idname == "builtin.brush":
+        return "builtin.annotate"                 # drawing on an Annotation object: the Annotate button stays lit
+    return idname
 
 
 # --- operators the bars use ---------------------------------------------------------------------------------------
@@ -210,6 +213,12 @@ def _tool_lookup_patch(on):
                 space_type = _as_view3d(context, space_type)
                 if space_type == "VIEW_3D" and args and args[0] in CURVE_TOOLS:
                     _ready_for_curve_tool(context)
+                if space_type == "VIEW_3D" and args and args[0] == ANNOTATE:
+                    if _ready_for_annotation(context):
+                        args = (SKETCH_TOOL,) + args[1:]
+                elif (space_type == "VIEW_3D" and args and context.mode == "PAINT_GREASE_PENCIL"
+                      and args[0] not in _drawing_tools()):
+                    _leave_annotation(context)    # a tool from outside drawing: back to the mode it works in
                 return _orig(context, space_type, *args, **kw)
             _tool_fns[n] = orig
             setattr(tsc, n, wrapped)
@@ -251,6 +260,84 @@ def _ready_for_curve_tool(context):
         bpy.ops.ed.undo_push(message="Spline Pen")
     except RuntimeError as ex:
         print("Blenda 4D: spline tool", ex)
+
+
+# Annotate: Blender's own annotations are not objects, so they never showed in the Object Manager and could not be
+# picked or deleted there. Choosing Annotate now draws into an Annotation object (a Grease Pencil object) at the 3D
+# cursor: a normal Object Manager row to select, hide, move or delete (Joseph, 3 December 2026). A selected Annotation
+# object is drawn into again; anything else selected gets a new one.
+ANNOTATE = "builtin.annotate"
+SKETCH_TOOL = "builtin.brush"                 # Blender's draw tool while drawing on a Grease Pencil object
+
+
+def _is_annotation(ob):
+    return ob is not None and ob.type == "GREASEPENCIL" and ob.library is None
+
+
+def _ready_for_annotation(context):
+    """Get into drawing on an Annotation object. True when drawing can start."""
+    view_layer = context.view_layer
+    ob = view_layer.objects.active
+    if context.mode == "PAINT_GREASE_PENCIL" and _is_annotation(ob):
+        return True
+    try:
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        if not (_is_annotation(ob) and ob.select_get()):
+            gp = bpy.data.grease_pencils.new("Annotation")
+            layer = gp.layers.new("Note")
+            gp.layers.active = layer
+            layer.frames.new(min(context.scene.frame_start, context.scene.frame_current))   # strokes need a drawing
+            mat = bpy.data.materials.new("Annotation")
+            bpy.data.materials.create_gpencil_data(mat)
+            col = context.preferences.edit.grease_pencil_default_color      # the colour annotations are drawn in
+            mat.grease_pencil.color = (col[0], col[1], col[2], 1.0)
+            gp.materials.append(mat)
+            ob = bpy.data.objects.new("Annotation", gp)
+            view_layer.active_layer_collection.collection.objects.link(ob)
+            ob.location = context.scene.cursor.location
+            for o in view_layer.objects:
+                if o.select_get():
+                    o.select_set(False)
+            ob.select_set(True)
+            view_layer.objects.active = ob
+        win = context.window                      # Blender's drawing mode needs a 3D view to switch in
+        view = max((a for a in win.screen.areas if a.type == "VIEW_3D"), key=lambda a: a.width * a.height, default=None) if win else None
+        if view is not None:
+            with context.temp_override(window=win, area=view, region=next(r for r in view.regions if r.type == "WINDOW")):
+                bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
+        else:
+            bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
+        bpy.ops.ed.undo_push(message="Annotate")
+        return bpy.context.mode == "PAINT_GREASE_PENCIL"
+    except RuntimeError as ex:
+        print("Blenda 4D: annotate", ex)
+        return False
+
+
+_drawing = []
+
+
+def _drawing_tools():
+    """Blender's own tools while drawing (it picks its draw tool itself when the mode starts: that must not leave it)."""
+    if not _drawing:
+        import bl_ui.space_toolsystem_common as tsc
+        T = tsc.ToolSelectPanelHelper
+        cls = (_tool_fns.get("_tool_class_from_space_type") or T._tool_class_from_space_type)("VIEW_3D")
+        for mode, tools in cls.tools_all():
+            if mode == "PAINT_GREASE_PENCIL":
+                _drawing.extend(getattr(i, "idname", None) for i in T._tools_flatten_with_dynamic(tools, context=None) if i)
+        _drawing.append(ANNOTATE)
+    return _drawing
+
+
+def _leave_annotation(context):
+    ob = context.view_layer.objects.active
+    if _is_annotation(ob):
+        try:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        except RuntimeError as ex:
+            print("Blenda 4D: annotate", ex)
 
 
 class BLENDA4D_OT_axis_lock(bpy.types.Operator):
