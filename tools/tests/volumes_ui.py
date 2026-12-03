@@ -1,0 +1,106 @@
+# UI run of the Volume objects (volumes.py): made through the create-column operator, the Volume Shaper's page with its
+# Objects list, a picked row's settings, a filter added from the page's button, then a Volume Skin over the Shaper.
+#   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> Blender --factory-startup --enable-event-simulate --window-geometry 100 60 1700 1000 \
+#       --python tools/tests/volumes_ui.py
+# Prints "B4D VOL ok ..." per check and "B4D VOL FAIL ..." for every check that does not hold.
+import os, runpy, bpy
+os.environ["B4D_STEPS"] = "wait"
+ns = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "try_ui.py"))
+PLAN, _shot = ns["PLAN"], ns["shot"]
+_k = {}
+
+
+def w(): return bpy.context.window_manager.windows[0]
+
+
+def shot(n):
+    for a in w().screen.areas: a.tag_redraw()
+    with bpy.context.temp_override(window=w()):
+        bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=2)
+    _shot(n)
+
+
+def check(n, ok): print("B4D VOL", "ok" if ok else "FAIL", n, flush=True)
+
+
+def only(objs):
+    for o in bpy.context.scene.objects: o.select_set(False)
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0] if objs else None
+
+
+def am(ob):
+    only([ob]); bpy.context.window_manager.b4d_am_tab = "OBJECT"
+
+
+def frame():
+    area = max((a for a in w().screen.areas if a.type == "VIEW_3D"), key=lambda a: a.width * a.height)
+    reg = next(r for r in area.regions if r.type == "WINDOW")
+    only([_k["shaper"]])
+    with bpy.context.temp_override(window=w(), screen=w().screen, area=area, region=reg):
+        bpy.ops.view3d.view_selected()
+    am(_k["skin"] if "skin" in _k else _k["shaper"])
+
+
+def setup():
+    from blenda4d import bars, kinds
+    for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
+    check("create column has the three Volume buttons",
+          [m[0] for m in bars.GROUPS.get("volume", [])] == ["Volume Shaper", "Volume Skin", "Volume Filter"])
+    check("Volume menu lists them", [e[1] for e in kinds.menu_items("Volume")] == ["volshaper", "volskin", "volfilter"])
+    bpy.ops.blenda4d.add_primitive(kind="cube"); a = bpy.context.object; a.location = (0, 0, 1)
+    bpy.ops.blenda4d.add_primitive(kind="sphere"); b = bpy.context.object; b.location = (1, 0, 1.5)
+    bpy.ops.blenda4d.add_primitive(kind="cylinder"); c = bpy.context.object; c.location = (-0.5, 0, 1.6)
+    bpy.context.view_layer.update()
+    only([a, b, c])
+    bpy.ops.blenda4d.add_kind(kind="volshaper")
+    s = bpy.context.view_layer.objects.active
+    _k["shaper"], _k["cyl"], _k["sph"] = s, c, b
+    check("Shaper made with three children", s.get("b4d_type") == "volshaper" and len([o for o in s.children]) == 3)
+    am(s)
+
+
+def pick_and_set():
+    from blenda4d import volumes
+    bpy.ops.blenda4d.vol_pick(owner=_k["shaper"].name, name=_k["cyl"].name)
+    _k["cyl"].b4d_vc_mode = "SUBTRACT"
+    _k["sph"].b4d_vc_radius = 20.0
+    check("picked row is the cylinder", _k["shaper"].b4d_vs_pick == _k["cyl"].name)
+
+
+def add_filter():
+    n = len(_k["shaper"].children)
+    bpy.ops.blenda4d.vol_filter(owner=_k["shaper"].name, type="SMOOTH")
+    f = [o for o in _k["shaper"].children if o.get("b4d_type") == "volfilter"]
+    check("Add Smooth Filter adds a filter under the Shaper", len(_k["shaper"].children) == n + 1 and len(f) == 1)
+    _k["filter"] = f[0] if f else None
+
+
+def shaper_mesh():
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = _k["shaper"].evaluated_get(dg).to_mesh()
+    check("Shaper shows a preview surface", me is not None and len(me.vertices) > 100)
+    _k["shaper"].evaluated_get(dg).to_mesh_clear()
+
+
+def make_skin():
+    only([_k["shaper"]])
+    bpy.ops.blenda4d.add_kind(kind="volskin")
+    sk = bpy.context.view_layer.objects.active
+    _k["skin"] = sk
+    check("Skin made over the Shaper", sk.get("b4d_type") == "volskin" and _k["shaper"].parent == sk)
+    sk.b4d_vm_sharp = True
+
+
+def skin_mesh():
+    dg = bpy.context.evaluated_depsgraph_get()
+    ob = _k["skin"].evaluated_get(dg)
+    me = ob.to_mesh()
+    check("Skin has polygons", me is not None and len(me.polygons) > 100)
+    ob.to_mesh_clear()
+
+
+W = [lambda: None] * 5
+PLAN += [setup] + W + [frame] + W + [lambda: shot("vol_shaper_page"), pick_and_set] + W + [lambda: shot("vol_shaper_picked"), add_filter] + W
+PLAN += [lambda: (only([_k["filter"]]), setattr(bpy.context.window_manager, "b4d_am_tab", "FILTER"))] + W + [lambda: shot("vol_filter_page"), shaper_mesh, make_skin] + W * 2 + [frame] + W
+PLAN += [skin_mesh, lambda: shot("vol_skin_page"), lambda: bpy.ops.wm.quit_blender()]
