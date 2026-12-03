@@ -98,8 +98,9 @@ class B4DBody(bpy.types.PropertyGroup):
     # Collision
     inherit: P.EnumProperty(name="Inherit Tag", items=INHERIT, default="NONE", **u,
                             description="How the object's children take part")
-    self_collisions: P.BoolProperty(name="Self Collisions", default=True, **u,
-                                    description="A Soft Body's parts push each other apart instead of passing through")
+    self_collisions: P.BoolProperty(name="Self Collisions", default=False, **u,
+                                    description="A Soft Body's parts push each other apart instead of passing through. "
+                                                "Slower: turn it on for cloth that folds onto itself")
     use_deformed: P.BoolProperty(name="Use Deformed Object", default=True, **u,
                                  description="Collide with the shape as it shows, after its deformers (Final source "
                                              "in Blender); off, the shape before them")
@@ -142,8 +143,9 @@ class B4DBody(bpy.types.PropertyGroup):
     mass_map: P.StringProperty(name="Mass Map", default="", search=_vgroups, **u,
                                description="A vertex group: points with no weight have no mass and stay where they "
                                            "are (Pin Group in Blender, the other way round)")
-    accurate: P.BoolProperty(name="Use Accurate Solver", default=True, **u,
-                             description="More steps for each frame: steadier, slower (Quality Steps in Blender)")
+    accurate: P.BoolProperty(name="Use Accurate Solver", default=False, **u,
+                             description="Twice the steps for each frame: steadier for stiff or fast bodies, "
+                                         "half the playback speed (Quality Steps in Blender)")
     structural: P.FloatProperty(name="Structural", default=20.0, min=0.0, soft_max=100.0, **u,
                                 description="Stiffness of the springs along its edges: keeps it from stretching")
     structural_damping: P.FloatProperty(name="Damping", default=20.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
@@ -536,7 +538,7 @@ def _sync_soft(ob, b, scene):
     dg = bpy.context.evaluated_depsgraph_get()
     n = max(len(ob.evaluated_get(dg).data.vertices), 1)
     s.mass = mass_of(ob, scene) / n
-    s.quality = 10 if b.accurate else 4
+    s.quality = 10 if b.accurate else 5
     s.time_scale = scene.b4d_dyn_time_scale / 100.0
     s.tension_stiffness = s.compression_stiffness = b.structural
     s.tension_damping = s.compression_damping = b.structural_damping / 4.0
@@ -1193,10 +1195,13 @@ def register():
         bpy.app.handlers.load_post.append(_on_load)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    from . import dynamics_presets
+    dynamics_presets.register()
 
 
 def unregister():
-    from . import om_menu, tag_pages
+    from . import dynamics_presets, om_menu, tag_pages
+    dynamics_presets.unregister()
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
     if _on_update in bpy.app.handlers.depsgraph_update_post:

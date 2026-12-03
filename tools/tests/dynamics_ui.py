@@ -5,6 +5,7 @@
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<folder> Blender --factory-startup --enable-event-simulate \
 #       --window-geometry 100 60 1700 1000 --python tools/tests/dynamics_ui.py
 import importlib.util
+import math
 import os
 
 import bpy
@@ -117,6 +118,31 @@ def modern(on):
     redraw()
 
 
+def preset(pid):
+    for o in list(bpy.data.objects):
+        if o.type in ("MESH", "EMPTY") and o.name not in ("Camera",):
+            bpy.data.objects.remove(o)
+    sc = bpy.context.scene
+    sc.cursor.location = (0.0, 0.0, 0.0)
+    sc.frame_set(sc.frame_start)
+    with bpy.context.temp_override(window=W()):
+        bpy.ops.blenda4d.add_kind(kind=pid)
+    redraw()
+
+
+def frame_view():
+    """Look at the preset from the front, a little above."""
+    from mathutils import Euler
+    for a in W().screen.areas:
+        if a.type == "VIEW_3D":
+            r3 = a.spaces.active.region_3d
+            r3.view_perspective = "PERSP"
+            r3.view_location = (0.0, 0.0, 1.0)
+            r3.view_distance = 9.0
+            r3.view_rotation = Euler((math.radians(70), 0.0, math.radians(25))).to_quaternion()
+            a.spaces.active.shading.type = "SOLID"
+
+
 def finish():
     print("B4D RESULT", "all passed" if not FAIL else f"{len(FAIL)} failed: {FAIL}", flush=True)
 
@@ -138,5 +164,9 @@ steps += [lambda: ui.select("Sphere"), *N(12), *click_steps("Sphere", "SOFT"), *
           lambda: bpy.context.scene.frame_set(bpy.context.scene.frame_start),
           lambda: ui.select("Cube"), *N(12), *click_steps("Cube", "RIGID"), *N(), lambda: tab("COLLISION"), *N(),
           lambda: modern(True), *N(3), lambda: ui.shot("dyn_rigid_collision_modern"), lambda: modern(False), *N(),
-          finish]
+          ]
+for pid in ("dyn_stack", "dyn_pillow", "dyn_cloth"):
+    steps += [lambda pid=pid: preset(pid), frame_view, *N(3), lambda pid=pid: ui.shot(f"{pid}_start")] + [step] * 70 + \
+        [*N(3), lambda pid=pid: ui.shot(f"{pid}_played")]
+steps += [finish]
 ui.PLAN += steps + [done, lambda: bpy.ops.wm.quit_blender()]

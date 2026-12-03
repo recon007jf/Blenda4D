@@ -503,12 +503,43 @@ def test_project():
     check(abs(ob.location.z - 3.0) < 1e-4, "Clear Initial State: back where it was")
 
 
+# --- presets --------------------------------------------------------------------------------------------------------
+def test_presets():
+    from blenda4d import dynamics_presets as dp
+    for pid in dp.PRESETS:
+        clean()
+        bpy.ops.blenda4d.add_kind(kind=pid)
+        root = bpy.data.objects.get(dp.PRESETS[pid][0])
+        check(root is not None and root.children, f"preset {dp.PRESETS[pid][0]} builds")
+        check(len(dynamics.gravities(bpy.context.scene)) == 1, "  with one Gravity object")
+        if pid == "dyn_stack":
+            boxes = [o for o in root.children if o.name.startswith("Box")]
+            start = {o.name: pos(o).copy() for o in boxes}
+            run(90)
+            moved = max((pos(o) - start[o.name]).length for o in boxes)
+            check(moved > 0.5, f"  the ball knocks the stack over (a box moved {moved:.2f} m)")
+            low = sum(1 for o in boxes if pos(o).z < 0.4)
+            check(low >= 6, f"  boxes end up on the floor ({low} of {len(boxes)} low)")
+        elif pid == "dyn_pillow":
+            p = next(o for o in root.children if o.name.startswith("Pillow"))
+            run(90)
+            lo, h = min(v.z for v in verts(p)), height(p)
+            check(-0.05 < lo < 0.15 and 0.1 < h < 0.6, f"  the pillow lands and stays puffed (low {lo:.3f}, high {h:.3f})")
+        else:
+            c = next(o for o in root.children if o.name.startswith("Cloth"))
+            run(90)
+            vs = verts(c)
+            top, corner = max(v.z for v in vs), min(v.z for v in vs)
+            check(1.55 < top < 1.8 and corner < 1.0, f"  the cloth drapes over the ball (top {top:.2f}, edge {corner:.2f})")
+
+
 def main():
     setup()
     test_rigid()
     test_collider_ghost()
     test_soft()
     test_project()
+    test_presets()
     print(f"\n{len(FAIL)} failed" if FAIL else "\nall passed", flush=True)
     for f in FAIL:
         print("  -", f)
