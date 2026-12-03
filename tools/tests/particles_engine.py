@@ -505,9 +505,9 @@ def test_forces(em, grp):
     list, through the real create path)."""
     import math
     from mathutils import Vector
-    from blenda4d import moclone_fx_ui
+    from blenda4d import moclone, moclone_fx_ui  # noqa: F401
     try:
-        moclone_fx_ui.register()
+        moclone.register()                                  # (with the field lists)
     except Exception as ex:          # (already registered)
         print("note: fields register:", ex)
     sc = bpy.context.scene
@@ -590,9 +590,9 @@ def test_conditions(em, grp):
     """A force made with a Condition selected goes under it and acts only on the particles it passes: Time Condition
     by age or by frame, Invert, Field Condition by its fields; a Condition turned off turns off what is under it."""
     from mathutils import Vector
-    from blenda4d import moclone_fx_ui
+    from blenda4d import moclone
     try:
-        moclone_fx_ui.register()
+        moclone.register()                                  # (fields and the effector lists; the Tracer test uses it too)
     except Exception:
         pass
     sc = bpy.context.scene
@@ -666,6 +666,82 @@ def test_conditions(em, grp):
     check(max((p - eloc).dot(axis) for p in pos) > 1.5, "with the field moved away they fly on through")
     for o in (kl, sph, fc):
         bpy.data.objects.remove(o)
+    for key, v in saved.items():
+        setattr(em, key, v)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
+def test_tracer(em, grp):
+    """Tracer with the Particle Group in Trace Link: Trace Paths draws one spline per living particle, following it
+    from its birth; a particle that dies takes its trail with it; Limit From End keeps the last Amount frames;
+    Connect All Objects runs one spline through them all; the emitter in Trace Link traces its group."""
+    from mathutils import Vector
+    from blenda4d import generators, moclone
+    try:
+        moclone.register()
+    except Exception:
+        pass
+    sc = bpy.context.scene
+    saved = {k: getattr(em, k) for k in ("b4d_pe_shape", "b4d_pe_rate", "b4d_pe_per", "b4d_pe_life", "b4d_pe_speed", "b4d_pe_spread", "b4d_pe_direction")}
+    hidden = [o for k, o in particles.stages_of(grp, sc) if o != em and not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    em.b4d_pe_shape, em.b4d_pe_rate, em.b4d_pe_per, em.b4d_pe_life, em.b4d_pe_speed = "POINT", 30.0, "SECOND", 20.0, 100.0
+    em.b4d_pe_spread, em.b4d_pe_direction = 0.0, "AXIS"
+    particles.sync(sc)
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    grp.select_set(True)
+    bpy.context.view_layer.objects.active = grp
+    tr = next(o for o in make("tracer") if o.get("b4d_type") == "tracer")
+    check([e.obj for e in tr.b4d_trace_list] == [grp], "a Tracer made with the Particle Group selected traces it")
+
+    def set_(name, v):
+        owner, a = generators.slot(tr, name)
+        prop = owner.bl_rna.properties[a]
+        if prop.type == "ENUM":                                 # a menu: its v-th choice
+            v = prop.enum_items[v].identifier
+        setattr(owner, a, v)
+        tr.update_tag()                                         # (a field in the Attribute Manager does this itself)
+
+    def trails():
+        dg = bpy.context.evaluated_depsgraph_get()
+        geo = tr.evaluated_get(dg).evaluated_geometry()        # (kept while read: its curves are freed with it)
+        cv = geo.curves
+        if cv is None:
+            return []
+        pos = [Vector(p.position) for p in cv.points]
+        return [pos[c.first_point_index:c.first_point_index + c.points_length] for c in cv.curves]
+    play_to(15)
+    t = trails()
+    pc = cloud(grp)
+    alive = [Vector(p) for p in attr(pc, "position")]
+    ends = sorted(round(c[-1].y + c[-1].x + c[-1].z, 4) for c in t)
+    check(len(t) == pc.n and pc.n > 3, f"Trace Paths: one spline per living particle ({len(t)} for {pc.n})")
+    check(ends == sorted(round(p.y + p.x + p.z, 4) for p in alive), "each ends where its particle is now")
+    eloc = em.matrix_world.translation
+    check(all((c[0] - eloc).length < 0.05 for c in t), "and starts where it was born")
+    play_to(45)
+    t = trails()
+    n = cloud(grp).n
+    check(len(t) == n and all(len(c) <= 21 for c in t),
+          f"a particle that dies (life 20 frames) takes its trail with it ({len(t)} splines for {n} alive, longest {max(len(c) for c in t)} points)")
+    set_("Limit", 2); set_("Amount", 5)
+    play_to(45)
+    t = trails()
+    check(t and all(len(c) <= 6 for c in t), f"Limit From End, Amount 5: only the last frames ({max(len(c) for c in t)} points at most)")
+    set_("Limit", 0); set_("Tracing Mode", 1)
+    play_to(45)
+    t = trails()
+    check(len(t) == 1 and len(t[0]) == cloud(grp).n, f"Connect All Objects: one spline through every particle ({len(t[0]) if t else 0} points)")
+    set_("Tracing Mode", 0)
+    tr.b4d_trace_list[0].obj = em
+    generators.rebuild(tr)
+    play_to(15)
+    check(len(trails()) == cloud(grp).n, "with the emitter in Trace Link instead, it traces the emitter's particles")
+    bpy.data.objects.remove(tr)
     for key, v in saved.items():
         setattr(em, key, v)
     for o in hidden:
@@ -779,6 +855,7 @@ def main():
     test_kill_spin(em, grp)
     test_forces(em, grp)
     test_conditions(em, grp)
+    test_tracer(em, grp)
     test_collide(em, grp)
     test_push(em, grp)
     timing(em, grp, 100_000, "100k")

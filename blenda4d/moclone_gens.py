@@ -186,11 +186,43 @@ def build_moinstance(nodes, links, o, kids, gen=None):
 
 # --- Tracer -------------------------------------------------------------------------------------------------------
 
+def _particle_group(ob):
+    """A Particle Group in Trace Link traces its particles; so does an emitter (the particles of its group)."""
+    k = ob.get("b4d_type")
+    if k == "pt_group":
+        return ob
+    if k in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
+        return getattr(ob, "b4d_pe_group", None)
+    return None
+
+
+def _particles(nodes, links, k, group):
+    """A group's particles now. Each keeps its own number (b4d_tid, from its id: below zero, apart from objects'
+    points) while others are born and die; b4d_part marks them so a dead particle's trail can go."""
+    info = nodes.new("GeometryNodeObjectInfo"); info.transform_space = "RELATIVE"; info.inputs["Object"].default_value = group
+    sep = nodes.new("GeometryNodeSeparateComponents"); links.new(info.outputs["Geometry"], sep.inputs["Geometry"])
+    pts = sep.outputs["Point Cloud"]                    # (its push helper is a mesh: left out)
+    pid = mp._attr(nodes, "id", "INT")
+    im = nodes.new("FunctionNodeIntegerMath"); im.operation = "MULTIPLY_ADD"          # -(id * 64 + entry + 1), exact
+    links.new(pid, im.inputs[0]); im.inputs[1].default_value = 64; im.inputs[2].default_value = k + 1
+    neg = nodes.new("FunctionNodeIntegerMath"); neg.operation = "NEGATE"; links.new(im.outputs[0], neg.inputs[0])
+    tid = neg.outputs[0]
+    pts = mp._store(nodes, links, pts, "b4d_obj", "INT", k)
+    pts = mp._store(nodes, links, pts, "b4d_tid", "INT", tid)
+    pts = mp._store(nodes, links, pts, "b4d_ord", "FLOAT", _math(nodes, "ADD", pid, 16777216.0, links))
+    return mp._store(nodes, links, pts, "b4d_part", "BOOLEAN", True)
+
+
 def _traced(nodes, links, o, gen):
-    """The points being traced now, one geometry: b4d_obj is which Trace Link entry, b4d_tid a number per point."""
-    parts = []
+    """The points being traced now, one geometry: b4d_obj is which Trace Link entry, b4d_tid a number per point
+    (which trail it is), b4d_ord its place along a connecting spline."""
+    parts, groups = [], []
     objs = [e.obj for e in getattr(gen, "b4d_trace_list", []) if e.obj is not None] if gen is not None else []
     for k, ob in enumerate(objs):
+        grp = _particle_group(ob)
+        if grp is not None:
+            groups.append(_particles(nodes, links, k, grp))
+            continue
         info = nodes.new("GeometryNodeObjectInfo"); info.transform_space = "RELATIVE"; info.inputs["Object"].default_value = ob
         geo = info.outputs["Geometry"]
         clones = nodes.new("GeometryNodeInstancesToPoints"); links.new(geo, clones.inputs["Instances"])
@@ -210,10 +242,25 @@ def _traced(nodes, links, o, gen):
         plain = gc.switch(nodes, links, "GEOMETRY", _math(nodes, "MULTIPLY", o["Trace Vertices"], has_pts, links), centre.outputs["Points"], allv)
         pts = gc.switch(nodes, links, "GEOMETRY", cl, plain, cloner_pts)
         parts.append(mp._store(nodes, links, pts, "b4d_obj", "INT", k))
-    if not parts:
+    if not parts and not groups:
         return None
-    geo = gc.join(nodes, links, parts)
-    return mp._store(nodes, links, geo, "b4d_tid", "INT", nodes.new("GeometryNodeInputIndex").outputs[0])
+    if parts:
+        geo = gc.join(nodes, links, parts)
+        idx = nodes.new("GeometryNodeInputIndex").outputs[0]
+        geo = mp._store(nodes, links, geo, "b4d_tid", "INT", idx)
+        groups.insert(0, mp._store(nodes, links, geo, "b4d_ord", "FLOAT", idx))
+    return gc.join(nodes, links, groups) if len(groups) > 1 else groups[0]
+
+
+def _prune_dead(nodes, links, hist, add, frame):
+    """The trail points of particles that got no new point on a frame that samples: they died."""
+    last = nodes.new("GeometryNodeFieldMinAndMax")
+    links.new(mp._attr(nodes, "b4d_frame", "FLOAT"), last.inputs["Value"]); links.new(mp._attr(nodes, "b4d_tid", "INT"), last.inputs["Group ID"])
+    dead = nodes.new("GeometryNodeDeleteGeometry"); dead.domain = "POINT"; links.new(hist, dead.inputs["Geometry"])
+    links.new(_math(nodes, "MULTIPLY", _math(nodes, "MULTIPLY", add, mp._attr(nodes, "b4d_part", "BOOLEAN"), links),
+                    _math(nodes, "LESS_THAN", last.outputs["Max"], _math(nodes, "SUBTRACT", frame, 0.5, links), links), links),
+              dead.inputs["Selection"])
+    return dead.outputs["Geometry"]
 
 
 def build_tracer(nodes, links, o, kids, gen=None):
@@ -248,6 +295,9 @@ def build_tracer(nodes, links, o, kids, gen=None):
     keep_new = nodes.new("GeometryNodeDeleteGeometry"); keep_new.domain = "POINT"; links.new(fresh, keep_new.inputs["Geometry"])
     links.new(_math(nodes, "LESS_THAN", add, 0.5, links), keep_new.inputs["Selection"])
     hist = gc.join(nodes, links, [hist, keep_new.outputs["Geometry"]])
+    # a particle that died takes its trail with it: on a frame that samples, a trail that got no point is gone
+    if any(_particle_group(e.obj) is not None for e in getattr(gen, "b4d_trace_list", []) if e.obj is not None):
+        hist = _prune_dead(nodes, links, hist, add, frame)
     # From End: only the last Amount frames
     old = nodes.new("GeometryNodeDeleteGeometry"); old.domain = "POINT"; links.new(hist, old.inputs["Geometry"])
     links.new(_math(nodes, "MULTIPLY", _math(nodes, "COMPARE", o["Limit"], 2.0, links),
@@ -257,12 +307,12 @@ def build_tracer(nodes, links, o, kids, gen=None):
     paths = nodes.new("GeometryNodePointsToCurves"); links.new(sim_out.outputs["Geometry"], paths.inputs["Points"])
     links.new(mp._attr(nodes, "b4d_tid", "INT"), paths.inputs["Curve Group ID"]); links.new(mp._attr(nodes, "b4d_frame", "FLOAT"), paths.inputs["Weight"])
     every = nodes.new("GeometryNodePointsToCurves"); links.new(now, every.inputs["Points"])
-    links.new(mp._attr(nodes, "b4d_tid", "INT"), every.inputs["Weight"])
+    links.new(mp._attr(nodes, "b4d_ord", "FLOAT"), every.inputs["Weight"])
     each = nodes.new("GeometryNodePointsToCurves"); links.new(now, each.inputs["Points"])
-    links.new(mp._attr(nodes, "b4d_obj", "INT"), each.inputs["Curve Group ID"]); links.new(mp._attr(nodes, "b4d_tid", "INT"), each.inputs["Weight"])
+    links.new(mp._attr(nodes, "b4d_obj", "INT"), each.inputs["Curve Group ID"]); links.new(mp._attr(nodes, "b4d_ord", "FLOAT"), each.inputs["Weight"])
     curves = gc.index_switch(nodes, links, "GEOMETRY", o["Tracing Mode"], [paths.outputs["Curves"], every.outputs["Curves"], each.outputs["Curves"]])
-    typed = []
-    for kind in ("POLY", "CATMULL_ROM", "CATMULL_ROM", "NURBS", "BEZIER"):
+    typed = [curves]                                    # Linear: the trails are already linear (no copy)
+    for kind in ("CATMULL_ROM", "CATMULL_ROM", "NURBS", "BEZIER"):
         t = nodes.new("GeometryNodeCurveSplineType"); t.spline_type = kind; links.new(curves, t.inputs["Curve"])
         typed.append(t.outputs["Curve"])
     curves = gc.index_switch(nodes, links, "GEOMETRY", o["Type"], typed)
