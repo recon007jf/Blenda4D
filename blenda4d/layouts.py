@@ -150,6 +150,61 @@ def startup_spec():
     return _spec(entry.get("base"), entry) if isinstance(entry, dict) else None
 
 
+# --- a layout's whole arrangement: palettes, dock sides, tab groups, fixed sizes ------------------------------------------
+ARRANGE = ("b4d_palettes", "b4d_side", "b4d_tabs", "b4d_tab_on", "b4d_view_tabs", "b4d_fixed")   # workspace keys
+MEMO = "b4d_arrangements"     # on the workspace, JSON: {layout name: its arrangement when you last left it}
+REBUILD = ("b4d_side", "b4d_tabs", "b4d_view_tabs")    # these change which areas exist: the layout is built again
+
+
+def _plain(v):
+    if hasattr(v, "to_dict"):
+        return v.to_dict()
+    if hasattr(v, "to_list"):
+        return v.to_list()
+    return v
+
+
+def arrangement(ws):
+    """The workspace's arrangement as plain values: only what was changed from Blenda's own."""
+    return {k: _plain(ws[k]) for k in ARRANGE if ws is not None and k in ws}
+
+
+def put_arrangement(ws, arr):
+    for k in ARRANGE:
+        if k in arr:
+            ws[k] = arr[k]
+        elif k in ws:
+            del ws[k]
+
+
+def _memo(ws):
+    try:
+        got = json.loads(ws.get(MEMO, "{}"))
+    except (TypeError, ValueError):
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def remember(ws, name):
+    """Keep the arrangement shown now as layout `name`'s, for when you come back to it."""
+    if ws is None or not name:
+        return
+    memo = _memo(ws)
+    memo[name] = arrangement(ws)
+    ws[MEMO] = json.dumps(memo)
+
+
+def arrangement_for(ws, name):
+    """The arrangement layout `name` comes back with: as you last left it in this file, else as it was saved, else
+    None (it keeps what is shown)."""
+    memo = _memo(ws)
+    if name in memo and isinstance(memo[name], dict):
+        return memo[name]
+    entry = {} if name in TABS else load().get(name, {})
+    arr = entry.get("arrangement") if isinstance(entry, dict) else None
+    return arr if isinstance(arr, dict) else None
+
+
 def snapshot(window):
     from . import build
     screen = window.screen
@@ -185,7 +240,8 @@ def snapshot(window):
     nodetabs.sizes_of(screen, sizes)
     uvtab.sizes_of(screen, sizes)
     return {"base": spec(current(ws))["base"], "materials": bool(roles.areas(screen, "MATERIALS")),
-            "assets": bool(roles.areas(screen, "ASSETS")), "editors": spec_of(screen)["editors"], "sizes": sizes}
+            "assets": bool(roles.areas(screen, "ASSETS")), "editors": spec_of(screen)["editors"], "sizes": sizes,
+            "arrangement": arrangement(ws)}
 
 
 # --- operators ----------------------------------------------------------------------------------------------------
@@ -249,6 +305,7 @@ class BLENDA4D_OT_layout_save(_Ready, bpy.types.Operator):
         data[name] = snapshot(context.window)
         save(data)
         set_current(context.workspace, name)
+        remember(context.workspace, name)
         _redraw()
         return {"FINISHED"}
 

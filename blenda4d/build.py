@@ -570,6 +570,13 @@ def switch_steps(window, name):
     from . import viewer
     yield from viewer.leave_steps(window)
     whole = intact(screen) and not drifted(screen, new["sizes"])
+    layouts.remember(ws, layouts.current(ws))             # the layout you leave keeps its arrangement
+    arr = layouts.arrangement_for(ws, name)
+    if arr is not None and arr != layouts.arrangement(ws):
+        before = layouts.arrangement(ws)
+        layouts.put_arrangement(ws, arr)                  # palettes, dock sides, tab groups, fixed sizes
+        if any(before.get(k) != arr.get(k) for k in layouts.REBUILD):
+            whole = False                                 # other areas: built again as the arrangement says
     layouts.set_current(ws, name)
     views = quadview.views(screen)
     if whole and len(views) > 1:                           # four views: back to the Perspective one

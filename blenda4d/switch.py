@@ -60,6 +60,9 @@ def _enter_workspace(window):
     own[PREV_KEY] = prev
     if start is not None:
         layouts.set_current(own, start["base"])
+        arr = (layouts.options().get("startup") or {}).get("arrangement")
+        if isinstance(arr, dict):                          # the startup layout's palettes, docks, tabs and sizes
+            layouts.put_arrangement(own, arr)
     window.workspace = own
 
     def when_shown(tries=[80]):
