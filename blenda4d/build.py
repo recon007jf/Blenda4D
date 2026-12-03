@@ -267,6 +267,11 @@ def _add_column(window, width_px, side, main, bar):
     col = split_now(window, view, "VERTICAL", min(px(width_px) + EDGE, round(view.width * 0.45)), side)
     role_now(col, main, window)
     lay_out(window, col)                                   # the column has its size before it is split
+    from . import footers
+    if not footers.apart():                                # Modern: the strip is the column's own header (footers.py)
+        yield from settle(window, (col, main))
+        footers.show(window, col)
+        return
     strip = split_now(window, col, "HORIZONTAL", px(MM_BAR_PX) + EDGE, "BOTTOM")
     role_now(strip, bar, window)
     yield from settle(window, (col, main), (strip, bar))
@@ -324,8 +329,9 @@ def view_top(window, area):
 def intact(screen):
     """The layout is all there (each strip once, a viewport, its timeline and editors): nothing to rebuild."""
     from . import layouts, nodetabs, uvtab
+    from . import footers
     spec = layouts.spec_of(screen)
-    if any(len(roles.areas(screen, r)) != 1 for r in CORE):
+    if any(len(roles.areas(screen, r)) != 1 for r in CORE if r != "OM_BAR") or not footers.bars_ok(screen):
         return False
     stacked, keys = bool(spec["editors"]), spec["editors"] == "KEYS"
     four = sum(a.type == "VIEW_3D" for a in screen.areas) > 1
@@ -343,7 +349,7 @@ def intact(screen):
     if old_timelines(screen):
         return False
     for main, (_add, bar) in COLUMNS.items():
-        if len(roles.areas(screen, main)) != len(roles.areas(screen, bar)) or len(roles.areas(screen, main)) > 1:
+        if len(roles.areas(screen, main)) > 1:
             return False
     return True
 
@@ -463,6 +469,8 @@ def renew_steps(window):
         yield from quadview.expand_steps(window, _persp(screen))
     yield from remove_stack(window)
     yield from add_stack(window, spec, "MATERIALS" in on, "ASSETS" in on)
+    from . import footers
+    yield from footers.fix_steps(window)                   # the managers' bottom strips to the style
     if not intact(screen):
         yield from steps(window, materials="MATERIALS" in on, assets="ASSETS" in on)
     if four:
@@ -522,7 +530,7 @@ def drifted(screen, sizes):
     attr, palette = one("ATTRIBUTES"), one("PALETTE")
     if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(PALETTE_PX)) > 6:
         return True
-    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES"))
+    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES") if one(r) is not None)
     if abs(attr.height / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
         return True
     return any(abs(a.height - px(TIMELINE_PX)) > 8 for a in roles.areas(screen, "TIMELINE"))
@@ -642,7 +650,8 @@ def steps(window, materials=False, assets=False, spec=None):
     if len(objs) > 1:                                      # the split can hand back the other half
         yield from make_role(window, objs[0], "ATTRIBUTES")
     objs = sorted(roles.areas(screen, "OBJECTS"), key=lambda a: a.y)
-    if objs:                                               # the Object Manager's bottom strip: its Size slider
+    from . import footers
+    if objs and footers.apart():                           # the Object Manager's bottom strip: its Size slider (Classic)
         om_bar = yield from split(window, objs[-1], "HORIZONTAL", px(MM_BAR_PX) + EDGE, "BOTTOM")
         yield from make_role(window, om_bar, "OM_BAR")
         objs = sorted(roles.areas(screen, "OBJECTS") + roles.areas(screen, "OM_BAR"), key=lambda a: a.y)
@@ -654,6 +663,7 @@ def steps(window, materials=False, assets=False, spec=None):
         yield from make_role(window, head, "OM_HEAD")
         if len(roles.areas(screen, "OBJECTS")) == 2:       # the split handed back the other half
             yield from make_role(window, max(roles.areas(screen, "OBJECTS"), key=lambda a: a.y), "OM_HEAD")
+    yield from footers.fix_steps(window)                   # Modern: the managers' bottom strips are their headers
     # 3. the viewport and timeline lose Blender's own chrome; the toolbar strip moves to the viewport's right edge
     for a in screen.areas:
         if a.type == "VIEW_3D":

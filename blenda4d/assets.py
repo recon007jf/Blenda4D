@@ -371,7 +371,8 @@ def draw(layout, context):
         layout.label(text=line, icon="TIME")
     elif lib.failures():
         layout.label(text=f"{len(lib.failures())} could not be added (see the console)", icon="ERROR")
-    if not roles.areas(context.screen, "AB_BAR"):      # a layout saved before the browser had its own bottom strip
+    from . import footers
+    if not roles.areas(context.screen, "AB_BAR") and footers.footed(context.area) is None:   # a layout saved before the strip
         draw_bar(layout, context)
 
 

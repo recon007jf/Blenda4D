@@ -83,12 +83,16 @@ def _shared_height(screen, c, widths):
     from . import grip
     name = grip.height_fixed()
     a, bar = (_one(screen, name), _one(screen, "OM_BAR")) if name else (None, None)
-    if a is None or bar is None or not widths.get("h:" + name) or _one(screen, "ATTRIBUTES") is None:
+    objects = _one(screen, "OBJECTS")
+    if a is None or objects is None or not widths.get("h:" + name) or _one(screen, "ATTRIBUTES") is None:
         return False
     by = c.size(a)[1] - round(widths["h:" + name] * build._scale())
     if not by:
         return False
     by = by if name == "OBJECTS" else -by              # the Object Manager is above the strip, the Attributes below
+    if bar is None:                                    # Modern: no strip, the two managers share one edge
+        c.move(objects, "BOTTOM", by)
+        return True
     for edge in (("TOP", "BOTTOM") if by > 0 else ("BOTTOM", "TOP")):   # the leading line first: they never meet
         c.move(bar, edge, by)
     return True

@@ -316,6 +316,10 @@ def properties_header(self, context):
             self.layout.operator("blenda4d.title", text="Render Settings", depress=True).what = "Render Settings"
             return None
         return view_tabs(self, context)
+    from . import footers
+    name = footers.footed(context.area)
+    if name is not None:                                  # Modern: a manager's bottom strip, with its size slider
+        return footers.draw_header(self.layout, context, name)
     return _saved["PROPERTIES_HT_header"](self, context)
 
 

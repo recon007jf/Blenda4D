@@ -265,6 +265,11 @@ def apply():
         grip.refresh()                                  # Modern: Ctrl+Tab fills the window with the panel under the cursor
     except (ImportError, AttributeError, ReferenceError):
         pass
+    try:
+        from . import footers
+        footers.restyle()                               # the managers' size strips: areas in Classic, headers in Modern
+    except (ImportError, AttributeError, ReferenceError):
+        pass
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             area.tag_redraw()

@@ -208,6 +208,15 @@ Sixty buttons his set does not cover yet were drawn after his style (`icons_mode
 kept for when Blenda has those objects. The create and tool columns draw icons themselves, so `strip.py` shrinks each
 picture to the exact drawn size by averaging (a 128 px picture sampled straight down to 20 px looked jagged).
 
+## Size sliders (Joseph, 2 December 2026)
+
+In Classic, the Object Manager, Material Manager and Asset Browser each have a bottom strip that is an area of its own
+(zoom out / Size / zoom in). Dragging the edge next to it squashed or stretched it. In Modern (`footers.py`) there is no
+such area: each manager's own header, at its bottom edge, is the strip, so it keeps its height and moves with the manager.
+The view switches stay on its left; the size is a slim slider on its right (a thin track, filled up to a round knob):
+press and drag. Switching to Classic splits the strips off again, and switching to Modern joins them back in. A file saved
+in Classic is converted the same way when Blenda lays it out. `tools/tests/footers_ui.py` drives it.
+
 ## Grips, docking and tabs (Joseph, 2 December 2026)
 
 Every manager gets a grip at its top left (six dots, `icons_modern/grip.png`, drawn by `tools/modern_icons.py -- grip`):

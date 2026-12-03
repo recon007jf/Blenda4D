@@ -34,6 +34,7 @@ ROLE_FLAGS = {
     "PV_BOTTOM": ("show_properties_scene", "show_properties_bone"),
     "UV_BAR": ("show_properties_output", "show_properties_view_layer"),
 }
+FOOTED = ("OBJECTS", "MATERIALS", "ASSETS")
 _by_flags = {}
 
 
@@ -62,7 +63,8 @@ def role(area):
     if space.show_region_header:               # only Render Settings, shown in the viewport's place, keeps its header:
         if getattr(space, "show_properties_render", False) and "RENDER" in ROLE_FLAGS:   # the viewport's tab row
             return "RENDER" if _named(space) == "RENDER" else None
-        return None
+        name = _named(space)                   # and in Modern the managers whose bottom strip is their header (footers.py)
+        return name if name in FOOTED else None
     return _named(space)
 
 
