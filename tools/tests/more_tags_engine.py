@@ -1,6 +1,6 @@
 # Headless test of the tags in more_tags.py: each one goes on and off through the Object Manager's tag functions, and
 # its rows change what Blender evaluates (display, ray visibility, creases, Stop, Boolean, noise, Align to Path,
-# Delta Mush, Point Cache, MoClone Cache).
+# Delta Mush, Point Cache, MoClone Cache, Pose Morph).
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/more_tags_engine.py
 import math
 import os
@@ -232,6 +232,34 @@ C.scene.frame_set(C.scene.frame_end)
 got = [tuple(round(c, 3) for c in v.co) for v in ev(d).data.vertices]
 check(os.path.exists(bpy.path.abspath(d.modifiers[mt.POINT_CACHE].filepath)) and got == want, "Point Cache: plays back what was recorded")
 tag(d, "POINT_CACHE", False)
+
+# Pose Morph: a base pose and a pose to edit; Animate mixes them by strength
+pm = mesh("PM", (0, 20, 0))
+check(tag(pm, "POSE_MORPH") and [k.name for k in mt.poses(pm)] == ["Base Pose", "Pose 0"], "Pose Morph: base pose and Pose 0")
+check(pm.b4d_xtag.pm_mode == "EDIT" and pm.show_only_shape_key and pm.active_shape_key_index == 1, "Pose Morph: Edit shows the picked pose")
+base = [tuple(v.co) for v in pm.data.vertices]
+for d_ in pm.data.shape_keys.key_blocks["Pose 0"].data:
+    d_.co.z += 2.0
+pm.b4d_xtag.pm_mode = "ANIMATE"
+check(not pm.show_only_shape_key and pm.active_shape_key_index == 0, "Pose Morph: Animate shows the mix")
+check(pm.data.shape_keys.key_blocks["Pose 0"].value == 0.0 and all(abs(v.co.z - b[2]) < 1e-6 for v, b in zip(ev(pm).data.vertices, base)), "Pose Morph: a new pose starts at no strength")
+pm.data.shape_keys.key_blocks["Pose 0"].value = 0.5
+z = [round(v.co.z - b[2], 3) for v, b in zip(ev(pm).data.vertices, base)]
+check(all(abs(dz - 1.0) < 1e-3 for dz in z), f"Pose Morph: half strength moves the points half way ({z[0]})")
+pm.b4d_xtag.pm_mode = "EDIT"
+C.view_layer.objects.active = pm
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.blenda4d.xtag_pose(action="ADD")
+check(pm.mode == "EDIT" and [k.name for k in mt.poses(pm)] == ["Base Pose", "Pose 0", "Pose 1"] and pm.active_shape_key_index == 2,
+      "Pose Morph: Add Pose in edit mode, picked, still editing")
+bpy.ops.blenda4d.xtag_pose(action="PICK", index=1)
+check(pm.active_shape_key_index == 1, "Pose Morph: pick a pose")
+bpy.ops.blenda4d.xtag_pose(action="REMOVE", index=2)
+bpy.ops.blenda4d.xtag_pose(action="REMOVE", index=0)
+check([k.name for k in mt.poses(pm)] == ["Base Pose", "Pose 0"] and pm.mode == "EDIT", "Pose Morph: remove a pose; the base stays")
+tag(pm, "POSE_MORPH", False)
+check(not om_menu.has(pm, "POSE_MORPH") and pm.data.shape_keys is None and pm.mode == "EDIT", "Pose Morph: removed")
+bpy.ops.object.mode_set(mode="OBJECT")
 
 # MoClone Cache on a Cloner
 c = mesh("Clonee", (0, -15, 0))

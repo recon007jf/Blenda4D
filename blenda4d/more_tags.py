@@ -11,7 +11,8 @@
   Camera     Motion Camera (a hand-held shake)
   Other      Annotation (a note drawn by the object in the viewport), To Do (a checklist)
   Programming  User Data (settings of your own on the object)
-  Rigging    Delta Mush (Corrective Smooth), Point Cache (records the object's motion to a file and plays it back)
+  Rigging    Delta Mush (Corrective Smooth), Point Cache (records the object's motion to a file and plays it back),
+             Pose Morph (shape keys: poses edited one by one, then mixed and animated with a slider each)
   MoClone    MoClone Cache (bakes a Cloner's result so it plays back without working it out again)
 
 A tag's settings live on the object (b4d_xtag, or Blender's own settings), so a file keeps them with the add-on off,
@@ -42,6 +43,7 @@ SPECS = {
     "USER_DATA": ("Programming", "User Data", "PROPERTIES", "Custom properties"),
     "DELTA_MUSH": ("Rigging", "Delta Mush", "MOD_SMOOTH", "Corrective Smooth modifier"),
     "POINT_CACHE": ("Rigging", "Point Cache", "FILE_CACHE", "Mesh Cache modifier reading a recorded file"),
+    "POSE_MORPH": ("Rigging", "Pose Morph", "SHAPEKEY_DATA", "Shape keys"),
     "MG_CACHE": ("MoClone", "MoClone Cache", "DISK_DRIVE", "Geometry Nodes bake"),
 }
 DELTA_MUSH, POINT_CACHE, MG_CACHE, BOOLEAN = "Delta Mush", "Point Cache", "MoClone Cache", "Boolean Tag"
@@ -688,6 +690,107 @@ class BLENDA4D_OT_xtag_mush_bind(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# --- Pose Morph: the object's shape keys. The first is the base pose; each other pose is mixed in by its strength. -----
+BASE_POSE = "Base Pose"
+
+
+def poses(ob):
+    k = ob.data.shape_keys if ob.type == "MESH" else None
+    return list(k.key_blocks) if k is not None else []
+
+
+def _pose_mode(ob):
+    """Edit shows the picked pose at full strength, so changing the points changes that pose; Animate shows the mix."""
+    if not poses(ob):
+        return
+    edit = x(ob).pm_mode == "EDIT"
+    ob.show_only_shape_key = edit
+    ob.use_shape_key_edit_mode = edit
+    if not edit:
+        ob.active_shape_key_index = 0          # in Animate, editing the points changes the base, as with no tag
+
+
+class _object_mode:
+    """Shape keys are added and removed outside Edit mode; the points' edit mode comes back afterwards."""
+    def __init__(self, context, ob):
+        self.context, self.ob, self.was = context, ob, ob.mode
+
+    def __enter__(self):
+        if self.was == "EDIT":
+            from . import tag_paint
+            tag_paint._mode_set(self.context, "OBJECT")
+
+    def __exit__(self, *a):
+        if self.was == "EDIT" and self.ob.mode != "EDIT":
+            from . import tag_paint
+            tag_paint._mode_set(self.context, "EDIT")
+
+
+def _page_pose_morph(col, ob):
+    ps = poses(ob)
+    if not ps:
+        return
+    t = x(ob)
+    col.row().prop(t, "pm_mode", expand=True)
+    col.separator()
+    if t.pm_mode == "EDIT":
+        for i, kb in enumerate(ps):
+            r = col.row(align=True)
+            on = i == ob.active_shape_key_index
+            o = r.operator("blenda4d.xtag_pose", text="", icon="RADIOBUT_ON" if on else "RADIOBUT_OFF", emboss=False)
+            o.action, o.index = "PICK", i
+            r.prop(kb, "name", text="")
+            if i:
+                o = r.operator("blenda4d.xtag_pose", text="", icon="X", emboss=False)
+                o.action, o.index = "REMOVE", i
+            else:
+                r.label(text="", icon="BLANK1")
+        col.operator("blenda4d.xtag_pose", text="Add Pose", icon="ADD").action = "ADD"
+        col.label(text="Pick a pose, then change its points", icon="INFO")
+    else:
+        if len(ps) < 2:
+            col.label(text="No poses yet: add them in Edit mode")
+        for kb in ps[1:]:
+            col.prop(kb, "value", text=kb.name, slider=True)
+
+
+class BLENDA4D_OT_xtag_pose(bpy.types.Operator):
+    bl_idname = "blenda4d.xtag_pose"
+    bl_label = "Pose"
+    bl_options = {"REGISTER", "UNDO"}
+    action: bpy.props.EnumProperty(items=[("PICK", "Pick", ""), ("ADD", "Add", ""), ("REMOVE", "Remove", "")], options={"SKIP_SAVE"})
+    index: bpy.props.IntProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, props):
+        return {"PICK": "Show this pose and edit it: changing the points now changes this pose",
+                "ADD": "Add a pose, the same as the base pose until you change its points",
+                "REMOVE": "Take this pose off the object"}[props.action]
+
+    def execute(self, context):
+        ob = context.view_layer.objects.active
+        ps = poses(ob) if ob is not None else []
+        if not ps:
+            return {"CANCELLED"}
+        if self.action == "PICK":
+            ob.active_shape_key_index = min(self.index, len(ps) - 1)
+        elif self.action == "ADD":
+            with _object_mode(context, ob):
+                names = {kb.name for kb in ps}
+                n = 0
+                while f"Pose {n}" in names:
+                    n += 1
+                ob.shape_key_add(name=f"Pose {n}", from_mix=False).value = 0.0      # mixed in only when you raise it
+                ob.active_shape_key_index = len(ob.data.shape_keys.key_blocks) - 1
+        elif self.action == "REMOVE" and 0 < self.index < len(ps):
+            with _object_mode(context, ob):
+                ob.shape_key_remove(ps[self.index])
+                ob.active_shape_key_index = min(ob.active_shape_key_index, len(ob.data.shape_keys.key_blocks) - 1)
+        _pose_mode(ob)
+        _redraw()
+        return {"FINISHED"}
+
+
 def cache_path(ob):
     return f"//cache/{bpy.path.clean_name(ob.name)}.pc2"
 
@@ -826,6 +929,8 @@ def fits(ob, key):
         return _plain_mesh(ob)
     if key in {"DELTA_MUSH", "POINT_CACHE", "BOOLEAN"}:
         return ob.type == "MESH"
+    if key == "POSE_MORPH":
+        return _plain_mesh(ob)
     if key == "MOTION_BLUR":
         return ob.type not in {"CAMERA", "LIGHT", "EMPTY", "SPEAKER", "LIGHT_PROBE"}
     if key in {"COMPOSITING", "DISPLAY"}:
@@ -846,6 +951,8 @@ def has(ob, key):
         return ob.type == "MESH" and any(ob.data.attributes.get(n) is not None for n, _d in CREASES)
     if key in MODS:
         return ob.modifiers.get(MODS[key]) is not None
+    if key == "POSE_MORPH":
+        return bool(poses(ob))
     return False
 
 
@@ -888,6 +995,13 @@ def add(context, ob, key):
         _display(ob)
     elif key == "TODO" and not len(t.todo):
         t.todo.add().text = "Something to do"
+    elif key == "POSE_MORPH":
+        with _object_mode(context, ob):
+            ob.shape_key_add(name=BASE_POSE, from_mix=False)
+            ob.shape_key_add(name="Pose 0", from_mix=False).value = 0.0
+        t.pm_mode = "EDIT"
+        ob.active_shape_key_index = 1
+        _pose_mode(ob)
     return True
 
 
@@ -934,13 +1048,18 @@ def remove(context, ob, key):
         for k in user_keys(ob):
             del ob[k]
         t.ud_names = ""
+    elif key == "POSE_MORPH" and poses(ob):
+        with _object_mode(context, ob):
+            ob.shape_key_clear()
+        ob.show_only_shape_key = False
     _redraw()
 
 
 PAGES = {"DISPLAY": _page_display, "COMPOSITING": _page_compositing, "MOTION_BLUR": _page_motion_blur, "UVW": _page_uvw,
          "SDS_WEIGHT": _page_sds, "STOP": _page_stop, "BOOLEAN": _page_boolean, "VIBRATE": _page_vibrate,
          "ALIGN_PATH": _page_align, "MOTION_CAMERA": _page_motion_camera, "ANNOTATION": _page_annotation, "TODO": _page_todo,
-         "USER_DATA": _page_user_data, "DELTA_MUSH": _page_delta_mush, "POINT_CACHE": _page_point_cache, "MG_CACHE": _page_mg_cache}
+         "USER_DATA": _page_user_data, "DELTA_MUSH": _page_delta_mush, "POINT_CACHE": _page_point_cache, "MG_CACHE": _page_mg_cache,
+         "POSE_MORPH": _page_pose_morph}
 
 
 def drop(context, objs, event):
@@ -1063,6 +1182,10 @@ class B4DXTag(bpy.types.PropertyGroup):
     mg_play: P.BoolProperty(name="Play", get=_play_get(MG_CACHE), set=_play_set(MG_CACHE),
                             description="Play the baked frames back; off, the Cloner works its result out live")
 
+    pm_mode: P.EnumProperty(name="Mode", default="EDIT", update=_upd(_pose_mode), items=[
+        ("EDIT", "Edit", "Pick a pose and change its points"),
+        ("ANIMATE", "Animate", "Mix the poses with a slider each, to key over time")])
+
     todo_on: P.BoolProperty()
     todo: P.CollectionProperty(type=B4DTodoItem)
     ud_on: P.BoolProperty()
@@ -1070,7 +1193,7 @@ class B4DXTag(bpy.types.PropertyGroup):
 
 
 classes = (B4DTodoItem, B4DXTag, BLENDA4D_OT_xtag_blur_on, BLENDA4D_OT_xtag_uv, BLENDA4D_OT_xtag_crease, BLENDA4D_OT_xtag_todo,
-           BLENDA4D_OT_xtag_user_data, BLENDA4D_OT_xtag_mush_bind, BLENDA4D_OT_xtag_point_cache, BLENDA4D_OT_xtag_mg_cache)
+           BLENDA4D_OT_xtag_user_data, BLENDA4D_OT_xtag_mush_bind, BLENDA4D_OT_xtag_point_cache, BLENDA4D_OT_xtag_mg_cache, BLENDA4D_OT_xtag_pose)
 
 
 def register():
