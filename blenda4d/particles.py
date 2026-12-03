@@ -104,6 +104,20 @@ def _rebuild(self, context):
     _restart_bodies(bpy.context.scene, was)
 
 
+class BLENDA4D_PG_pt_sprite(bpy.types.PropertyGroup):
+    image: bpy.props.PointerProperty(type=bpy.types.Image, name="Picture")
+
+
+def _render_changed(self, context):
+    """A look of its own (sprites, shapes, streaks, blobs) changes the group's nodes; the others only its material."""
+    from . import particles_looks as looks
+    if kind(self) != GROUP:
+        return
+    pn.material(self)
+    if self.b4d_pg_render in looks.LOOKS or list(self.get("b4d_pt_sig", [])) != _signature(self, stages_of(self, context.scene)):
+        _rebuild(self, context)
+
+
 def _material(self, context):
     """A new Render mode builds the group's material again; the simulation keeps its cache."""
     if kind(self) == GROUP:
@@ -298,8 +312,45 @@ def _props():
         ("SOLID", "Solid", "Every particle a solid ball"),
         ("SOFT", "Soft", "Every particle a soft ball: solid in the middle, fading to clear at its edge"),
         ("GLOW", "Glow", "Every particle a soft ball that gives off its own light"),
-        ("VOLUME", "Volume", "The particles become one cloud, as smoke: each fades from its middle to its edge")],
-        default="SOLID", update=_material)
+        ("VOLUME", "Smoke", "The particles become one cloud, as smoke: each fades from its middle to its edge"),
+        ("SPRITES", "Sprites", "Every particle a picture that always faces the camera: one or several (picked at random, "
+                               "or played in turn over its life)"),
+        ("SHAPES", "Shapes", "Every particle a soft dot, ring, star, spark or square that always faces the camera"),
+        ("STREAKS", "Streaks", "Every particle a streak along its flight, a hot core inside a glow: tracer rounds, "
+                               "sparks, rain"),
+        ("BLOBS", "Blobs", "The particles melt into one surface: liquid, goo, wax")],
+        default="SOLID", update=_render_changed)
+    O.b4d_pg_sprites = P.CollectionProperty(type=BLENDA4D_PG_pt_sprite)
+    O.b4d_pg_sprite_order = P.EnumProperty(name="Pictures", items=[
+        ("RANDOM", "Random", "Each particle shows one of the pictures, picked at random"),
+        ("LIFE", "Over Life", "Each particle plays the pictures in turn over its life, first to last (a flipbook)"),
+        ("LOOP", "Loop", "Each particle plays the pictures in turn, over and over, at Frame Rate")],
+        default="RANDOM", update=_rebuild)
+    O.b4d_pg_sprite_fps = P.FloatProperty(name="Frame Rate", default=24.0, min=0.1, soft_max=60.0,
+                                          description="Pictures a second, when looping", **live)
+    O.b4d_pg_size = P.FloatProperty(name="Size", default=100.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE",
+                                    description="How big each one is, as a share of its particle's size", **live)
+    O.b4d_pg_turn = P.FloatProperty(name="Random Angle", default=100.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                    description="How far each is turned at random: 0 keeps them all upright", **live)
+    O.b4d_pg_spin = P.FloatProperty(name="Spin", default=0.0, soft_min=-720.0, soft_max=720.0,
+                                    description="How fast each turns, in degrees a second (half of them the other way)", **live)
+    O.b4d_pg_tint = P.BoolProperty(name="Tint by Color", default=True, update=_material,
+                                   description="Multiply the pictures by each particle's colour (white leaves them as they are)")
+    O.b4d_pg_shading = P.EnumProperty(name="Shading", items=[
+        ("UNLIT", "Unlit", "Its colour as it is, whatever the lights"),
+        ("LIT", "Lit", "Lit by the scene's lights, as any surface"),
+        ("GLOW", "Glow", "Gives off its own light (Glow sets how bright)")], default="UNLIT", update=_material)
+    O.b4d_pg_shape = P.EnumProperty(name="Shape", items=[
+        ("DOT", "Dot", "A soft round dot"), ("RING", "Ring", "A ring"), ("STAR", "Star", "A four-pointed star"),
+        ("SPARK", "Spark", "A hot point inside a wide glow"), ("SQUARE", "Square", "A square")],
+        default="DOT", update=_material)
+    O.b4d_pg_core = P.FloatVectorProperty(name="Core Color", subtype="COLOR", size=3, min=0.0, max=1.0,
+                                          default=(1.0, 0.95, 0.8), description="The hot middle of each streak", **live)
+    O.b4d_pg_glow_color = P.FloatVectorProperty(name="Glow Color", subtype="COLOR", size=3, min=0.0, max=1.0,
+                                                default=(1.0, 0.35, 0.05), description="The glow around the core", **live)
+    O.b4d_pg_length = P.FloatProperty(name="Length", default=1.0, min=0.0, soft_max=10.0,
+                                      description="How long each streak is, in frames of its flight: 1 is as far as it "
+                                                  "goes in one frame", **live)
     O.b4d_pg_density = P.FloatProperty(name="Density", default=5.0, min=0.0, soft_max=100.0,
                                        description="How thick the cloud is", **live)
     O.b4d_pg_vol_size = P.FloatProperty(name="Size", default=300.0, min=1.0, soft_max=2000.0, subtype="PERCENTAGE",
@@ -313,7 +364,8 @@ def _props():
     O.b4d_pg_noise_scale = P.FloatProperty(name="Noise Scale", default=20.0, min=0.1, soft_max=500.0,
                                            description="The size of the wisps, in cm", **live)
     O.b4d_pg_vol_view = P.BoolProperty(name="Show in Viewport", default=False, update=_live,
-                                       description="Show the cloud in the viewport too (slower); off, the viewport shows the particles")
+                                       description="Show the render look in the viewport too (slower); off, the "
+                                                   "viewport shows the particles as Draw says")
     O.b4d_pg_falloff = P.FloatProperty(name="Falloff", default=2.0, min=0.05, soft_max=10.0,
                                        description="How quickly a soft particle fades toward its edge: higher is a smaller, "
                                                    "softer core, lower holds it solid nearly to the edge", **live)
@@ -363,7 +415,9 @@ SCENE_PROPS = ("b4d_sim_substeps", "b4d_sim_gravity")
 PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_friction", "b4d_pe_count", "b4d_pe_interval", "b4d_pe_start", "b4d_pe_stop",
          "b4d_pe_seed", "b4d_pe_shape", "b4d_pe_size", "b4d_pe_radius", "b4d_pe_life", "b4d_pe_life_var", "b4d_pe_speed",
          "b4d_pe_speed_var", "b4d_pe_direction", "b4d_pe_spread", "b4d_pe_pradius", "b4d_pe_pradius_var",
-         "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
+         "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
+         "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
+         "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
          "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
@@ -472,7 +526,10 @@ def stages_of(group, scene):
 
 def _signature(group, stages):
     sc = group.users_scene[0] if group.users_scene else bpy.context.scene
-    sig = [f"draw:{group.b4d_pg_draw}", f"sim:{pn.substeps(sc)}:{bool(getattr(sc, 'b4d_sim_gravity', 0.0))}"]
+    from . import particles_looks as looks
+    rl = group.b4d_pg_render
+    look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}" if rl in looks.LOOKS else "-"
+    sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(getattr(sc, 'b4d_sim_gravity', 0.0))}"]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
@@ -879,7 +936,11 @@ def page_properties(col, ob):
 
 def page_render(col, ob):
     c = col.column()
-    _seg(c, ob, "b4d_pg_render", "Render")
+    c.prop(ob, "b4d_pg_render")
+    r = ob.b4d_pg_render
+    if r in ("SPRITES", "SHAPES", "STREAKS", "BLOBS"):
+        _page_look(c, ob)
+        return
     if ob.b4d_pg_render == "VOLUME":
         c.prop(ob, "b4d_pg_density"); c.prop(ob, "b4d_pg_vol_size"); c.prop(ob, "b4d_pg_vol_grow"); c.prop(ob, "b4d_pg_falloff")
         c.prop(ob, "b4d_pg_noise"); c.prop(ob, "b4d_pg_noise_scale"); c.prop(ob, "b4d_pg_voxel")
@@ -889,6 +950,46 @@ def page_render(col, ob):
     if ob.b4d_pg_render == "GLOW":
         c.prop(ob, "b4d_pg_glow")
     _wrapped(c, "Each particle's colour is the Color attribute: any material can read it")
+
+
+def _page_look(c, ob):
+    r = ob.b4d_pg_render
+    if r == "SPRITES":
+        n = len([x for x in ob.b4d_pg_sprites if x.image is not None])
+        row = c.row(align=True)
+        op = row.operator("blenda4d.pt_sprites", text=f"Pictures: {n}" if n else "Pick Pictures...", icon="IMAGE_DATA")
+        op.group = ob.name
+        if n:
+            op = row.operator("blenda4d.pt_sprites", text="", icon="X"); op.group, op.clear = ob.name, True
+            names = ", ".join(x.image.name for x in ob.b4d_pg_sprites if x.image is not None)
+            _wrapped(c, names if len(names) < 120 else names[:117] + "...", icon="BLANK1")
+        else:
+            _wrapped(c, "Pick one picture, or several (hold Shift or Cmd): with a clear background (PNG) they show "
+                        "as cut-outs")
+        if n > 1:
+            _seg(c, ob, "b4d_pg_sprite_order", "Pictures")
+            if ob.b4d_pg_sprite_order == "LOOP":
+                c.prop(ob, "b4d_pg_sprite_fps")
+        c.prop(ob, "b4d_pg_tint")
+    if r == "SHAPES":
+        c.prop(ob, "b4d_pg_shape")
+    if r == "STREAKS":
+        c.prop(ob, "b4d_pg_core"); c.prop(ob, "b4d_pg_glow_color"); c.prop(ob, "b4d_pg_glow")
+        c.prop(ob, "b4d_pg_length")
+    c.prop(ob, "b4d_pg_size")
+    if r in ("SPRITES", "SHAPES"):
+        c.prop(ob, "b4d_pg_turn"); c.prop(ob, "b4d_pg_spin")
+    if r in ("SHAPES", "STREAKS"):
+        c.prop(ob, "b4d_pg_falloff", text="Softness")
+    if r == "BLOBS":
+        c.prop(ob, "b4d_pg_voxel", text="Detail (cm)")
+    else:
+        if r != "STREAKS":
+            _seg(c, ob, "b4d_pg_shading", "Shading")
+            if ob.b4d_pg_shading == "GLOW":
+                c.prop(ob, "b4d_pg_glow")
+        c.prop(ob, "b4d_pg_opacity")
+    c.prop(ob, "b4d_pg_vol_view")
 
 
 def page_group(col, ob):
@@ -1370,7 +1471,69 @@ def _cache(c, ob):
         _wrapped(c, "Saves every frame to disk next to the scene, so renders read it instead of working it out again")
 
 
-classes = (BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group, BLENDA4D_OT_pt_bake)
+class BLENDA4D_OT_pt_sprites(bpy.types.Operator):
+    """Pick the pictures the particles show: one, or several (each particle picks one at random, or plays them in turn
+    over its life). The group renders as Sprites"""
+    bl_idname = "blenda4d.pt_sprites"
+    bl_label = "Pick Pictures"
+    bl_options = {"REGISTER", "UNDO"}
+    group: bpy.props.StringProperty(options={"SKIP_SAVE"})
+    directory: bpy.props.StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE"})
+    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={"SKIP_SAVE"})
+    filter_image: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+    filter_folder: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+    clear: bpy.props.BoolProperty(default=False, options={"SKIP_SAVE"})
+
+    def _group(self, context):
+        g = bpy.data.objects.get(self.group) if self.group else context.object
+        return g if g is not None and kind(g) == GROUP else None
+
+    def invoke(self, context, event):
+        if self.clear:
+            return self.execute(context)
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        g = self._group(context)
+        if g is None:
+            self.report({"WARNING"}, "Select a Particle Group")
+            return {"CANCELLED"}
+        if self.clear:
+            g.b4d_pg_sprites.clear()
+            from . import particles_looks as looks
+            looks.build_atlas(g)
+        else:
+            import os
+            names = sorted(f.name for f in self.files if f.name)
+            paths = [os.path.join(self.directory, n) for n in names]
+            if not paths:
+                return {"CANCELLED"}
+            set_sprites(g, paths)
+        _rebuild(g, context)
+        pn.material(g)
+        return {"FINISHED"}
+
+
+def set_sprites(group, paths):
+    """Show these picture files on the group's particles (in this order) and render it as Sprites."""
+    from . import particles_looks as looks
+    group.b4d_pg_sprites.clear()
+    for p in paths[:looks.MAX_SPRITES]:
+        try:
+            img = bpy.data.images.load(p, check_existing=True)
+        except RuntimeError:
+            continue
+        group.b4d_pg_sprites.add().image = img
+    looks.build_atlas(group)
+    if group.b4d_pg_render != "SPRITES":
+        group.b4d_pg_render = "SPRITES"
+    group["b4d_pt_sig"] = []
+    pn.material(group)
+
+
+classes = (BLENDA4D_PG_pt_sprite, BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group, BLENDA4D_OT_pt_bake,
+           BLENDA4D_OT_pt_sprites)
 
 
 def _force(page):

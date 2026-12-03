@@ -1014,6 +1014,14 @@ def material(group_ob):
     a = nt.nodes.new("ShaderNodeAttribute"); a.attribute_name = "Color"
     clear_ = nt.nodes.new("ShaderNodeAttribute"); clear_.attribute_name = "transparency"   # 0 unless a Data Mapper sets it
     mode = group_ob.b4d_pg_render
+    from . import particles_looks as looks
+    mat.surface_render_method = "DITHERED"
+    if mode in looks.LOOKS:
+        looks.material_nodes(nt, out, group_ob, _mdriven, _mmath)
+        mat.surface_render_method = "BLENDED" if mode != "BLOBS" else "DITHERED"
+        for i, n in enumerate(nt.nodes):
+            n.location = ((i % 6) * 200.0 - 1000.0, -(i // 6) * 220.0)
+        return mat
     if mode == "VOLUME":
         pv = nt.nodes.new("ShaderNodeVolumePrincipled")
         pv.inputs["Density Attribute"].default_value = ""
@@ -1170,7 +1178,11 @@ def build(group_ob, stages, scene):
         b.l.new(out, hide.inputs["Points"]); b.put(hide.inputs["Selection"], b.math("GREATER_THAN", b.attr("b4d_carry", "INT"), 0.5))
         hide.inputs["Radius"].default_value = 0.0
         out = hide.outputs[0]
-    out = smoke(b, group_ob, sim_out.outputs["Geometry"], out)
+    from . import particles_looks as looks
+    if group_ob.b4d_pg_render in looks.LOOKS:
+        out = looks.look(b, group_ob, sim_out.outputs["Geometry"], out)
+    else:
+        out = smoke(b, group_ob, sim_out.outputs["Geometry"], out)
     sm = b.new("GeometryNodeSetMaterial")
     b.l.new(out, sm.inputs["Geometry"])
     sm.inputs["Material"].default_value = material(group_ob)
@@ -1306,7 +1318,7 @@ def smoke(b, group_ob, pts, shown):
         vol = st.outputs[0]
     # use it: the render mode is Volume, and this is a render (or Show in Viewport is on)
     isv = b.new("GeometryNodeIsViewport").outputs[0]
-    want = b.math("MULTIPLY", b.driven(group_ob, "b4d_pg_render", "var > 2.5"),
+    want = b.math("MULTIPLY", b.driven(group_ob, "b4d_pg_render", "abs(var - 3) < 0.5"),
                   b.math("MAXIMUM", b.math("SUBTRACT", 1.0, isv), b.driven(group_ob, "b4d_pg_vol_view")))
     sw = b.new("GeometryNodeSwitch", input_type="GEOMETRY")
     b.put(sw.inputs["Switch"], b.math("GREATER_THAN", want, 0.5))
