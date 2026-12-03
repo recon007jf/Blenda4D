@@ -416,8 +416,57 @@ def engines_shown():
         return False
 
 
+COMMAND_INFO = {             # the command bar's buttons by id: (name, picture in icon_map.COMMAND, Blender icon)
+    "undo": ("Undo", "undo", "LOOP_BACK"), "redo": ("Redo", "redo", "LOOP_FORWARDS"),
+    "assets": ("Asset Browser", "assets", "ASSET_MANAGER"), "select": ("Selection", "select", "RESTRICT_SELECT_OFF"),
+    "lock_x": ("Lock X", "lock_x", "EVENT_X"), "lock_y": ("Lock Y", "lock_y", "EVENT_Y"), "lock_z": ("Lock Z", "lock_z", "EVENT_Z"),
+    "orientation": ("Orientation", None, "ORIENTATION_GLOBAL"),
+    "points": ("Points", "points", "VERTEXSEL"), "edges": ("Edges", "edges", "EDGESEL"),
+    "polygons": ("Polygons", "polygons", "FACESEL"), "model": ("Model", "model", "OBJECT_DATAMODE"),
+    "axis": ("Axis", "axis", "EMPTY_ARROWS"), "snap": ("Snapping", "snap", "SNAP_ON"), "workplane": ("Workplane", "workplane", "GRID"),
+    "soft": ("Soft Selection", "soft", "PROP_ON"), "symmetry": ("Symmetry", "symmetry", "MOD_MIRROR"),
+    "solo": ("Solo", "solo", "SELECT_INTERSECT"), "render_view": ("Render View", "render_view", "SHADING_RENDERED"),
+    "render": ("Render", "render", "RENDER_STILL"), "render_settings": ("Render Settings", "render_settings", "SCENE"),
+    "cycles": ("Cycles", None, "EVENT_C"), "octane": ("Octane", None, "EVENT_O"),
+    "materials": ("Material Manager", "materials", "MATERIAL"), "preferences": ("Preferences", "preferences", "PREFERENCES"),
+}
+TOPBAR_IDS = (("axis",), ("snap",), ("workplane",), ("soft",), ("symmetry",), ("solo",), ("render_view", "render", "render_settings"))
+
+
 def palette_groups(context):
-    """The command bar, left to right: groups of (width in buttons, draw(row)). The last group sits at the right."""
+    """The command bar, left to right: groups of (width in buttons, draw(row)). The last group sits at the right.
+    Modern: a gripper first, and the buttons as you arranged them (palettes.py)."""
+    groups = _command_groups(context)
+    from . import catalog, palettes, style
+    flat = []
+    for g in groups:
+        if flat:
+            flat.append(None)
+        flat += g
+    palettes.note_defaults("COMMANDS", flat, lambda it: it[2])
+    flat = palettes.arrange(context.window, "COMMANDS", flat, lambda it: it[2],
+                            extra=lambda i: (lambda d: (1, d, i) if d else None)(catalog.command_draw(i)))
+    out, cur = [], []
+    for it in flat:
+        if it is None:
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append((it[0], it[1]))
+    if cur:
+        out.append(cur)
+    if style.is_modern():
+        out.insert(0, [(GRIP_W, lambda g: g.operator("blenda4d.palette_menu", text="", depress=palettes.editing("COMMANDS"),
+                                                       **style.pic_kw("grip", icon="GRIP")).__setattr__("palette", "COMMANDS"))])
+    return out
+
+
+GRIP_W = 1                   # the command bar's gripper, in buttons
+
+
+def _command_groups(context):
+    """The command bar's own buttons: groups of (width in buttons, draw(row), id)."""
     screen = context.window.screen
     mode = context.mode
     sel = context.tool_settings.mesh_select_mode if mode == "EDIT_MESH" else (
@@ -437,22 +486,22 @@ def palette_groups(context):
     from . import style
     out = []
     if style.is_modern():           # Modern: Undo and Redo first, as in the mock-up (Joseph, 2 December 2026)
-        out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK"))),
-                    (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")))])
+        out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK")), "undo"),
+                    (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")), "redo")])
     out += [
-        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"))],
-        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"))],
-        [(1, axis(i, c)) for i, c in enumerate("XYZ")] +
-        [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True))],
+        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"), "assets")],
+        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"), "select")],
+        [(1, axis(i, c), "lock_" + c.lower()) for i, c in enumerate("XYZ")] +
+        [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True), "orientation")],
         # left to right: Points, Edges, Polygons, Model (Joseph, Nov 20: Model rightmost, then Polygon, Edge, Point)
-        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", pic="points", depress=sel[0], mode="POINTS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", pic="edges", depress=sel[1], mode="EDGES")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", pic="polygons", depress=sel[2], mode="POLYGONS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", pic="model", depress=(mode == "OBJECT"), mode="MODEL"))],
+        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", pic="points", depress=sel[0], mode="POINTS"), "points"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", pic="edges", depress=sel[1], mode="EDGES"), "edges"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", pic="polygons", depress=sel[2], mode="POLYGONS"), "polygons"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", pic="model", depress=(mode == "OBJECT"), mode="MODEL"), "model")],
     ]
     from . import topbar
     if topbar.registered():          # Axis, Snapping, Workplane, Soft Selection, Symmetry, Solo, Render (topbar.py)
-        out += topbar.groups(context)
+        out += [[(w, d, i) for (w, d), i in zip(g, ids)] for g, ids in zip(topbar.groups(context), TOPBAR_IDS)]
     if engines_shown():              # Modern with Octane: Cycles and Octane, at the right before the last group
         from . import octane_live
         engine = context.scene.render.engine
@@ -460,11 +509,11 @@ def palette_groups(context):
             iv = style.modern_icon(name)
             return {"icon_value": iv} if iv else {"icon": letter}
         out.append([(1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == "CYCLES",
-                                                  engine="CYCLES", **pic("engine_cycles", "EVENT_C"))),
+                                                  engine="CYCLES", **pic("engine_cycles", "EVENT_C")), "cycles"),
                     (1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == octane_live.NAME,
-                                                  engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")))])
-    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS")),
-                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES", pic="preferences"))])
+                                                  engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")), "octane")])
+    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS"), "materials"),
+                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES", pic="preferences"), "preferences")])
     return out
 
 
@@ -494,6 +543,56 @@ def palette_fit(context, groups):
         if here:
             keep.append(here)
     return keep, rest
+
+
+def _palette_region(window):
+    area = next(iter(roles.areas(window.screen, "PALETTE")), None)
+    region = next((r for r in area.regions if r.type == "WINDOW"), None) if area else None
+    return area, region
+
+
+def _palette_units(region):
+    """Region pixels per layout pixel in the command bar."""
+    from . import fitzoom
+    return max(0.1, fitzoom.zoom_of(region)) * bpy.context.preferences.system.ui_scale
+
+
+def palette_cells(window):
+    """While the command bar is edited (every button drawn from the left): (area, region, [(x0, y0, x1, y1, id)])
+    in region pixels, or None."""
+    from . import palettes
+    area, region = _palette_region(window)
+    if region is None:
+        return None
+    u = _palette_units(region)
+    order = palettes.current(window, "COMMANDS")
+    widths = {"orientation": DROPDOWN}
+    x = (PANEL_MARGIN + GRIP_W * BUTTON + PALETTE_GAP * 6.0) * u
+    y0, y1 = region.height * 0.12, region.height * 0.88
+    out, gap = [], False
+    for i in order:
+        if i == "":
+            gap = bool(out)                              # as arrange() draws it: no gap first, never two together
+            continue
+        if i == palettes._edit.get("drag"):
+            continue
+        if gap:
+            x += PALETTE_GAP * 6.0 * u
+            gap = False
+        w = widths.get(i, 1) * BUTTON * u
+        out.append((x, y0, x + w, y1, i))
+        x += w
+    return area, region, out
+
+
+def palette_grip(window):
+    """(region, (x0, y0, x1, y1)) of the command bar's gripper, or None."""
+    from . import style
+    area, region = _palette_region(window)
+    if region is None or not style.is_modern():
+        return None
+    u = _palette_units(region)
+    return region, (PANEL_MARGIN * u, 0, (PANEL_MARGIN + GRIP_W * BUTTON) * u, region.height)
 
 
 class BLENDA4D_OT_palette_more(bpy.types.Operator):
@@ -533,14 +632,20 @@ class BLENDA4D_PT_palette(roles.RolePanel, bpy.types.Panel):
 
     def draw(self, context):
         groups = palette_groups(context)
-        keep, rest = palette_fit(context, groups)
+        from . import palettes
+        if palettes.editing("COMMANDS"):                # every button, left to right, where palette_cells says
+            keep, rest, n_right = groups, [], 0
+        else:
+            keep, rest = palette_fit(context, groups)
+            n_right = None
         whole = self.layout.row(align=False)
         top = whole.row(align=True)                      # joined: only the separators below space the groups
         top.alignment = "LEFT"
         top.scale_y = 1.2
         top.scale_x = 1.2
-        n_right = 2 if engines_shown() else 1            # Cycles and Octane sit at the right too, before the last group
-        left, right = (keep, []) if rest else (keep[:-n_right], keep[-n_right:])
+        if n_right is None:
+            n_right = 2 if engines_shown() else 1        # Cycles and Octane sit at the right too, before the last group
+        left, right = (keep, []) if rest or not n_right else (keep[:-n_right], keep[-n_right:])
         for n, g in enumerate(left):
             if n:
                 top.separator(factor=PALETTE_GAP)
@@ -727,6 +832,7 @@ class BLENDA4D_OT_create(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
     group: bpy.props.StringProperty(options={"SKIP_SAVE"})
     index: bpy.props.IntProperty(default=-1, options={"SKIP_SAVE"})
+    single: bpy.props.BoolProperty(options={"SKIP_SAVE"})     # a button of its own: the group's button stays as it is
 
     @classmethod
     def description(cls, context, props):
@@ -746,7 +852,7 @@ class BLENDA4D_OT_create(bpy.types.Operator):
         if op is None:
             self.report({"INFO"}, label + ": not available yet")
             return {"CANCELLED"}
-        if self.index >= 0:
+        if self.index >= 0 and not self.single:
             _head[self.group] = self.index
         _run(op, props)
         return {"FINISHED"}

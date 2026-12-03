@@ -44,7 +44,8 @@ BAND = 0               # px: the width of the dark column inside the strip (0: t
 PANEL = BG             # in the panel colour, as the strip's own width is Blender's to set
 CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
            "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL,
-           "EDGE": None}
+           "EDGE": None, "GRIP": 0}
+GRIP = 0               # px: the gripper above the first button (Modern: palettes.py)
 EDGE = None            # the line down the column's left edge, which drags (Modern only)
 MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.py): 151515, darker than the panels
           "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
@@ -54,7 +55,7 @@ MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.p
           # icons, 6 px between groups
           "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0),
           # a subtle grey line down the left edge: that edge drags the column and the managers with it
-          "EDGE": (0.36, 0.36, 0.39, 1.0)}
+          "EDGE": (0.36, 0.36, 0.39, 1.0), "GRIP": 10}
 
 
 def palette(modern):
@@ -173,6 +174,15 @@ def _icon_path(name, icon, members):
 
 
 def _items():
+    """The column's buttons (None: a gap), as you arranged them (palettes.py)."""
+    from . import catalog, palettes
+    items = _default_items()
+    ident = lambda it: it["group"]
+    palettes.note_defaults("CREATE", items, ident)
+    return palettes.arrange(bpy.context.window, "CREATE", items, ident, extra=catalog.create_item)
+
+
+def _default_items():
     out = []
     for g in bars.CREATE_GROUPS:
         if g is None:
@@ -194,12 +204,12 @@ def _layout(region):
     gaps = sum(1 for it in items if it is None)
     band = min(region.width, BAND * s) if BAND else region.width
     cell = min(CELL * s, band - 2 * SIDE * s)             # as big as the tools column's, at every scale; when the
-    total = n * cell + gaps * GAP * s + 2 * TOP * s       # strip is shorter it scrolls, as that column does
+    total = n * cell + gaps * GAP * s + 2 * TOP * s + GRIP * s   # strip is shorter it scrolls, as that column does
     high = region.height - _inset()
     _state["max_scroll"] = max(0.0, total - high)
     _state["scroll"] = min(max(_state.get("scroll", 0.0), 0.0), _state["max_scroll"])
     x0 = (band - cell) / 2
-    y = high - TOP * s + _state["scroll"]
+    y = high - TOP * s - GRIP * s + _state["scroll"]     # the gripper heads the column
     boxes = []
     for it in items:
         if it is None:
@@ -221,10 +231,14 @@ def _strip_region(context):
 def _inset():
     """Its own area starts level with the viewport's header, the strip below it: the cells stay where they are."""
     ctx = bpy.context
-    if ctx.region is None or ctx.region.type != "WINDOW" or roles.role(ctx.area) != "CREATE":
+    return _inset_of(ctx.area, ctx.region)
+
+
+def _inset_of(area, region):
+    if region is None or area is None or region.type != "WINDOW" or roles.role(area) != "CREATE":
         return 0
     from . import build
-    return build.view_top(ctx.window, ctx.area)
+    return build.view_top(bpy.context.window, area)
 
 
 def _shows(area):
@@ -271,6 +285,12 @@ def _draw():
             gpu.state.blend_set("NONE")
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
         _rect(0, region.height - _inset(), band, region.height, BG)
+    if GRIP:
+        from . import palettes
+        y1 = region.height - _inset() - TOP * s + _state["scroll"]
+        _rect(0, y1 - GRIP * s, band, min(region.height - _inset(), y1 + TOP * s), BG)
+        on = palettes.editing("CREATE") or _state.get("grip_hover")
+        palettes.draw_grip(0, y1 - GRIP * s, band, y1, palettes.LINE if on else (0.45, 0.45, 0.45, 1.0))
     if EDGE:
         _rect(0, 0, max(1.0, round(s)), region.height, EDGE)
 
@@ -348,8 +368,15 @@ class BLENDA4D_OT_strip_hover(bpy.types.Operator):
 
     def invoke(self, context, event):
         i, box = (None, None)
+        from . import palettes
+        if palettes.editing():
+            return {"PASS_THROUGH"}
         if switch.is_on() and _strip_region(context):
             i, box = _hit(context.region, event.mouse_region_x, event.mouse_region_y)
+            g = GRIP > 0 and palettes.grip_hit(context.window, "CREATE", event.mouse_x, event.mouse_y)
+            if g != bool(_state.get("grip_hover")):
+                _state["grip_hover"] = g
+                _redraw(context)
         if i != _state["hover"]:
             _state["hover"] = i
             _tip_set(context, box)
@@ -366,6 +393,12 @@ class BLENDA4D_OT_strip_click(bpy.types.Operator):
     def invoke(self, context, event):
         if not switch.is_on() or not _strip_region(context):
             return {"PASS_THROUGH"}
+        from . import palettes
+        if palettes.editing():
+            return {"PASS_THROUGH"}
+        if GRIP and palettes.grip_hit(context.window, "CREATE", event.mouse_x, event.mouse_y):
+            bpy.ops.blenda4d.palette_menu("INVOKE_DEFAULT", palette="CREATE")
+            return {"FINISHED"}
         self.index, self.box = _hit(context.region, event.mouse_region_x, event.mouse_region_y)
         if self.box is None:
             return {"FINISHED"}                           # a click between cells does nothing
@@ -413,7 +446,12 @@ class BLENDA4D_OT_strip_click(bpy.types.Operator):
         if it["op"] is None:
             self.report({"INFO"}, it["label"] + ": not available yet")
             return {"CANCELLED"}
-        bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=it["group"])
+        from . import catalog
+        g, n = catalog.split(it["group"])
+        if n is None:
+            bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=g)
+        else:                                             # one object of a group, a button of its own
+            bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=g, index=n, single=True)
         return {"FINISHED"}
 
     def _menu(self, context, it):

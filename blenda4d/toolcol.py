@@ -25,8 +25,9 @@ GAP = 10
 ICON = 0.62            # the icon's share of the cell
 TIP_GAP = 6
 VIEW_BG = None                               # the column's colour inside a viewport; None: strip.BG, as elsewhere
-CLASSIC = {"WIDTH": WIDTH, "CELL": CELL, "LEAST": LEAST, "TOP": TOP, "GAP": GAP, "ICON": ICON, "VIEW_BG": None}
-MODERN = {"WIDTH": 32, "CELL": 30, "LEAST": 24, "TOP": 4, "GAP": 6, "ICON": 0.68,   # measured on the mock-ups
+GRIP = 0               # px: the gripper above the first button (Modern: palettes.py)
+CLASSIC = {"WIDTH": WIDTH, "CELL": CELL, "LEAST": LEAST, "TOP": TOP, "GAP": GAP, "ICON": ICON, "VIEW_BG": None, "GRIP": 0}
+MODERN = {"WIDTH": 32, "CELL": 30, "LEAST": 24, "TOP": 4, "GAP": 6, "ICON": 0.68, "GRIP": 10,   # measured on the mock-ups
           # the viewport lays a faint light veil over what is drawn in it (on screen 0.88 x colour + 8 of 255), so
           # inside one the column is painted darker to come out as dark as the create column (Joseph: the same
           # darkness left and right)
@@ -189,8 +190,17 @@ def _draw_magnifier(x, y, size, alpha=1.0):
 
 # --- the column ------------------------------------------------------------------------------------------------
 def _items(window=None):
-    from . import modeltools, sculpttools
+    """The column's buttons (None: a gap), as you arranged them (palettes.py)."""
+    from . import catalog, palettes
     window = window or bpy.context.window
+    key = palettes.tool_key(window)
+    items = _default_items(window)
+    palettes.note_defaults(key, items, palettes.tool_ident)
+    return palettes.arrange(window, key, items, palettes.tool_ident, extra=catalog.tool_item if key == "TOOLS" else None)
+
+
+def _default_items(window):
+    from . import modeltools, sculpttools
     if sculpttools.active(window):
         return sculpttools.items(bpy.context, bars.active_tool(bpy.context))
     if modeltools.active(window):
@@ -280,11 +290,11 @@ def _layout(window):
     for n, (a, r, width, top) in enumerate(tall):
         last = n == len(tall) - 1
         if last and len(tall) == 1 and any(it and "entry" in it for it in items):      # many tools: smaller, not too much
-            fixed = sum(GAP * s for it in items if it is None) + 2 * TOP * s
+            fixed = sum(GAP * s for it in items if it is None) + 2 * TOP * s + (GRIP * s if n == 0 else 0)
             cell = min(CELL * s, max(LEAST * s, (top - fixed) / max(1, sum(1 for it in items if it))))
-        y = top - TOP * s
+        y = top - TOP * s - (GRIP * s if n == 0 else 0)  # the gripper heads the column
         if last:                                          # what does not fit any more scrolls here
-            need = sum(cell if it else GAP * s for it in items) + 2 * TOP * s
+            need = sum(cell if it else GAP * s for it in items) + 2 * TOP * s + (GRIP * s if n == 0 else 0)
             _state["max_scroll"] = max(0.0, need - top)
             _state["scroll"] = min(max(_state["scroll"], 0.0), _state["max_scroll"])
             y += _state["scroll"]
@@ -347,6 +357,12 @@ def _draw():
             _tri_fill([(x1 - m - 2, y0 + 2), (x1 - 2, y0 + 2), (x1 - 2, y0 + m + 2)], strip.MARK)
     if _state["scroll"] > 0:                              # scrolled cells do not show through above the column
         strip._rect(0, top, width, region.height, bg)
+    if GRIP and columns(context.window) and columns(context.window)[0][0] == area:
+        from . import palettes
+        y1 = top - TOP * s
+        strip._rect(0, y1 - GRIP * s, width, y1 + TOP * s, bg)
+        on = palettes.editing(palettes.tool_key(context.window)) or _state["hover"] == "_grip"
+        palettes.draw_grip(0, y1 - GRIP * s, width, y1, palettes.LINE if on else (0.45, 0.45, 0.45, 1.0))
     if boxes and any("entry" in b[4] for b in boxes):      # more tools above or below: an arrow says so
         mid, w = width / 2, 7 * s
         if _state["scroll"] > 1:
@@ -445,7 +461,8 @@ class BLENDA4D_OT_toolcol(bpy.types.Operator):
     bl_options = {"INTERNAL"}
 
     def invoke(self, context, event):
-        if _state["running"] or _under(context.window, event.mouse_x, event.mouse_y)[0] is None:
+        from . import palettes
+        if _state["running"] or palettes.editing() or _under(context.window, event.mouse_x, event.mouse_y)[0] is None:
             return {"PASS_THROUGH"}
         self._window = context.window
         self._corner = None
@@ -480,8 +497,11 @@ class BLENDA4D_OT_toolcol(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def _hover(self, event):
+        from . import palettes
         col, box = _under(self._window, event.mouse_x, event.mouse_y)
         name = box[4]["label"] if box else None
+        if col is not None and palettes.grip_hit(self._window, palettes.tool_key(self._window), event.mouse_x, event.mouse_y):
+            name = "_grip"
         if name != _state["hover"]:
             _state["hover"] = name
             _tip_set(col, box)
@@ -531,6 +551,15 @@ class BLENDA4D_OT_toolcol(bpy.types.Operator):
             self._release(context)
             return self._use(context, it)
         if event.type == "LEFTMOUSE":
+            from . import palettes
+            if event.value == "PRESS" and palettes.grip_hit(self._window, palettes.tool_key(self._window), event.mouse_x, event.mouse_y):
+                self._end()                                # the gripper: the palette's menu
+                with context.temp_override(window=self._window):
+                    bpy.ops.blenda4d.palette_menu("INVOKE_DEFAULT", palette=palettes.tool_key(self._window))
+                return {"FINISHED"}
+            if palettes.editing():
+                self._end()
+                return {"CANCELLED", "PASS_THROUGH"}
             if event.value not in {"PRESS", "DOUBLE_CLICK"} or box is None:
                 return {"RUNNING_MODAL"}
             it = box[4]
@@ -549,7 +578,11 @@ class BLENDA4D_OT_toolcol(bpy.types.Operator):
             with context.temp_override(window=self._window, area=view, region=_window_region(view)):
                 if it["tool"]:
                     _tip.clear()
-                    bpy.ops.wm.tool_set_by_id(name=it["tool"])
+                    try:
+                        bpy.ops.wm.tool_set_by_id(name=it["tool"])
+                    except RuntimeError:                   # a tool you added that this mode does not have
+                        self.report({"INFO"}, it["label"] + ": not in this mode")
+                        return {"RUNNING_MODAL"}
                     from . import uvtab
                     uvtab.mirror_tool(self._window, it["tool"])
                     _redraw(self._window)
