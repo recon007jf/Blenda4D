@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 64 64">
+  <!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In . SVG Version: 2.1.5 Build 84)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #3f8fc4;
+      }
+
+      .st1 {
+        fill: #7cc8f2;
+      }
+
+      .st2 {
+        fill: #b7e3fa;
+      }
+    </style>
+  </defs>
+  <g>
+    <path class="st1" d="M16.46,12.52v38.96c0,4.7,6.96,8.52,15.54,8.52s15.54-3.82,15.54-8.52V12.52H16.46Z"/>
+    <ellipse class="st2" cx="32" cy="12.52" rx="15.54" ry="8.52"/>
+  </g>
+  <ellipse class="st0" cx="32" cy="12.52" rx="7.77" ry="4.26"/>
+</svg>

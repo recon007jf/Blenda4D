@@ -482,8 +482,14 @@ class BLENDA4D_MT_tb_render(bpy.types.Menu):
 
 
 # --- drawing (called by bars.BLENDA4D_PT_palette) ---------------------------------------------------------------------
-def _hold(row, op, menu, icon, depress=False, **props):
-    o = row.operator_menu_hold(op, text="", icon=icon, menu=menu, depress=depress)
+def _pic(key, icon):
+    """Modern's picture for command bar button `key` (icon_map.COMMAND), else Blender's icon."""
+    from . import icon_map, style
+    return style.pic_kw(icon_map.COMMAND.get(key), icon=icon)
+
+
+def _hold(row, op, menu, icon, depress=False, pic=None, **props):
+    o = row.operator_menu_hold(op, text="", menu=menu, depress=depress, **_pic(pic, icon))
     for k, v in props.items():
         setattr(o, k, v)
     return o
@@ -494,16 +500,16 @@ def groups(context):
     ts = context.tool_settings
     _a, _r, sp = main_view(context)
     return [
-        [(1, lambda g: g.operator("blenda4d.tb_axis", text="", icon="EMPTY_ARROWS", depress=ts.use_transform_data_origin))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_snap", "BLENDA4D_MT_tb_snap", "SNAP_ON" if ts.use_snap else "SNAP_OFF", depress=ts.use_snap))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_workplane", "BLENDA4D_MT_tb_workplane", "GRID", depress=_state["workplane"] is not None))],
-        [(1, lambda g: g.operator("blenda4d.tb_soft", text="", icon="PROP_ON", depress=getattr(ts, _soft_attr(context))))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_symmetry", "BLENDA4D_MT_tb_symmetry", "MOD_MIRROR", depress=symmetry_on(context), axis="X"))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_solo", "BLENDA4D_MT_tb_solo", "SELECT_INTERSECT", depress=solo_on(context)))],
+        [(1, lambda g: g.operator("blenda4d.tb_axis", text="", **_pic("axis", "EMPTY_ARROWS"), depress=ts.use_transform_data_origin))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_snap", "BLENDA4D_MT_tb_snap", "SNAP_ON" if ts.use_snap else "SNAP_OFF", depress=ts.use_snap, pic="snap"))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_workplane", "BLENDA4D_MT_tb_workplane", "GRID", depress=_state["workplane"] is not None, pic="workplane"))],
+        [(1, lambda g: g.operator("blenda4d.tb_soft", text="", **_pic("soft", "PROP_ON"), depress=getattr(ts, _soft_attr(context))))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_symmetry", "BLENDA4D_MT_tb_symmetry", "MOD_MIRROR", depress=symmetry_on(context), pic="symmetry", axis="X"))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_solo", "BLENDA4D_MT_tb_solo", "SELECT_INTERSECT", depress=solo_on(context), pic="solo"))],
         [(1, lambda g: _hold(g, "blenda4d.tb_render_view", "BLENDA4D_MT_tb_render_view", "SHADING_RENDERED",
-                             depress=bool(sp and sp.shading.type == "RENDERED"))),
-         (1, lambda g: _hold(g, "blenda4d.render", "BLENDA4D_MT_tb_render", "RENDER_STILL")),
-         (1, lambda g: g.operator("blenda4d.render_settings", text="", icon="SCENE"))],
+                             depress=bool(sp and sp.shading.type == "RENDERED"), pic="render_view")),
+         (1, lambda g: _hold(g, "blenda4d.render", "BLENDA4D_MT_tb_render", "RENDER_STILL", pic="render")),
+         (1, lambda g: g.operator("blenda4d.render_settings", text="", **_pic("render_settings", "SCENE")))],
     ]
 
 

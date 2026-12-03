@@ -15,6 +15,8 @@ clones the effectors and the clone bodies use. Field Driver sets one setting of 
 the object, between Minimum and Maximum."""
 import bpy
 
+from . import icon_map as _icon_map, style as _style
+
 from . import gen_caps as gc
 from . import kinds
 from .primitives import _math
@@ -336,7 +338,7 @@ def _field_list(col, ob, i, t):
             left.label(text="(gone)", icon="ERROR")
         else:
             left.prop(it, "on", text="")
-            op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False, **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "fields"))
+            op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False, **_style.pic_kw(_icon_map.KIND.get(it.obj.get("b4d_type")), **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "fields")))
             op.name = it.obj.name
             row.prop(it, "opacity", text="")
         r = row.operator("blenda4d.ftag_field_remove", text="", icon="X", emboss=False)

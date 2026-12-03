@@ -66,6 +66,19 @@ def menu_icon(name, model_tool=False):
     return _menu_icons[key]
 
 
+class _CreateOps:
+    """The menu entries that make an object: only these take Modern's object pictures (icon_map.py), so a "Circle"
+    in a selection menu never shows the Circle spline."""
+    OPS = {"blenda4d.add_kind", "blenda4d.add_primitive", "object.empty_add", "object.text_add", "object.camera_add",
+           "object.light_add"}
+
+    def __contains__(self, op):
+        return op in self.OPS or (op or "").startswith("curve.primitive_")
+
+
+_CREATE_OPS = _CreateOps()
+
+
 def draw_items(layout, items):
     for it in items:
         if it == SEP:
@@ -89,14 +102,17 @@ def draw_items(layout, items):
         if isinstance(icon, str) and icon.startswith("ops."):     # one of Blender's tool icons, as in the tool column
             from . import bars, icons as _icons
             from . import modeltools
-            iv = menu_icon(icon, op == "blenda4d.model_tool")
+            from . import icon_map, style
+            iv = style.pic(icon_map.TOOL.get(icon)) or menu_icon(icon, op == "blenda4d.model_tool")
             if not iv:
                 iv = _icons.tool_shape(icon) or (modeltools.tool_icon(icon) if op == "blenda4d.model_tool" else 0) or bars.tool_icon(icon)
             if iv and op == "wm.tool_set_by_id":          # Blender widens a tool switch's icon slot: go through our own
                 op = "blenda4d.menu_tool"                    # operator so the row lines up with the menu's others
             o = layout.operator(op, text=label, icon_value=iv) if iv else layout.operator(op, text=label)
         else:
-            o = layout.operator(op, text=label, icon=icon)
+            from . import icon_map, style
+            pk = style.pic_kw(icon_map.for_entry(label, props) if op in _CREATE_OPS else None, icon=icon)
+            o = layout.operator(op, text=label, **pk)
         for k, v in props.items():
             try:
                 setattr(o, k, v)
@@ -268,6 +284,8 @@ def _make(label, items, prefix):
             from . import icons
             for text, kind, icon in extra:
                 kw = icons.kw(icon, "environment") if icon == "WORLD" else {"icon": icon}     # the Sky's own dome
+                from . import icon_map, style
+                kw = style.pic_kw(icon_map.KIND.get(kind), **kw)                           # Modern's picture
                 self.layout.operator("blenda4d.add_kind", text=text, **kw).kind = kind
     return type(idname, (bpy.types.Menu,), {"bl_idname": idname, "bl_label": label, "bl_description": tip, "draw": draw})
 

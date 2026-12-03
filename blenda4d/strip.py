@@ -43,14 +43,18 @@ TIP_COLOR = (0.88, 0.88, 0.88, 1.0)
 BAND = 0               # px: the width of the dark column inside the strip (0: the whole strip). The rest is painted
 PANEL = BG             # in the panel colour, as the strip's own width is Blender's to set
 CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
-           "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL}
+           "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL,
+           "EDGE": None}
+EDGE = None            # the line down the column's left edge, which drags (Modern only)
 MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.py): 151515, darker than the panels
           "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
           "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.19, 0.22, 1.0),   # boxes, a lavender-grey pill when pressed "PRESSED": (0.290, 0.302, 0.396, 1.0),
           "MARK": (0.55, 0.56, 0.68, 1.0), "RADIUS": 6,
           # sizes measured on the mock-ups (MODERN_UI.md, drawn at 1.25x ours): a 32 px column of 30 px cells, 16 px
           # icons, 6 px between groups
-          "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0)}
+          "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0),
+          # a subtle grey line down the left edge: that edge drags the column and the managers with it
+          "EDGE": (0.36, 0.36, 0.39, 1.0)}
 
 
 def palette(modern):
@@ -103,8 +107,49 @@ def _texture(path):
     return tex
 
 
+def _area_matrix(n_in, n_out):
+    """Weights that shrink n_in pixels to n_out by averaging the area each new pixel covers."""
+    import numpy as np
+    m = np.zeros((n_out, n_in), dtype=np.float32)
+    step = n_in / n_out
+    for i in range(n_out):
+        a, b = i * step, (i + 1) * step
+        for j in range(int(a), min(n_in, int(np.ceil(b)))):
+            m[i, j] = min(b, j + 1) - max(a, j)
+    return m / step
+
+
+def _sized_texture(path, px):
+    """A Modern set picture shrunk to exactly px pixels by area averaging (alpha-weighted), so it stays smooth: the
+    GPU's own sampling of a 128 px picture drawn at 20 px skips pixels and looks jagged."""
+    key = (path, px)
+    tex = _tex.get(key)
+    if tex is None and os.path.exists(path):
+        import numpy as np
+        img = bpy.data.images.load(path, check_existing=False)
+        w, h = img.size
+        a = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(a)
+        bpy.data.images.remove(img)
+        a = a.reshape(h, w, 4)
+        al = a[..., 3]
+        my, mx = _area_matrix(h, px), _area_matrix(w, px)
+        alpha = my @ al @ mx.T
+        rgb = np.stack([my @ (a[..., c] * al) @ mx.T for c in range(3)], axis=-1)
+        rgb = np.where(alpha[..., None] > 1e-6, rgb / np.maximum(alpha[..., None], 1e-6), 0.0)
+        out = np.concatenate([rgb, alpha[..., None]], axis=-1).astype(np.float32)
+        tex = _tex[key] = gpu.types.GPUTexture((px, px), format="RGBA32F",
+                                               data=gpu.types.Buffer("FLOAT", px * px * 4, out.ravel().tolist()))
+    return tex
+
+
 def _icon(path, x, y, size, alpha=1.0):
-    tex = _texture(path)
+    from . import style
+    if os.path.dirname(path) == style.SET:            # Modern's set: drawn at whole pixels, shrunk smoothly
+        x, y, size = round(x), round(y), max(8, int(round(size)))
+        tex = _sized_texture(path, size)
+    else:
+        tex = _texture(path)
     if tex is None:
         return
     sh = gpu.shader.from_builtin("IMAGE_COLOR")
@@ -135,7 +180,9 @@ def _items():
             continue
         name, members = g
         label, icon, op, props = members[min(bars._head.get(name, 0), len(members) - 1)]
-        out.append({"group": name, "label": label, "op": op, "members": members, "path": _icon_path(name, icon, members)})
+        from . import icon_map, style
+        path = style.pic_path(icon_map.for_entry(label, props)) or _icon_path(name, icon, members)   # Modern's set first
+        out.append({"group": name, "label": label, "op": op, "members": members, "path": path})
     return out
 
 

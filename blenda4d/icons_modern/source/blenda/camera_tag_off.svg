@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><!-- Bluerei's camera as an outline: the Object Manager's camera switch when not looking through it -->
+<g fill="none" stroke="#d6d6d6" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round">
+<path d="M14.5 16.2 H35.2 M31.6 16.2 L33.6 22.8"/>
+<rect x="5.8" y="24.6" width="36.9" height="23.4" rx="3.2"/>
+<path d="M47.9 33.6 L53.2 30.6 V42 L47.9 39 Z"/>
+<path d="M57.5 28.2 L59.6 27 V45.6 L57.5 44.4 Z"/>
+</g></svg>

@@ -4,6 +4,8 @@ and the field shapes drawn in the viewport. The nodes they make are in moclone_f
 import math
 
 import bpy
+
+from . import icon_map as _icon_map, style as _style
 import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
@@ -343,7 +345,7 @@ def _list(col, ob, which):
             left.prop(it, "on", text="")
             from . import icons
             op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False,
-                               **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "effectors" if which == "fx" else "fields"))
+                               **_style.pic_kw(_icon_map.KIND.get(it.obj.get("b4d_type")), **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "effectors" if which == "fx" else "fields")))
             op.name = it.obj.name
             row.prop(it, "strength" if which == "fx" else "opacity", text="")
         for icon, step in (("TRIA_UP", -1), ("TRIA_DOWN", 1)):

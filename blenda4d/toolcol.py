@@ -126,6 +126,12 @@ def _raster(name, px):
 
 
 def _draw_icon(name, x, y, size, alpha=1.0):
+    from . import icon_map, style
+    key = name[6:] if name and name.startswith("model:") else name       # the Modeling tab's names carry "model:"
+    path = style.pic_path(icon_map.TOOL.get(key)) if key else None       # Modern's picture for this tool
+    if path:
+        strip._icon(path, round(x), round(y), max(8, int(round(size))), alpha)
+        return None
     if name == "magnifier":
         return _draw_magnifier(x, y, size, alpha)
     if name.startswith("brush:"):

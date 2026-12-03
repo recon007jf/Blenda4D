@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64">
+  <!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In . SVG Version: 2.1.5 Build 84)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #b7e3fa;
+      }
+
+      .st1 {
+        fill: #9ce1ff;
+      }
+
+      .st2 {
+        fill: url(#linear-gradient);
+      }
+    </style>
+    <linearGradient id="linear-gradient" x1="35.83" y1="52.53" x2="26.15" y2="28.77" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7cc8f2"/>
+      <stop offset=".68" stop-color="#a7dffa"/>
+      <stop offset=".9" stop-color="#89cff4"/>
+      <stop offset="1" stop-color="#7cc8f2"/>
+    </linearGradient>
+  </defs>
+  <polygon class="st1" points="27.71 58.86 58.28 45.06 58.28 46.21 27.71 60 27.71 58.86"/>
+  <path class="st0" d="M10.31,47.11l-.89-.61c-2.31-1.56-3.7-4.17-3.7-6.96v1.14c0,2.79,1.39,5.4,3.7,6.97l18.29,12.35v-1.14l-17.39-11.75S10.32,47.11,10.31,47.11Z"/>
+  <path class="st2" d="M58.28,45.06l-30.57,13.8-18.29-12.36c-2.31-1.56-3.7-4.17-3.7-6.96v-21.75l30.57-13.79v21.75c0,2.79,1.39,5.4,3.7,6.96L58.28,45.06Z"/>
+</svg>

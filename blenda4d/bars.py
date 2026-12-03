@@ -375,8 +375,11 @@ class BLENDA4D_PT_doc_tabs(roles.RolePanel, bpy.types.Panel):
 PALETTE_GAP = 1.3            # between the command bar groups: about a third of a button, as in the private version
 
 
-def _palette_button(row, op, icon=None, icon_value=0, depress=False, **props):
-    kw = {"icon_value": icon_value} if icon_value else {"icon": icon}
+def _palette_button(row, op, icon=None, icon_value=0, depress=False, pic=None, **props):
+    """One command bar button. `pic`: its name in icon_map.COMMAND, Modern's picture when the set has it."""
+    from . import icon_map, style
+    pv = style.pic(icon_map.COMMAND.get(pic)) if pic else None
+    kw = {"icon_value": pv} if pv else ({"icon_value": icon_value} if icon_value else {"icon": icon})
     o = row.operator(op, text="", depress=depress, **kw)
     for k, v in props.items():
         setattr(o, k, v)
@@ -410,24 +413,26 @@ def palette_groups(context):
 
     def axis(i, letter):
         def draw(g):
-            iv = icons.icon("axis_" + letter.lower(), "axis")    # the letter with its axis colour under it
+            from . import icon_map
+            iv = (style.pic(icon_map.COMMAND["lock_" + letter.lower() + ("" if locks[i] else "_off")])
+                  or icons.icon("axis_" + letter.lower(), "axis"))    # the letter with its axis colour under it
             g.operator("blenda4d.axis_lock", text="" if iv else letter, depress=locks[i], **({"icon_value": iv} if iv else {})).axis = i
         return draw
     from . import style
     out = []
     if style.is_modern():           # Modern: Undo and Redo first, as in the mock-up (Joseph, 2 December 2026)
-        out.append([(1, lambda g: _palette_button(g, "ed.undo", **style.icon_kw("LOOP_BACK"))),
-                    (1, lambda g: _palette_button(g, "ed.redo", **style.icon_kw("LOOP_FORWARDS")))])
+        out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK"))),
+                    (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")))])
     out += [
-        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"))],
-        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, depress=tool.startswith("builtin.select"), name="builtin.select_box"))],
+        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"))],
+        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"))],
         [(1, axis(i, c)) for i, c in enumerate("XYZ")] +
         [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True))],
         # left to right: Points, Edges, Polygons, Model (Joseph, Nov 20: Model rightmost, then Polygon, Edge, Point)
-        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", depress=sel[0], mode="POINTS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", depress=sel[1], mode="EDGES")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", depress=sel[2], mode="POLYGONS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", depress=(mode == "OBJECT"), mode="MODEL"))],
+        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", pic="points", depress=sel[0], mode="POINTS")),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", pic="edges", depress=sel[1], mode="EDGES")),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", pic="polygons", depress=sel[2], mode="POLYGONS")),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", pic="model", depress=(mode == "OBJECT"), mode="MODEL"))],
     ]
     from . import topbar
     if topbar.registered():          # Axis, Snapping, Workplane, Soft Selection, Symmetry, Solo, Render (topbar.py)
@@ -442,8 +447,8 @@ def palette_groups(context):
                                                   engine="CYCLES", **pic("engine_cycles", "EVENT_C"))),
                     (1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == octane_live.NAME,
                                                   engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")))])
-    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS")),
-                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES"))])
+    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS")),
+                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES", pic="preferences"))])
     return out
 
 
@@ -731,6 +736,12 @@ GROUP_TIPS = {"null": "Empty objects that hold and move other objects", "splines
               "camera": "Cameras", "lights": "Lights"}
 
 
+def _entry_kw(label, props, icon, group):
+    """A create entry's icon: Modern's picture (icon_map.py) when it has one, else the group-tinted icon."""
+    from . import icon_map, style
+    return style.pic_kw(icon_map.for_entry(label, props), **icons.kw(icon, group))
+
+
 def _group_menu(group):
     idname = "BLENDA4D_MT_create_" + group
 
@@ -738,7 +749,7 @@ def _group_menu(group):
         for i, (label, icon, op, props) in enumerate(GROUPS[group]):
             row = self.layout.row()
             row.enabled = op is not None
-            o = row.operator("blenda4d.create", text=label, **icons.kw(icon, group))
+            o = row.operator("blenda4d.create", text=label, **_entry_kw(label, props, icon, group))
             o.group, o.index = group, i
     return type(idname, (bpy.types.Menu,), {"bl_idname": idname, "bl_label": group.title(), "draw": draw,
                                             "bl_description": GROUP_TIPS.get(group, f"Create {group}")})
@@ -755,12 +766,13 @@ def draw_create(col, group_gap=0.8, strip=False):
             continue
         name, members = g
         label, icon, op, props = members[min(_head.get(name, 0), len(members) - 1)]
+        ekw = _entry_kw(label, props, icon, name)
         cell = col.column(align=True) if strip else col.row(align=True)   # a column fills the strip's width
         cell.active = op is not None                   # nothing behind it yet: shown dimmed, menu still opens
         if len(members) > 1:
-            o = cell.operator_menu_hold("blenda4d.create", text="", menu="BLENDA4D_MT_create_" + name, **icons.kw(icon, name))
+            o = cell.operator_menu_hold("blenda4d.create", text="", menu="BLENDA4D_MT_create_" + name, **ekw)
         else:
-            o = cell.operator("blenda4d.create", text="", **icons.kw(icon, name))
+            o = cell.operator("blenda4d.create", text="", **ekw)
         o.group = name
 
 

@@ -38,8 +38,9 @@ def type_icon(ob):
 def type_icon_kw(ob):
     """Layout keywords for an object's row icon: its type icon tinted by the create-column group (icons.py), or
     Blender's plain icon."""
-    from . import icons
-    return icons.object_icon(ob, type_icon(ob))
+    from . import icon_map, icons, style
+    iv = style.pic(icon_map.for_object(ob)) if style.is_modern() else None     # Modern's picture for this object
+    return {"icon_value": iv} if iv else icons.object_icon(ob, type_icon(ob))
 
 
 # --- manager menus ------------------------------------------------------------------------------------------------
@@ -1189,8 +1190,11 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
         right.label(text="", icon="BLANK1")              # by _draw_status and clicked through om_select / om_paint:
                                                          # a button would take the mouse and stop a drag down the list
         if ob.type == "CAMERA":                            # the camera's view switch: filled while looking through it
-            right.operator("blenda4d.om_look_through", text="", emboss=False,
-                           icon="VIEW_CAMERA" if looking_through(bpy.context, ob) else "VIEW_CAMERA_UNSELECTED").name = ob.name
+            on = looking_through(bpy.context, ob)
+            from . import icon_map, style
+            right.operator("blenda4d.om_look_through", text="", emboss=False,            # Modern: the camera picture
+                           **style.pic_kw(icon_map.COMMAND["camera_tag" if on else "camera_tag_off"],
+                                          icon="VIEW_CAMERA" if on else "VIEW_CAMERA_UNSELECTED")).name = ob.name
         for icon, mat, slot in _tags(ob):
             if mat is not None and OM_TAG_BUTTON:
                 OM_TAG_BUTTON[0](right, ob, slot, mat)

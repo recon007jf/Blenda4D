@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="64" height="64" viewBox="2.0286 2.0286 19.9429 19.9429" stroke-width="1.4022" id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In . SVG Version: 2.1.5 Build 84)  -->
+  <defs>
+    <style>
+      .st0 {
+        stroke: #6d5bd0;
+        stroke-dasharray: 2.22 1.41;
+      }
+
+      .st0, .st1 {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .st1 {
+        stroke: #a493f5;
+        stroke-dasharray: 1.93 2.9 0 0;
+      }
+    </style>
+  </defs>
+  <rect class="st0" x="4" y="4" width="16" height="16" rx="3.38" ry="3.38"/>
+  <rect class="st1" x="7.38" y="7.38" width="9.25" height="9.25" rx="4.5" ry="4.5" transform="translate(-2.32 2.89) rotate(-12.53)"/>
+  <rect class="st1" x="7.38" y="7.38" width="9.25" height="9.25" rx="4.5" ry="4.5" transform="translate(-2.32 2.89) rotate(-12.53)"/>
+</svg>

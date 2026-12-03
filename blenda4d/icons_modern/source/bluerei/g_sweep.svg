@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64">
+  <!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In . SVG Version: 2.1.5 Build 84)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #5dd08f;
+      }
+
+      .st1 {
+        fill: #a9edc6;
+      }
+
+      .st2 {
+        fill: url(#linear-gradient);
+      }
+    </style>
+    <linearGradient id="linear-gradient" x1="50" y1="4.93" x2="50" y2="15.33" gradientUnits="userSpaceOnUse">
+      <stop offset=".06" stop-color="#8de0af"/>
+      <stop offset=".27" stop-color="#72ce9b"/>
+      <stop offset=".73" stop-color="#30a26a"/>
+      <stop offset="1" stop-color="#06864a"/>
+    </linearGradient>
+  </defs>
+  <path class="st0" d="M14,58c-4.42,0-8-3.58-8-8,0-15.2,13.15-21.04,22.75-25.31,9.94-4.42,13.25-6.58,13.25-10.69v-3.47s5.37-4.53,8-4.53c3.73,0,8,4.53,8,4.53v3.47c0,15.2-13.15,21.04-22.75,25.31-9.94,4.42-13.25,6.58-13.25,10.69C22,54.42,18.42,58,14,58Z"/>
+  <g>
+    <path class="st2" d="M50,15.16c-4.14,0-7.51-2.08-7.51-4.63s3.37-4.62,7.51-4.62,7.51,2.07,7.51,4.62S54.14,15.16,50,15.16Z"/>
+    <path class="st1" d="M50,6.41c3.8,0,7.01,1.89,7.01,4.12s-3.21,4.13-7.01,4.13-7.01-1.89-7.01-4.13S46.2,6.41,50,6.41H50ZM50,5.41c-4.42,0-8.01,2.29-8.01,5.12s3.59,5.13,8.01,5.13,8.01-2.3,8.01-5.13S54.42,5.41,50,5.41H50Z"/>
+  </g>
+</svg>

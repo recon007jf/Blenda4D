@@ -15,6 +15,7 @@ import os
 import bpy
 
 DIR = os.path.join(os.path.dirname(__file__), "icons_modern")
+SET = os.path.join(DIR, "set")                  # the Modern icon set, named in icon_map.py
 ITEMS = [("CLASSIC", "Classic", "Blenda 4D's look: square fields, checkboxes, tinted Blender icons"),
          ("MODERN", "Modern", "A rounder, flatter look with a lavender accent and switches. Every button stays where "
                               "it is: only the look changes")]
@@ -69,8 +70,42 @@ def _icons():
                     p.image_size[:]
                 except Exception:
                     pass
+        try:
+            pics = os.listdir(SET)
+        except OSError:
+            pics = []
+        for f in pics:                                 # the icon set (icon_map.py): "set/<name>"
+            if f.lower().endswith(".png"):
+                try:
+                    p = pc.load("set/" + f[:-4].lower(), os.path.join(SET, f), "IMAGE")
+                    p.icon_size[:]
+                    p.image_size[:]
+                except Exception:
+                    pass
         _pcoll[0] = pc
     return _pcoll[0]
+
+
+def pic(name):
+    """icon_value of picture `name` from the Modern icon set (icon_map.py), or None. Always None in Classic."""
+    if not _modern[0] or not name:
+        return None
+    p = _icons().get("set/" + name.lower())
+    return p.icon_id if p is not None else None
+
+
+def pic_path(name):
+    """The file of picture `name` from the Modern icon set, for icons drawn on the GPU, or None. None in Classic."""
+    if not _modern[0] or not name:
+        return None
+    path = os.path.join(SET, name.lower() + ".png")
+    return path if os.path.exists(path) else None
+
+
+def pic_kw(name, **fallback):
+    """Layout keywords: Modern's picture `name` when there is one, else `fallback` (icon=... or icon_value=...)."""
+    iv = pic(name)
+    return {"icon_value": iv} if iv else fallback
 
 
 def modern_icon(name):

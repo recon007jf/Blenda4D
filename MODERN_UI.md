@@ -190,6 +190,24 @@ What still looked Classic after the first rounds, and how Modern draws it now (C
 | Rename-in-place field | the theme's outline and highlight | a lavender edge; the selected letters on indigo (#57597A) so white text reads |
 | Render Queue drop line | the pressed-button blue | the lavender accent (#B4B8FF) |
 
+## Bluerei's icon set (2 December 2026)
+
+Bluerei (Marden Blake) designed Modern's icons: primitives in blue, generators and MoGraph in green, deformers in
+violet, fields in pink, tools and the command bar in grey-white with orange and lavender. They show **only in Modern**;
+Classic keeps its tinted Blender icons. Where each one goes is in `blenda4d/icon_map.py`:
+
+- objects by their Blenda kind (Object Manager rows, the Attribute Manager header, effector and field lists);
+- the create column and its press-and-hold menus, and the menu bar's create entries;
+- the left tool column and tool entries in menus;
+- the command bar: Undo, Redo, Asset Browser, Selection, the X/Y/Z locks (on and off pictures), Points, Edges,
+  Polygons, Model, Object Axis, Snapping, Workplane, Soft Selection, Symmetry, Solo, Render View, Render, Render
+  Settings, Materials, Preferences; and the Object Manager's camera switch.
+
+Sixty buttons his set does not cover yet were drawn after his style (`icons_modern/source/blenda/`, see
+`icons_modern/NOTICE.md`). His icons not used yet (spline effects, extra deformers and fields, Atom Array, LOD...) are
+kept for when Blenda has those objects. The create and tool columns draw icons themselves, so `strip.py` shrinks each
+picture to the exact drawn size by averaging (a 128 px picture sampled straight down to 20 px looked jagged).
+
 ## Icons for Modern: what we need from the icon designer
 
 Modern looks for each icon in `blenda4d/icons_modern/` first. **Any icon missing there falls back to the Classic icon**,
