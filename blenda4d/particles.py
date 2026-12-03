@@ -27,7 +27,7 @@ EMITTER = "pt_emitter"
 MESH_EMITTER = "pt_meshemitter"
 SPLINE_EMITTER = "pt_splineemitter"
 EMITTERS = (EMITTER, MESH_EMITTER, SPLINE_EMITTER)
-FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_attractor", "pt_fieldforce", "pt_friction")
+FORCES = ("pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline")
 MAPPERS = ("pt_colormapper", "pt_datamapper")
 CONDITIONS = pn.CONDITIONS
 TAKES_FIELDS = FORCES + ("pt_fieldcondition",)          # these have a Fields tab
@@ -35,7 +35,7 @@ MOD = "Blenda Particles"
 LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_splineemitter": "Spline Emitter", "pt_kill": "Kill", "pt_spin": "Spin", "pt_timecondition": "Time Condition",
           "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
           "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_group": "Particle Group", "pt_gravity": "Gravity",
-          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_colormapper": "Color Mapper",
+          "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_colormapper": "Color Mapper",
           "pt_datamapper": "Data Mapper"}
 TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which way they go, how long they live",
         "pt_meshemitter": "Makes particles from an object: on its surface, at its points or inside it",
@@ -53,13 +53,15 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_gravity": "Pulls particles down (along the Gravity object's -Y), faster and faster",
         "pt_turbulence": "Pushes particles around in a swirling noise",
         "pt_friction": "Slows particles down, as air does: it tames turbulence",
+        "pt_flock": "Makes particles fly as a flock or swim as a school: they keep apart, turn together and stay together",
+        "pt_followspline": "Particles fly along a spline, heading the way it runs, and come back to it when they stray",
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
         "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
          "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
-         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
+         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
 ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
-         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
+         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_timecondition", "pt_fieldcondition")
 
 
 def kind(ob):
@@ -389,6 +391,14 @@ def _props():
                                      description="The fastest it lets particles go, in cm per second (0: no limit)", **live)
     O.b4d_pf_scale = P.FloatProperty(name="Scale", default=100.0, min=0.01, description="The size of the swirls, in cm", **live)
     O.b4d_pf_frequency = P.FloatProperty(name="Frequency", default=1.0, min=0.0, description="How fast the swirls change over time", **live)
+    O.b4d_fl_speed = P.FloatProperty(name="Speed", default=1000.0, min=0.0, description="The speed they cruise at, in cm per second", **live)
+    O.b4d_fl_space = P.FloatProperty(name="Personal Space", default=40.0, min=0.0, description="How close a neighbour may come before it moves away, in cm", **live)
+    O.b4d_fl_separate = P.FloatProperty(name="Separation", default=1500.0, min=0.0, description="How hard they keep apart, in cm per second per second", **live)
+    O.b4d_fl_align = P.FloatProperty(name="Alignment", default=150.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE", description="How quickly they turn to their neighbours' heading (per second)", **live)
+    O.b4d_fl_cohere = P.FloatProperty(name="Cohesion", default=60.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE", description="How strongly they move to their neighbours' middle (per second)", **live)
+    O.b4d_fs_spline = P.PointerProperty(name="Spline", type=bpy.types.Object, poll=lambda s, o: o.type == "CURVE", **rb, description="The path they follow")
+    O.b4d_fs_speed = P.FloatProperty(name="Speed", default=800.0, min=0.0, description="How fast they go along the spline, in cm per second", **live)
+    O.b4d_fs_radius = P.FloatProperty(name="Path Radius", default=150.0, min=0.0, description="How far from the spline they may roam freely, in cm", **live)
     O.b4d_pf_friction = P.FloatProperty(name="Friction", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                         description="How much of its speed a particle loses every second", **live)
     # mappers
@@ -421,7 +431,7 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
          "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
          "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
-         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit",
+         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
          "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
@@ -1066,6 +1076,20 @@ def page_friction(col, ob):
     col.column().prop(ob, "b4d_pf_friction")
 
 
+def page_flock(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_fl_speed"); c.prop(ob, "b4d_fl_space")
+    c.prop(ob, "b4d_fl_separate"); c.prop(ob, "b4d_fl_align"); c.prop(ob, "b4d_fl_cohere")
+
+
+def page_followspline(col, ob):
+    c = col.column()
+    c.prop(ob, "b4d_fs_spline")
+    c.prop(ob, "b4d_fs_speed"); c.prop(ob, "b4d_fs_radius"); c.prop(ob, "b4d_pf_response", text="Steering")
+    if ob.b4d_fs_spline is None:
+        _wrapped(c, "Drag a spline into Spline")
+
+
 def page_turbulence(col, ob):
     c = col.column()
     c.prop(ob, "b4d_pf_strength"); c.prop(ob, "b4d_pf_scale"); c.prop(ob, "b4d_pf_frequency")
@@ -1599,6 +1623,7 @@ def register():
              "pt_gravity": _force(page_gravity), "pt_wind": _force(page_wind), "pt_turbulence": _force(page_turbulence),
              "pt_rotation": _force(page_rotation), "pt_attractor": _force(page_attractor),
              "pt_fieldforce": _force(page_fieldforce), "pt_friction": _force(page_friction),
+             "pt_flock": _force(page_flock), "pt_followspline": _force(page_followspline),
              "pt_colormapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_colormapper)}),
              "pt_datamapper": ([("MAPPER", "Mapper")], {"MAPPER": _with_scope(page_datamapper)})}
     from . import bars

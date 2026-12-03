@@ -609,6 +609,80 @@ def turbulence(b, geo, f, dt):
     return _push(b, geo, acc, dt, f)
 
 
+def _sample(b, geo, value, index, data="FLOAT_VECTOR"):
+    si = b.new("GeometryNodeSampleIndex", data_type=data, domain="POINT")
+    b.l.new(geo, si.inputs["Geometry"]); b.put(si.inputs["Value"], value); b.put(si.inputs["Index"], index)
+    return si.outputs[0]
+
+
+def flock(b, geo, f, dt):
+    """Birds or fish: the three flocking rules, plus a cruising speed. As starlings do (Ballerini et al. 2008), each
+    particle follows about seven neighbours: its nearest (Separation: it moves away when closer than Personal Space)
+    and six more nearby, each the nearest in a random sixth of the flock (Alignment: it turns to their heading;
+    Cohesion: it moves to their middle)."""
+    pos = b.new("GeometryNodeInputPosition").outputs[0]
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    ident = b.attr("id", "INT")
+    near, heads, middles = None, [], []
+    for j in range(7):
+        ion = b.new("GeometryNodeIndexOfNearest"); b.put(ion.inputs["Position"], pos)
+        if j:                                            # the nearest in a random sixth of the flock (a new sixth each time)
+            rv = b.new("FunctionNodeRandomValue", data_type="INT")
+            rv.inputs["Min"].default_value, rv.inputs["Max"].default_value, rv.inputs["Seed"].default_value = 0, 5, 101 * j
+            b.put(rv.inputs["ID"], ident)
+            b.put(ion.inputs["Group ID"], rv.outputs["Value"])
+        p = _sample(b, geo, pos, ion.outputs["Index"])
+        if j == 0:
+            near = p
+        heads.append(_sample(b, geo, v, ion.outputs["Index"])); middles.append(p)
+    away = b.vmath("SUBTRACT", pos, near)
+    dist = b.vmath("LENGTH", away)
+    crowd = b.math("MAXIMUM", b.math("SUBTRACT", 1.0, b.math("DIVIDE", dist, b.driven(f, "b4d_fl_space", "max(var * 0.01, 1e-4)"))), 0.0)
+    sep = b.vmath("SCALE", b.vmath("NORMALIZE", away), scale=b.math("MULTIPLY", crowd, b.driven(f, "b4d_fl_separate", "var * 0.01")))
+    def mean(vs):
+        t = vs[0]
+        for x in vs[1:]:
+            t = b.vmath("ADD", t, x)
+        return b.vmath("SCALE", t, scale=1.0 / len(vs))
+    align = b.vmath("SCALE", b.vmath("SUBTRACT", mean(heads), v), scale=b.driven(f, "b4d_fl_align", "var * 0.01"))
+    cohere = b.vmath("SCALE", b.vmath("SUBTRACT", mean(middles), pos), scale=b.driven(f, "b4d_fl_cohere", "var * 0.01"))
+    cruise = b.vmath("SUBTRACT", b.vmath("SCALE", b.vmath("NORMALIZE", v), scale=b.driven(f, "b4d_fl_speed", "var * 0.01")), v)
+    # and a gentle pull to the whole flock's middle (a quarter of Cohesion), so a few that wander off come back
+    st = b.new("GeometryNodeAttributeStatistic", data_type="FLOAT_VECTOR", domain="POINT")
+    b.l.new(geo, st.inputs["Geometry"]); b.put(st.inputs["Attribute"], pos)
+    whole = b.vmath("SCALE", b.vmath("SUBTRACT", st.outputs["Mean"], pos), scale=b.driven(f, "b4d_fl_cohere", "var * 0.0025"))
+    acc = b.vmath("ADD", b.vmath("ADD", sep, align), b.vmath("ADD", b.vmath("ADD", cohere, whole), cruise))
+    return _push(b, geo, acc, dt, f)
+
+
+def follow_spline(b, geo, f, dt):
+    """Particles fly along a spline: each heads along the curve's direction at its nearest point, at Speed, and is
+    drawn back to the curve when it strays further than Path Radius; Steering is how quickly it turns to that."""
+    sp = f.b4d_fs_spline
+    if sp is None or sp.type != "CURVE":
+        return geo
+    c2p = b.new("GeometryNodeCurveToPoints", mode="COUNT")
+    b.l.new(b.object_info(sp).outputs["Geometry"], c2p.inputs["Curve"]); c2p.inputs["Count"].default_value = 400
+    path = b.store(c2p.outputs["Points"], "b4d_tangent", "FLOAT_VECTOR", c2p.outputs["Tangent"])
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    # steer from where it will be a moment from now (path following looks ahead), so bends are met, not overshot
+    pos = b.vmath("ADD", b.new("GeometryNodeInputPosition").outputs[0], b.vmath("SCALE", v, scale=0.3))
+    sn = b.new("GeometryNodeSampleNearest", domain="POINT")
+    b.l.new(path, sn.inputs["Geometry"]); b.put(sn.inputs["Sample Position"], pos)
+    on = _sample(b, path, b.new("GeometryNodeInputPosition").outputs[0], sn.outputs["Index"])
+    tan = b.vmath("NORMALIZE", _sample(b, path, b.attr("b4d_tangent", "FLOAT_VECTOR"), sn.outputs["Index"]))
+    back = b.vmath("SUBTRACT", on, pos)
+    dist = b.vmath("LENGTH", back)
+    out = b.math("MAXIMUM", b.math("SUBTRACT", dist, b.driven(f, "b4d_fs_radius", "var * 0.01")), 0.0)
+    want = b.vmath("ADD", b.vmath("SCALE", tan, scale=b.driven(f, "b4d_fs_speed", "var * 0.01")),
+                   b.vmath("SCALE", b.vmath("NORMALIZE", back), scale=b.math("MULTIPLY", out, 4.0)))   # back within a quarter second
+    rate = b.math("SUBTRACT", 1.0, b.math("POWER", b.driven(f, "b4d_pf_response", "max(1 - var / 100, 0)"), dt))
+    w = _fields(b, f)
+    if w is not None:
+        rate = b.math("MULTIPLY", rate, w)
+    return b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", want, v), scale=rate)))
+
+
 # --- mappers -----------------------------------------------------------------------------------------------------
 
 def ramp_group(m):
@@ -951,7 +1025,7 @@ def within(b, geo, conds, run, split=False):
 
 
 STAGES = {"pt_emitter": None, "pt_kill": kill, "pt_spin": spin, "pt_wind": wind, "pt_rotation": rotation,
-          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction,
+          "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline,
           "pt_colormapper": color_mapper, "pt_datamapper": data_mapper, "pt_collide": collide}
 
 
