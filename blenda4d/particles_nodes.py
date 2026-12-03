@@ -12,6 +12,7 @@ The step is split into separate functions (emit, forces, mappers, integrate) tha
 attributes, so another back end (a GPU viewport preview) could run the same stages later."""
 import math
 
+import os
 import bpy
 
 # Blender's own axes: an emitter fires along its local +Y (the shown Z axis), its shape lies in its local XZ plane.
@@ -1148,7 +1149,7 @@ def build(group_ob, stages, scene):
     group_ob["b4d_push_bodies"] = bodies
     b.l.new(next_id, sim_out.inputs["Next ID"])
     out = sim_out.outputs["Geometry"]
-    if group_ob.b4d_pg_draw == "DOTS" or b.carriers:     # each particle's own radius, for what reads the group (a Cloner)
+    if group_ob.b4d_pg_draw != "RADIUS" or b.carriers:  # each particle's own radius, for what reads the group (a Cloner)
         out = b.store(out, "b4d_radius", "FLOAT", b.attr("radius", "FLOAT"))
     # the viewport: Dots draws every particle small; Draw Radius at its own size. Renders always use the radius.
     if group_ob.b4d_pg_draw == "DOTS":
@@ -1157,6 +1158,12 @@ def build(group_ob, stages, scene):
                    b.math("MULTIPLY", b.math("SUBTRACT", 1.0, isv), b.attr("radius", "FLOAT")))
         sr = b.new("GeometryNodeSetPointRadius")
         b.l.new(out, sr.inputs["Points"]); b.put(sr.inputs["Radius"], r)
+        out = sr.outputs[0]
+    if group_ob.b4d_pg_draw in ("TICKS", "ARROWS"):     # drawn over the viewport by particles.mark_lines: no dot here
+        sr = b.new("GeometryNodeSetPointRadius")
+        b.l.new(out, sr.inputs["Points"])
+        b.put(sr.inputs["Radius"], b.math("MULTIPLY", b.math("SUBTRACT", 1.0, b.new("GeometryNodeIsViewport").outputs[0]),
+                                          b.attr("radius", "FLOAT")))
         out = sr.outputs[0]
     if b.carriers:                                       # particles that show objects draw no dot and render no sphere
         hide = b.new("GeometryNodeSetPointRadius")

@@ -291,6 +291,8 @@ def _props():
     # group
     O.b4d_pg_draw = P.EnumProperty(name="Draw", items=[
         ("DOTS", "Dots", "Every particle as a small dot in the viewport; renders still use its radius"),
+        ("TICKS", "Ticks", "Every particle as a small star of lines in the viewport; renders still use its radius"),
+        ("ARROWS", "Arrows", "Every particle as an arrow along its flight, as long as it is fast; renders still use its radius"),
         ("RADIUS", "Draw Radius", "Every particle as a ball of its own radius")], default="DOTS", **rb)
     O.b4d_pg_render = P.EnumProperty(name="Render", items=[
         ("SOLID", "Solid", "Every particle a solid ball"),
@@ -319,8 +321,9 @@ def _props():
                                        description="How solid a soft particle is at its middle", **live)
     O.b4d_pg_glow = P.FloatProperty(name="Glow", default=2.0, min=0.0, soft_max=50.0,
                                     description="How bright glowing particles are", **live)
-    O.b4d_pg_dot = P.FloatProperty(name="Dot Size", default=0.5, min=0.01, soft_max=5.0,
-                                   description="How big the dots are in the viewport, in cm", **live)
+    O.b4d_pg_dot = P.FloatProperty(name="Draw Size", default=0.5, min=0.01, soft_max=16.0,
+                                   description="How big dots and ticks are in the viewport, in cm; arrows scale with it too "
+                                               "(at 0.5 an arrow is about as long as a frame's travel)", **live)
     # forces
     O.b4d_pf_accel = P.FloatProperty(name="Acceleration", default=981.0, description="How hard it pulls, in cm per second per second", **live)
     O.b4d_pf_strength = P.FloatProperty(name="Strength", default=100.0, description="How hard it pushes, in cm per second per second", **live)
@@ -870,7 +873,7 @@ def page_render(col, ob):
 def page_group(col, ob):
     c = col.column()
     c.prop(ob, "b4d_pg_draw")
-    if ob.b4d_pg_draw == "DOTS":
+    if ob.b4d_pg_draw != "RADIUS":
         c.prop(ob, "b4d_pg_dot")
     n = count(ob)
     c.label(text=f"Particles now: {n:,}", icon="PARTICLE_POINT")
@@ -1159,8 +1162,88 @@ LINE = (0.95, 0.75, 0.3, 0.9)
 LINE_SEL = (1.0, 0.6, 0.1, 1.0)
 
 
+MARKS = (0, {})                                   # (update count, {group name: (key, batch)})
+_updates = [0]
+
+
+def _bump(*_):
+    _updates[0] += 1
+
+
+def mark_lines(group):
+    """Ticks and Arrows for a group, as line ends and their colours (numpy, two rows a line): each particle a star of
+    three crossing lines Draw Size across (Ticks), or a line from it along its flight, as long as it is fast (at Draw
+    Size 0.5 about one frame's travel), with a four-barbed head (Arrows); in its own colour."""
+    import numpy as np
+    geo = group.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+    pc = geo.pointcloud
+    n = len(pc.points) if pc is not None else 0
+    if not n:
+        return np.zeros((0, 3), np.float32), np.zeros((0, 4), np.float32)
+    pos = np.empty(n * 3, np.float32); pc.attributes["position"].data.foreach_get("vector", pos); pos = pos.reshape(n, 3)
+    col = np.ones((n, 4), np.float32)
+    if "Color" in pc.attributes:
+        c = np.empty(n * 4, np.float32); pc.attributes["Color"].data.foreach_get("color", c); col = c.reshape(n, 4).copy()
+    col[:, 3] = 1.0
+    mw = np.array(group.matrix_world, np.float32)
+    size = group.b4d_pg_dot * 0.01
+    if group.b4d_pg_draw == "TICKS":
+        h = size * 0.5
+        offs = np.array([[-h, 0, 0], [h, 0, 0], [0, -h, 0], [0, h, 0], [0, 0, -h], [0, 0, h]], np.float32)
+        ends = pos[:, None, :] + offs[None]
+        per = 6
+    else:
+        vel = np.zeros((n, 3), np.float32)
+        if "velocity" in pc.attributes:
+            v = np.empty(n * 3, np.float32); pc.attributes["velocity"].data.foreach_get("vector", v); vel = v.reshape(n, 3)
+        shaft = vel * (group.b4d_pg_dot * 0.08)
+        length = np.linalg.norm(shaft, axis=1)[:, None]
+        d = shaft / np.maximum(length, 1e-9)
+        ref = np.where(np.abs(d[:, 2:3]) > 0.9, np.array([[1, 0, 0]], np.float32), np.array([[0, 0, 1]], np.float32))
+        u = np.cross(d, ref); u /= np.maximum(np.linalg.norm(u, axis=1)[:, None], 1e-9)
+        w = np.cross(d, u)
+        tip = pos + shaft
+        back = tip - d * (0.22 * length)
+        side = 0.18 * length
+        ends = np.stack([pos, tip, tip, back + u * side, tip, back - u * side, tip, back + w * side, tip, back - w * side], 1)
+        per = 10
+    ends = ends.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+    return np.ascontiguousarray(ends, np.float32), np.ascontiguousarray(np.repeat(col, per, 0), np.float32)
+
+
+def _draw_marks(ctx):
+    groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw in ("TICKS", "ARROWS")
+              and o.visible_get()]
+    if not groups:
+        return
+    global MARKS
+    if MARKS[0] != _updates[0]:
+        MARKS = (_updates[0], {})
+    sh = gpu.shader.from_builtin("FLAT_COLOR")
+    gpu.state.blend_set("ALPHA")
+    gpu.state.depth_test_set("LESS_EQUAL")
+    for g in groups:
+        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot)
+        hit = MARKS[1].get(g.name)
+        if hit is None or hit[0] != key:
+            try:
+                pos, col = mark_lines(g)
+            except Exception:
+                continue
+            hit = (key, batch_for_shader(sh, "LINES", {"pos": pos, "color": col}) if len(pos) else None)
+            MARKS[1][g.name] = hit
+        if hit[1] is not None:
+            hit[1].draw(sh)
+    gpu.state.depth_test_set("NONE")
+    gpu.state.blend_set("NONE")
+
+
 def _draw():
     ctx = bpy.context
+    try:
+        _draw_marks(ctx)
+    except Exception:
+        pass
     try:
         objs = [o for o in ctx.view_layer.objects if kind(o) in DRAWN and o.visible_get()]
     except Exception:
@@ -1291,6 +1374,8 @@ def register():
         kinds.create_button("particles", LABELS[k], k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    if _bump not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(_bump)
     if _push_bodies not in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.append(_push_bodies)
     if _handle is None:
@@ -1303,6 +1388,8 @@ def unregister():
     global _handle
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
+    if _bump in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(_bump)
     if _push_bodies in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.remove(_push_bodies)
     if _handle is not None:

@@ -995,6 +995,81 @@ def test_simple(em, grp):
     particles.sync(sc)
 
 
+def test_marks(em, grp):
+    """Ticks and Arrows on the group: in the viewport every particle draws as a small curve shape in its colour (Ticks:
+    three crossing lines Draw Size across; Arrows: a line along its flight as long as it is fast, with a four-barbed
+    head), and the particles stay in the group at no size, keeping their true radius for what reads them."""
+    sc = bpy.context.scene
+    keys = ("b4d_pe_shape", "b4d_pe_rate", "b4d_pe_per", "b4d_pe_life", "b4d_pe_speed", "b4d_pe_spread", "b4d_pe_direction",
+            "b4d_pe_pradius", "b4d_pe_color_mode")
+    saved = {k: getattr(em, k) for k in keys}
+    hidden = [o for k, o in particles.stages_of(grp, sc) if o != em and not o.hide_viewport]
+    for o in hidden:
+        o.hide_viewport = True
+    em.b4d_pe_shape, em.b4d_pe_rate, em.b4d_pe_per, em.b4d_pe_life, em.b4d_pe_speed = "SPHERE", 60.0, "SECOND", 0.0, 100.0
+    em.b4d_pe_spread, em.b4d_pe_direction, em.b4d_pe_pradius, em.b4d_pe_color_mode = 30.0, "AXIS", 2.0, "RANDOM"
+
+    def read():
+        geo = grp.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+        pc = geo.pointcloud
+        pts = [(tuple(p.co), p.radius) for p in pc.points] if pc is not None else []
+        br = [d.value for d in pc.attributes["b4d_radius"].data] if pc is not None and "b4d_radius" in pc.attributes else []
+        vel = [tuple(d.vector) for d in pc.attributes["velocity"].data] if pc is not None else []
+        cols = [tuple(d.color) for d in pc.attributes["Color"].data] if pc is not None else []
+        ends, lc = particles.mark_lines(grp)
+        lines = [(Vector(ends[i]), Vector(ends[i + 1])) for i in range(0, len(ends), 2)]
+        return pts, br, vel, cols, lines, lc
+
+    from mathutils import Vector
+    for mode, per in (("TICKS", 3), ("ARROWS", 5)):
+        grp.b4d_pg_draw = mode
+        grp.b4d_pg_dot = 0.5
+        particles.sync(sc)
+        play_to(20)
+        pts, br, vel, cols, lines, lc = read()
+        n = len(pts)
+        check(n > 10 and len(lines) == per * n, f"{mode}: {per} lines for each of {n} particles ({len(lines)})")
+        check(all(r == 0.0 for _c, r in pts), f"{mode}: the particles themselves draw no dot in the viewport")
+        check(br and all(abs(r - 0.02) < 1e-4 for r in br), f"{mode}: each keeps its true radius for what reads the group")
+        check(all(max(abs(lc[i * per * 2][k] - cols[i][k]) for k in range(3)) < 1e-5 for i in range(n)),
+              f"{mode}: each particle's lines are in its own colour")
+        lens = [(z - a).length for a, z in lines]
+        if mode == "TICKS":
+            check(all(abs(x - 0.005) < 1e-5 for x in lens), f"Ticks: every line is Draw Size (0.5 cm) across ({min(lens):.4f}-{max(lens):.4f})")
+            check(all(((lines[i * 3][0] + lines[i * 3][1]) / 2 - Vector(pts[i][0])).length < 1e-5 for i in range(n)),
+                  "Ticks: each star is centred on its particle")
+            grp.b4d_pg_dot = 4.0
+            pts, br, vel, cols, lines, lc = read()
+            lens = [(z - a).length for a, z in lines]
+            check(all(abs(x - 0.04) < 1e-4 for x in lens), f"Ticks: Draw Size 4 cm makes them 4 cm across ({max(lens):.4f})")
+        else:
+            good = 0
+            for i in range(n):
+                a, z = lines[i * 5]
+                v = Vector(vel[i]); d = z - a
+                if (a - Vector(pts[i][0])).length < 1e-5 and abs(d.length - v.length * 0.04) < 1e-4 and \
+                        (v.length < 1e-6 or d.normalized().dot(v.normalized()) > 0.999):
+                    good += 1
+            check(good == n, f"Arrows: each starts at its particle and runs along its flight, one frame's length at its speed ({good}/{n})")
+            check(all((lines[i * 5 + k][0] - lines[i * 5][1]).length < 1e-6 for i in range(n) for k in range(1, 5)),
+                  "Arrows: four barbs meet at each tip")
+        t = time.perf_counter(); particles.mark_lines(grp); ms = (time.perf_counter() - t) * 1000
+        print(f"     {mode} lines for {n} particles in {ms:.1f} ms", flush=True)
+    em.b4d_pe_rate = 100000 / 20.0 * 30
+    for mode in ("TICKS", "ARROWS"):
+        grp.b4d_pg_draw = mode
+        particles.sync(sc)
+        play_to(20)
+        t = time.perf_counter(); e, _c = particles.mark_lines(grp); ms = (time.perf_counter() - t) * 1000
+        print(f"     {mode} lines for {len(e) // (6 if mode == 'TICKS' else 10):,} particles in {ms:.1f} ms", flush=True)
+    grp.b4d_pg_draw, grp.b4d_pg_dot = "DOTS", 0.5
+    for k, v in saved.items():
+        setattr(em, k, v)
+    for o in hidden:
+        o.hide_viewport = False
+    particles.sync(sc)
+
+
 def test_sim_settings(em, grp):
     """Project page, Simulation: Gravity pulls every particle down; Substeps work each frame out in smaller steps
     (emitters still make one frame's worth per frame, Kill's odds per second stay the same, Push still builds);
@@ -1204,6 +1279,7 @@ def main():
     test_tracer(em, grp)
     test_cloner(em, grp)
     test_simple(em, grp)
+    test_marks(em, grp)
     test_sim_settings(em, grp)
     test_collide(em, grp)
     test_push(em, grp)
