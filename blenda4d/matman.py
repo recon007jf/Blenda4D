@@ -322,7 +322,9 @@ def tile_icon(mat, selected, px, layout):
     pix.foreach_get(src)
     if not src[3::4].any():
         return plain                                  # not rendered yet
-    return _tile(mat, selected, px, src.reshape(h, w, 4))
+    from . import matsharp
+    sharp = matsharp.picture(mat, px, w)              # shown larger than Blender's preview: a sharper render, once made
+    return _tile(mat, selected, px, sharp if sharp is not None else src.reshape(h, w, 4))
 
 
 BALLS = []                            # fn(material) -> its picture (height, width, 4) or None
@@ -1209,6 +1211,8 @@ def unregister():
         delattr(W, n)
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
+    from . import matsharp
+    matsharp.unregister()
     from bpy.utils import previews
     for pc in _pcoll:
         previews.remove(pc)
