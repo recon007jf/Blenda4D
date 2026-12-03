@@ -155,7 +155,15 @@ def _shader_set(self, i):
 def _socket(col, mat, node, name):
     sock = node.inputs.get(name)
     if sock is not None and getattr(sock, "enabled", True):
-        col.template_node_view(mat.node_tree, node, sock)
+        _with_texture_button(col, mat, node, sock, lambda c: c.template_node_view(mat.node_tree, node, sock))
+
+
+def _with_texture_button(col, mat, node, sock, draw):
+    """The setting, with a folder button after it: pick a picture and it drives this setting (Joseph, 3 December 2026)."""
+    row = col.row(align=False)
+    draw(row.column())
+    op = row.operator("blenda4d.mat_texture", text="", icon="FILEBROWSER", emboss=False)
+    op.mat, op.node, op.socket = mat.name, node.name, sock.identifier
 
 
 def _section(layout, key, title, mat=None, switch=None, closed=True):
@@ -266,7 +274,8 @@ def draw_material(layout, context, mat, head=True):
     if out is not None:
         body = _section(layout, "DISPLACEMENT", "Displacement")
         if body is not None:
-            body.template_node_view(mat.node_tree, out, out.inputs["Displacement"])
+            sock = out.inputs["Displacement"]
+            _with_texture_button(body, mat, out, sock, lambda c: c.template_node_view(mat.node_tree, out, sock))
             if hasattr(mat, "displacement_method"):
                 body.prop(mat, "displacement_method", text="Method")
     body = _section(layout, "VIEWPORT", "Viewport")
@@ -320,7 +329,67 @@ class BLENDA4D_OT_mat_node_editor(bpy.types.Operator):
         return {"FINISHED"} if nodewin.open_window(context, mat) else {"CANCELLED"}
 
 
-classes = (BLENDA4D_OT_mat_use_nodes, BLENDA4D_OT_mat_node_editor)
+class BLENDA4D_OT_mat_texture(bpy.types.Operator):
+    bl_idname = "blenda4d.mat_texture"
+    bl_label = "Load Texture"
+    bl_description = ("Pick a picture file: it drives this setting (Blender: an Image Texture node plugged into it). "
+                      "A setting that already has a picture gets the new one")
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+    mat: bpy.props.StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    node: bpy.props.StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    socket: bpy.props.StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_image: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+    filter_folder: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        mat = bpy.data.materials.get(self.mat)
+        tree = mat.node_tree if mat is not None else None
+        node = tree.nodes.get(self.node) if tree is not None else None
+        sock = next((i for i in node.inputs if i.identifier == self.socket), None) if node is not None else None
+        if sock is None or not self.filepath:
+            return {"CANCELLED"}
+        normal = sock.type == "VECTOR" and "normal" in sock.name.lower()
+        data = sock.type != "RGBA"                             # roughness, bumps, normals ...: numbers, not colour
+        path = bpy.path.abspath(self.filepath)
+        img = next((i for i in bpy.data.images if i.filepath and bpy.path.abspath(i.filepath) == path
+                    and (i.colorspace_settings.name == "Non-Color") == data), None)
+        if img is None:                                        # one copy as colour, one as data, when used both ways
+            try:
+                img = bpy.data.images.load(path, check_existing=False)
+            except RuntimeError as ex:
+                self.report({"ERROR"}, f"Cannot open this picture: {ex}")
+                return {"CANCELLED"}
+            if data:
+                try:
+                    img.colorspace_settings.name = "Non-Color"
+                except TypeError:
+                    pass
+        src = sock.links[0].from_node if sock.is_linked else None
+        if normal and src is not None and src.type == "NORMAL_MAP":
+            nm_in = src.inputs.get("Color")
+            src = nm_in.links[0].from_node if nm_in is not None and nm_in.is_linked else None
+        if src is not None and src.type == "TEX_IMAGE":        # already a picture here: swap it
+            src.image = img
+            return {"FINISHED"}
+        tex = tree.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        tex.location = (node.location.x - (600 if normal else 320), node.location.y - 40 * list(node.inputs).index(sock) / 4)
+        if normal:
+            nm = tree.nodes.new("ShaderNodeNormalMap")
+            nm.location = (node.location.x - 260, tex.location.y)
+            tree.links.new(tex.outputs["Color"], nm.inputs["Color"])
+            tree.links.new(nm.outputs["Normal"], sock)
+        else:
+            tree.links.new(tex.outputs["Color"], sock)
+        return {"FINISHED"}
+
+
+classes = (BLENDA4D_OT_mat_use_nodes, BLENDA4D_OT_mat_node_editor, BLENDA4D_OT_mat_texture)
 
 
 def register():
