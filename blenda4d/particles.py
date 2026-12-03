@@ -552,7 +552,7 @@ def sync(scene):
 def _carry(scene):
     """Objects under an emitter are what its particles show: they go to wireframe and out of renders (as a Cloner's
     children do), and come back when moved out."""
-    keep = set()
+    keep, touched = set(), []
     for e in scene.objects:
         if kind(e) in EMITTERS and enabled(e):
             for c in carried(e):
@@ -561,6 +561,7 @@ def _carry(scene):
                     c["b4d_pt_carried"] = {"display": c.display_type, "render": int(c.hide_render)}
                     c.display_type = "WIRE"
                     c.hide_render = True
+                    touched.append(c)
     for o in scene.objects:
         if "b4d_pt_carried" in o and o.name not in keep:
             try:
@@ -569,6 +570,26 @@ def _carry(scene):
                 display, render = "TEXTURED", False
             del o["b4d_pt_carried"]
             o.display_type, o.hide_render = display, render
+            touched.append(o)
+    _unrecorded(touched)
+
+
+def _unrecorded(obs):
+    """What particles change on their own (hiding the objects they show) is not an edit for Variations to record:
+    their last look at those objects is taken again, after the change."""
+    if not obs:
+        return
+    try:
+        from . import variations as V
+    except ImportError:
+        return
+    if not V._snap:
+        return
+    for o in obs:
+        try:
+            V._snap[o.as_pointer()] = V.snapshot(o)
+        except Exception:
+            pass
 
 
 @bpy.app.handlers.persistent
@@ -1302,6 +1323,7 @@ class BLENDA4D_OT_pt_bake(bpy.types.Operator):
             mod.bake_directory = f"//{stem}_cache/{bpy.path.clean_name(g.name)}/"
             g["b4d_baked"] = True
             g["b4d_baked_range"] = (context.scene.frame_start, context.scene.frame_end)
+            g["b4d_baked_var"] = _variation_name(context.scene)
             bpy.ops.object.simulation_nodes_cache_bake(how, selected=True)
         return {"FINISHED"}
 
@@ -1320,6 +1342,17 @@ def page_project(layout, context):
     return True
 
 
+def _variation_name(scene):
+    """The active variation's name, or "" when the scene shows Default (or has no variations)."""
+    try:
+        from . import variations as V
+        if len(V.items(scene)) > 1 and scene.b4d_var_active != V.DEFAULT:
+            return V.active(scene).name
+    except Exception:
+        pass
+    return ""
+
+
 def _cache(c, ob):
     c.separator()
     c.label(text="Cache")
@@ -1327,6 +1360,10 @@ def _cache(c, ob):
         a, b = ob.get("b4d_baked_range", (0, 0))
         c.label(text=f"Baked, frames {a} to {b}", icon="CHECKMARK")
         _wrapped(c, "It plays from the saved frames: changes show once the cache is cleared")
+        made, now = ob.get("b4d_baked_var", ""), _variation_name(bpy.context.scene)
+        if made != now:
+            _wrapped(c, f"Baked in the variation {made or 'Default'}: {now or 'Default'} plays those same frames "
+                        "until the cache is cleared", icon="ERROR")
         op = c.operator("blenda4d.pt_bake", text="Clear Cache", icon="TRASH"); op.group, op.clear = ob.name, True
     else:
         op = c.operator("blenda4d.pt_bake", text="Bake", icon="FILE_TICK"); op.group, op.clear = ob.name, False
@@ -1340,11 +1377,21 @@ def _force(page):
     return ([("FORCE", "Force"), ("FIELDS", "Fields")], {"FORCE": _with_scope(page), "FIELDS": page_force_fields})
 
 
+# Blenda's own notes on particle objects, which Variations never keep (rebuild signatures end in _sig already)
+BOOKKEEPING = {"b4d_pt_carried", "b4d_push_body", "b4d_push_bodies", "b4d_baked", "b4d_baked_range", "b4d_baked_var",
+               "b4d_ramp", "b4d_curve"}
+
+
 def register():
     global _handle
     for c in classes:
         bpy.utils.register_class(c)
     _props()
+    try:
+        from . import variations as V
+        V.BOOKKEEPING.update(BOOKKEEPING)
+    except ImportError:
+        pass
     pages = {"pt_emitter": ([("EMISSION", "Emission"), ("PROPERTIES", "Properties")],
                             {"EMISSION": page_emission, "PROPERTIES": page_properties}),
              "pt_meshemitter": ([("EMISSION", "Emission"), ("PROPERTIES", "Properties")],
