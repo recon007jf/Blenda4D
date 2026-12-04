@@ -407,6 +407,33 @@ def _strips(win):
             b.tag_redraw()
 
 
+_column = {}                 # window pointer -> {"x": the create column's left edge while it had its width, "asked": time}
+
+
+def _create_column(win):
+    """The create column as a panel of its own (beside the Material Manager, or with four views) keeps its width
+    (Joseph: it must act as C4D's). After either of its edges is dragged, the other one follows: the column moves with
+    the edge you dragged, and the Material Manager or the managers take the difference."""
+    a = _one(win.screen, "CREATE")
+    seen = _column.setdefault(win.as_pointer(), {"x": None, "asked": 0.0})
+    if a is None or _dragging(win):
+        return
+    by = a.width - build.px(build.CREATE_PX)
+    if abs(by) <= 4:
+        seen["x"] = a.x
+        return
+    if time.monotonic() - seen["asked"] < 0.3:             # Blender lays the panels out again first
+        return
+    seen["asked"] = time.monotonic()
+    left = seen["x"] is not None and seen["x"] != a.x      # its left edge was dragged: the right one follows
+    if left:
+        _move(win, a, "RIGHT", -by)
+    else:
+        _move(win, a, "LEFT", by)
+    for b in win.screen.areas:
+        b.tag_redraw()
+
+
 class BLENDA4D_OT_strip_edge(bpy.types.Operator):
     """The create column's left edge, as in C4D: the column keeps its width and moves with the managers' edge, so the
     viewport on one side and the managers on the other give and take. Pressed anywhere else, the click goes on."""
@@ -548,6 +575,7 @@ def _tick():
         for win in bpy.context.window_manager.windows:
             if not build.busy() and _ours(win):
                 _strips(win)
+                _create_column(win)
     except (AttributeError, ReferenceError):
         pass
     return 0.0
