@@ -41,7 +41,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | volume-builder | core done Dec 4 (f428b0e); folders Sat Dec 5, field masks Sun Dec 6 | Sun Dec 6 |
 | particles | preset batch 2 (9 new, Dec 5); last 9 Looks + thumbnails (Dec 6); tune 10 Looks | Mon Dec 7 |
 | dynamics | Connector (Dec 5); Rope + Belt (Dec 7); Soft Body Target Length + Draw | Tue Dec 8 |
-| modern-ui | waiting for report | - |
+| modern-ui | customization done (palettes_ui 21/21, layout_arrange_ui 19/19); regression today, again after freeze | Fri Dec 4 |
 | tags-1-0 | nothing: approved list done and committed | done Dec 4 |
 
 Joseph (Dec 4): "no lets not leave any thing out". All extras are IN 1.0:
