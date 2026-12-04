@@ -66,7 +66,13 @@ def has(ob, key):
 
 def tags(ob):
     """The tags this menu put on (shown in the object's row, after the materials)."""
-    return [(icon(TAGS[k][2]), k) for k in TAGS if k not in {"MATERIAL", "PHONG"} and has(ob, k)]
+    return [(tag_icon(k), k) for k in TAGS if k not in {"MATERIAL", "PHONG"} and has(ob, k)]
+
+
+def tag_icon(key):
+    """A tag's picture: Modern's own when it has one (icon_map.TAG), an int icon_value; else Blender's icon name."""
+    from . import icon_map, style
+    return style.pic(icon_map.TAG.get(key)) or icon(TAGS[key][2])
 
 
 def _mesh_only(key):
@@ -188,7 +194,8 @@ def _tag_menu(group):
             if t[0] == group:
                 from . import icons as _icons
                 own = _icons.icon(key.lower(), "om")      # our own drawing where there is one (Phong)
-                kw = {"icon_value": own} if own else {"icon": icon(t[2])}
+                pic = own or tag_icon(key)
+                kw = {"icon_value": pic} if isinstance(pic, int) else {"icon": pic}
                 self.layout.operator("blenda4d.om_tag", text=t[1], **kw).key = key
     return type(f"BLENDA4D_MT_om_tags_{group.lower()}", (bpy.types.Menu,), {
         "bl_idname": f"BLENDA4D_MT_om_tags_{group.lower()}", "bl_label": f"{group} Tags", "bl_description": f"Add {group.lower()} tags", "draw": draw})
@@ -205,7 +212,8 @@ class BLENDA4D_MT_om_tags_remove(bpy.types.Menu):
     def draw(self, context):
         found = [k for k in TAGS if any(has(ob, k) for ob in context.selected_objects)]
         for k in found:
-            o = self.layout.operator("blenda4d.om_tag", text=TAGS[k][1], icon=icon(TAGS[k][2]))
+            pic = tag_icon(k)
+            o = self.layout.operator("blenda4d.om_tag", text=TAGS[k][1], **({"icon_value": pic} if isinstance(pic, int) else {"icon": pic}))
             o.key, o.off = k, True
         if not found:
             self.layout.label(text="No tags on the selected objects")

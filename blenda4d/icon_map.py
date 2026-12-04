@@ -92,6 +92,10 @@ COMMAND = {
     "camera_tag": "camera_tag", "camera_tag_off": "camera_tag_off",     # the Object Manager's look-through switch
 }
 
+TAG = {                                                # a tag's own Modern picture (om_menu.TAGS key); others: Blender's icon
+    "VIBRATE": "tg_vibrate",
+}
+
 
 def for_object(ob):
     """The picture name for object `ob`, or None."""
