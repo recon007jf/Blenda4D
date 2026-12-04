@@ -262,6 +262,7 @@ def _place(objs, parent, before, after):
     """managers.place hook: rows and the objects under generator rows are taken care of here; a real object is never
     put under a stand-in (the stand-in leaves the file at the next save)."""
     from . import managers
+    objs = _place_colls(objs, parent, before, after)
     left = []
     for o in objs:
         if is_row(o):
@@ -342,7 +343,7 @@ def sync(scene):
     if stray:                                          # left in no scene (an undo brings one back unlinked): it goes,
         bpy.data.batch_remove(stray)                   # so its name is free for the row that stands in for it
     objs = list(scene.objects)
-    rows = [o for o in objs if is_row(o)]
+    rows = [o for o in objs if is_row(o) and not is_coll_row(o)]
     by_uid = {o.session_uid: o for o in objs}
     have, doomed = {}, []
     for r in rows:
@@ -363,7 +364,7 @@ def sync(scene):
         objs = list(scene.objects)
     for o in [o for o in objs if o.parent is not None and is_row(o.parent) and not is_row(o)]:
         mw = o.matrix_world.copy()                     # never under a stand-in: it leaves the file at a save
-        o.parent = host(o.parent)
+        o.parent = host(o.parent)                      # (a collection row has no host: the object goes to the top)
         o.matrix_parent_inverse.identity()
         o.matrix_world = mw
     known.clear()
@@ -390,6 +391,7 @@ def sync(scene):
             for a, b in zip(gens, gens[1:]):
                 tree[a.name] = (b.name, h.name)
             tree[gens[-1].name] = (h.parent.name if h.parent is not None else "", h.name)
+    _sync_colls(scene, tree)
     _tree.clear()
     _tree.update(tree)
     _sync_tags(scene)
@@ -408,6 +410,7 @@ def remove_rows(scene=None):
         if gone:
             bpy.data.batch_remove(gone)
         _known.pop(sc.session_uid, None)
+        _known_coll.pop(sc.session_uid, None)
     _tree.clear()
 
 
@@ -471,12 +474,14 @@ def _after_save(*_args):
 @bpy.app.handlers.persistent
 def _before_load(*_args):
     _known.clear()
+    _known_coll.clear()
     _tree.clear()
 
 
 @bpy.app.handlers.persistent
 def _after_load(*_args):
     _known.clear()
+    _known_coll.clear()
     for sc in bpy.data.scenes:
         _guarded(sync)(sc)
 
@@ -491,6 +496,7 @@ def _after_undo(*_args):
     _undoing[0] = False
     _in_save[0] = False
     _known.clear()
+    _known_coll.clear()
     _tree.clear()
     try:
         _guarded(sync)(bpy.context.scene)
@@ -650,6 +656,9 @@ def _particles_page(col, m):
 
 
 def page(col, ob):
+    if is_coll_row(ob):
+        _coll_page(col, ob)
+        return
     m = modifier(ob)
     if m is None:
         col.label(text="Its modifier is gone", icon="INFO")
@@ -1074,11 +1083,277 @@ def _kinds():
     return out
 
 
+# --- plain-Blender collections: a row each, its objects under it ----------------------------------------------------
+COLL_KIND = PREFIX + "collection"
+COLL = "b4d_nh_coll"                  # the collection a collection row stands for
+COLL_FIRST = -1e6                     # collection rows come before the objects beside them, as in Blender's Outliner
+_known_coll = {}                      # scene session_uid -> {collection session_uid} with a row at the last look
+
+
+def is_coll_row(ob):
+    return ob is not None and ob.get("b4d_type") == COLL_KIND
+
+
+def coll_of(row):
+    c = row.get(COLL) if row is not None else None
+    return c if isinstance(c, bpy.types.Collection) else None
+
+
+def _coll_ours(c):
+    return c.name.startswith(("Blenda", "B4D", "b4d"))
+
+
+def shown_colls(scene):
+    """(collection, the collection it is in or None for the scene's own) for every collection under the scene that is
+    the user's, in Outliner order; Blenda's own collections and everything in them are left out."""
+    out = []
+
+    def walk(parent, depth):
+        for c in parent.children:
+            if _coll_ours(c) or depth > 64:
+                continue
+            out.append((c, parent if parent != scene.collection else None))
+            walk(c, depth + 1)
+    walk(scene.collection, 0)
+    return out
+
+
+def layer_coll(view_layer, c):
+    def find(lc):
+        if lc.collection == c:
+            return lc
+        for k in lc.children:
+            f = find(k)
+            if f is not None:
+                return f
+        return None
+    return find(view_layer.layer_collection) if view_layer is not None else None
+
+
+def _view_layer(scene):
+    vl = bpy.context.view_layer
+    return vl if vl is not None and bpy.context.scene == scene else (scene.view_layers[0] if scene.view_layers else None)
+
+
+def _new_coll_row(scene, c, i):
+    r = bpy.data.objects.new(c.name, None)
+    r.empty_display_type = "PLAIN_AXES"
+    r.empty_display_size = 0.0
+    scene.collection.objects.link(r)                  # the scene's own collection: never excluded with the collection
+    r[COLL] = c
+    r["b4d_type"] = COLL_KIND
+    r["b4d_om_order"] = COLL_FIRST + i
+    return r
+
+
+def _coll_dots(r, c):
+    from . import managers
+    for attr in DOT_PROP:
+        want = 2 if getattr(c, attr) else 0
+        if r.get(managers._VIS_KEY[attr]) != want:
+            r[managers._VIS_KEY[attr]] = want
+
+
+def _keep_coll(r, c, vl):
+    """The check is the collection's place in the view layer (Exclude in Blender), the dots its Hide in Viewport and
+    Disable in Renders; a check clicked in the Object Manager is carried to Blender, a change made in Blender shows."""
+    lc = layer_coll(vl, c)
+    inc = lc is not None and not lc.exclude
+    on = bool(r.get("_b4d_enabled", True))
+    last = r.get(ON)
+    if last is None:
+        on = inc
+    elif bool(last) != on and lc is not None:          # the check was clicked
+        lc.exclude = not on
+    elif inc != on:
+        on = inc
+    if bool(r.get("_b4d_enabled", True)) != on:
+        r["_b4d_enabled"] = on
+    if r.get(ON) != on:
+        r[ON] = on
+    _coll_dots(r, c)
+
+
+def _dissolve(scene, c):
+    """A collection row deleted in the Object Manager: the collection goes, what was in it moves to the collection it
+    was in (Blender's Delete of a collection), so no object is lost."""
+    parents = [p for p in [scene.collection, *bpy.data.collections] if c.name in p.children and p != c]
+    up = parents[0] if parents else scene.collection
+    for o in list(c.objects):
+        if o.name not in up.objects:
+            up.objects.link(o)
+    for k in list(c.children):
+        if k.name not in up.children:
+            up.children.link(k)
+    bpy.data.collections.remove(c)
+
+
+def _sync_colls(scene, tree):
+    objs = list(scene.objects)
+    shown = shown_colls(scene)
+    by_c = {c.session_uid: (c, p) for c, p in shown}
+    have, doomed = {}, []
+    for r in (o for o in objs if is_coll_row(o)):
+        c = coll_of(r)
+        if c is None or c.session_uid not in by_c or c.session_uid in have:
+            doomed.append(r)
+            continue
+        have[c.session_uid] = r
+    known = _known_coll.setdefault(scene.session_uid, set())
+    gone = [by_c[u][0] for u in known - set(have) if u in by_c]
+    for c in gone:                                     # its row was deleted since the last look: the collection goes
+        _dissolve(scene, c)
+    if gone:
+        shown = shown_colls(scene)
+        by_c = {c.session_uid: (c, p) for c, p in shown}
+        doomed += [r for u, r in list(have.items()) if u not in by_c]
+        have = {u: r for u, r in have.items() if u in by_c}
+    if doomed:
+        bpy.data.batch_remove(doomed)
+    known.clear()
+    vl = _view_layer(scene)
+    row_of = {}
+    for i, (c, p) in enumerate(shown):
+        r = have.get(c.session_uid) or _new_coll_row(scene, c, i)
+        _keep_coll(r, c, vl)
+        row_of[c.session_uid] = r
+        known.add(c.session_uid)
+    for c, p in shown:
+        tree[row_of[c.session_uid].name] = (row_of[p.session_uid].name if p is not None else "", "")
+    if not row_of:
+        return
+    home = {}
+    for c, _p in reversed(shown):                      # an object in several: the first one the Outliner lists
+        for o in c.objects:
+            home[o.name] = row_of[c.session_uid].name
+    if scene.collection.objects:                       # one also in the scene's own collection stays at the top
+        for o in scene.collection.objects:
+            home.pop(o.name, None)
+    for name, (p, k) in list(tree.items()):            # an object's generator rows go where the object would
+        if p == "" and k and k in home and not is_coll_row(bpy.data.objects.get(name)):
+            tree[name] = (home[k], k)
+    for o in scene.objects:
+        if o.parent is None and not is_row(o) and o.name in home and o.name not in tree:
+            tree[o.name] = (home[o.name], "")
+
+
+def _coll_target(parent, before, after):
+    """Where a drop lands in collection terms: (True, collection or None for the scene's own) when it lands at a
+    collection's level, (False, None) when it goes under a real object (its collection does not change)."""
+    from . import managers
+    ref = before if before is not None else after
+    p = managers.om_parent(ref) if ref is not None else parent
+    seen = 0
+    while p is not None and is_row(p) and not is_coll_row(p) and seen < 64:      # a modifier row: its object's level
+        p = managers.om_parent(p)
+        seen += 1
+    if p is None:
+        return True, None
+    if is_coll_row(p):
+        return True, coll_of(p)
+    return False, None
+
+
+def _move_to_coll(o, c, scene):
+    target = c if c is not None else scene.collection
+    if o.name not in target.objects:
+        target.objects.link(o)
+    for k in [scene.collection] + [x for x, _p in shown_colls(scene)]:
+        if k != target and o.name in k.objects:
+            k.objects.unlink(o)
+
+
+def _under(c, k):
+    """Is collection k inside collection c (or c itself)?"""
+    return k == c or any(_under(x, k) for x in c.children)
+
+
+def _order(items, parent, before, after):
+    """Number the shown siblings so the dropped items sit where they were let go."""
+    from . import managers
+    ref = before if before is not None else after
+    p = managers.om_parent(ref) if ref is not None else parent
+    sib = sorted([o for o in bpy.context.scene.objects if managers.om_parent(o) == p and o not in items], key=managers.om_key)
+    i = sib.index(ref) + (1 if after is not None and before is None else 0) if ref in sib else len(sib)
+    order = sib[:i] + list(items) + sib[i:]
+    for n, o in enumerate(order):
+        t = managers.om_tree(o)
+        who = t[1] if t is not None and t[1] is not None else o      # a generator row sorts as its object
+        who["b4d_om_order"] = (COLL_FIRST + n) if is_coll_row(who) else float(n)
+
+
+def _place_colls(objs, parent, before, after):
+    """Collection rows let go: the collection moves into the one they were dropped in (or to the top). Objects let go
+    at a collection's level move into that collection; dropped under a real object, they keep theirs."""
+    scene = bpy.context.scene
+    lands, c = _coll_target(parent, before, after)
+    if not lands:
+        rows = [o for o in objs if is_coll_row(o)]
+        return [o for o in objs if o not in rows]      # a collection never goes under an object
+    moved, left = [], []
+    for o in objs:
+        if is_coll_row(o):
+            k = coll_of(o)
+            if k is None or (c is not None and _under(k, c)):
+                continue
+            target = c if c is not None else scene.collection
+            if k.name not in target.children:
+                target.children.link(k)
+            for x in [scene.collection] + [x for x, _p in shown_colls(scene)]:
+                if x != target and k.name in x.children:
+                    x.children.unlink(k)
+            moved.append(o)
+        elif is_row(o):
+            left.append(o)
+        else:
+            home_before = [x for x in o.users_collection]
+            if c is None and not any(x != scene.collection and not _coll_ours(x) for x in home_before) and o.parent is None:
+                left.append(o)                         # already at the top: an ordinary reorder
+                continue
+            if o.parent is not None:
+                mw = o.matrix_world.copy()
+                o.parent = None
+                o.matrix_world = mw
+            _move_to_coll(o, c, scene)
+            moved.append(o)
+    if moved:
+        sync(scene)                                    # the tree follows the new collections before the order is set
+        _order(moved, parent, before, after)
+    return left
+
+
+def _coll_page(col, r):
+    c = coll_of(r)
+    if c is None:
+        col.label(text="Its collection is gone", icon="INFO")
+        return
+    vl = _view_layer(bpy.context.scene)
+    lc = layer_coll(vl, c)
+    col.prop(c, "name", text="Name")
+    n = len(c.all_objects)
+    col.label(text=f"{n} object{'s' if n != 1 else ''} in it", icon="OUTLINER_COLLECTION")
+    col.separator()
+    if lc is not None:
+        col.prop(lc, "exclude", text="Left Out of This View Layer")
+    col.prop(c, "hide_viewport", text="Hidden in Viewport")
+    col.prop(c, "hide_render", text="Hidden in Renders")
+    col.prop(c, "hide_select", text="Not Selectable")
+    if lc is not None:
+        col.prop(lc, "holdout", text="Holdout")
+        col.prop(lc, "indirect_only", text="Indirect Only")
+    col.separator()
+    col.prop(c, "color_tag", text="Colour")
+    col.prop(c, "instance_offset", text="Instance Offset")
+
+
 # --- the row in the Object Manager: its name is the modifier's, its dots are the modifier's -----------------------------
 def _om_name(ob):
     """A row shows its modifier's own name: Blender gives the stand-in a '.001' when an object has that name."""
     if not is_row(ob):
         return None
+    if is_coll_row(ob):
+        c = coll_of(ob)
+        return c.name if c is not None else None
     m = modifier(ob)
     return m.name if m is not None else None
 
@@ -1086,6 +1361,13 @@ def _om_name(ob):
 def _om_rename(ob, new):
     if not is_row(ob):
         return False
+    if is_coll_row(ob):
+        c = coll_of(ob)
+        if c is None:
+            return False
+        c.name = new
+        ob.name = c.name
+        return True
     m = modifier(ob)
     if m is None:
         return False
@@ -1103,6 +1385,14 @@ def _om_dot(ob, attr, state):
     grey to the next state (off) and red to grey (on); a dot painted from another row takes that row's next state."""
     if not is_row(ob) or attr not in DOT_PROP:
         return False
+    if is_coll_row(ob):                                # a collection's own Hide in Viewport / Disable in Renders
+        c = coll_of(ob)
+        if c is not None:
+            hide = state != 0
+            if getattr(c, attr) != hide:
+                setattr(c, attr, hide)
+            _coll_dots(ob, c)
+        return True
     m = modifier(ob)
     if m is not None:
         on = state == 0
@@ -1138,6 +1428,8 @@ def register():
                   describe=f"{label} ({bname} modifier in Blender)" if label != bname else f"Blender's {bname} modifier")
         icons.KIND_GROUP[key] = "generators" if mtype in GENERATE else "deformers"
     _pictures()
+    kinds.add(COLL_KIND, "Collection", "OUTLINER_COLLECTION", tabs=[("OBJECT", "Collection")], pages={"OBJECT": page},
+              own_tabs_only=True, describe="A collection in Blender: the objects under it are in it")
     if _om_tree not in managers.OM_TREE:
         managers.OM_TREE.append(_om_tree)
     if _place not in managers.OM_PLACE:
@@ -1171,6 +1463,7 @@ def unregister():
         _drop_key(key)
     _present.clear()
     _pictures(add=False)
+    kinds.KINDS.pop(COLL_KIND, None)
     for key, _l, _i, _t in _kinds():
         kinds.KINDS.pop(key, None)
         icons.KIND_GROUP.pop(key, None)
