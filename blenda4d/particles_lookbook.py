@@ -61,8 +61,8 @@ def _icon(key):
     if not os.path.exists(path):
         return 0
     if _previews is None:
-        import bpy.utils.previews
-        _previews = bpy.utils.previews.new()
+        from bpy.utils import previews
+        _previews = previews.new()
     if key not in _previews:
         _previews.load(key, path, "IMAGE")
     return _previews[key].icon_id
@@ -517,6 +517,6 @@ def unregister():
         if hasattr(bpy.types.Object, p):
             delattr(bpy.types.Object, p)
     if _previews is not None:
-        import bpy.utils.previews
-        bpy.utils.previews.remove(_previews)
+        from bpy.utils import previews
+        previews.remove(_previews)
         _previews = None
