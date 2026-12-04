@@ -48,7 +48,7 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_fieldcondition": "What you put under it acts only on particles where its fields reach",
         "pt_kill": "Removes particles: everywhere or inside its ball or box, at once or by a chance each second",
         "pt_spin": "Turns particles as they fly, so the clones or objects that follow them tumble",
-        "pt_collide": "Particles hit objects that have a Collider Body tag: they bounce off them or die there",
+        "pt_collide": "Particles bounce off any object with a Collider Body tag by themselves (as the tag's Bounciness and Friction say); a Collide sets its own Bounce and Friction for its group, or makes them die there",
         "pt_spawn": "Makes new particles where particles hit, die, or as they move: splashes, sparks, debris, trails",
         "pt_hitmarks": "Particles leave marks where they hit a surface: it darkens there and dents, more with every hit",
         "pt_group": "Holds particles: emitters linked to it fill it, forces and mappers under it act only on it",
@@ -728,7 +728,10 @@ def _signature(group, stages):
     rl = group.b4d_pg_render
     look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}:{group.b4d_pg_clear}" if rl in looks.LOOKS else "-"
     sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}",
-           "in:" + ",".join(f"{o.name}<{g.name}" for o, g in incoming(group, sc))]
+           "in:" + ",".join(f"{o.name}<{g.name}" for o, g in incoming(group, sc)),
+           # with no Collide of its own, the group bounces off every Collider tag: which surfaces those are
+           "tags:" + ("-" if any(k == "pt_collide" for k, _o in stages) else
+                      ",".join(f"{c.name}{'~' if pn.solid(c) != c else ''}:{c.rigid_body is not None}" for c in pn.colliders(sc)))]
     for k, o in stages:
         extra = ""
         if k == EMITTER:

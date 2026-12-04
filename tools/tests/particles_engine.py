@@ -1178,6 +1178,42 @@ def test_sim_settings(em, grp):
     particles.sync(sc)
 
 
+def test_tag_collide(em, grp):
+    """A Collider tag alone (no Collide in the group), as in C4D: particles bounce off the plane, as much as the tag's
+    Bounciness says, slowed along it by its Friction; set from the tag, no rebuild needed."""
+    sc = bpy.context.scene
+    bpy.ops.mesh.primitive_plane_add(size=20.0, location=(0, 0, -1.0))
+    floor = bpy.context.object
+    bpy.ops.rigidbody.object_add(type="PASSIVE")
+    em.rotation_euler = (-1.5708, 0.0, 0.0)              # fire straight down
+    em.b4d_pe_speed = 300.0
+    em.b4d_pe_life = 0.0
+    particles.sync(sc)
+    check(not any(o.get("b4d_type") == "pt_collide" for o in bpy.data.objects), "no Collide in the scene")
+    for bounce in (0.9, 0.0):
+        floor.rigid_body.restitution = bounce
+        play_to(40)
+        pc = cloud(grp)
+        zs = [p[2] for p in attr(pc, "position")]
+        up = max(v[2] for v in attr(pc, "velocity"))
+        check(min(zs) > -1.0 - 1e-3, f"Bounciness {bounce}: no particle passes through the tagged plane (lowest {min(zs):.3f})")
+        if bounce:
+            check(up > 1.0, f"Bounciness {bounce}: they spring back up ({up:.2f} m/s)")
+        else:
+            check(up < 0.5, f"Bounciness 0: they stay on it ({up:.2f} m/s)")
+    floor.rigid_body.restitution = 0.5
+    bpy.ops.rigidbody.object_remove()
+    particles.sync(sc)
+    play_to(40)
+    zs = [p[2] for p in attr(cloud(grp), "position")]
+    check(min(zs) < -1.5, "with the tag taken off they fall through again")
+    bpy.data.objects.remove(floor)
+    em.rotation_euler = (0.0, 0.0, 0.0)
+    em.b4d_pe_speed = 100.0
+    em.b4d_pe_life = 20.0
+    particles.sync(sc)
+
+
 def test_collide(em, grp):
     """Collide: particles fired at a floor with a Collider Body tag stop at it and bounce; Kill removes them."""
     sc = bpy.context.scene
@@ -1289,6 +1325,7 @@ def main():
     test_simple(em, grp)
     test_marks(em, grp)
     test_sim_settings(em, grp)
+    test_tag_collide(em, grp)
     test_collide(em, grp)
     test_push(em, grp)
     timing(em, grp, 100_000, "100k")

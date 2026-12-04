@@ -969,15 +969,18 @@ def collide(b, geo, c, dt):
     """Particles that would reach a collider this step bounce off it (losing Bounce's share of their speed into it and
     Friction's share along it) or die there. A ray along each particle's path, as long as this step's travel plus its
     radius, finds the hit. With Push Objects, what each hit takes from a particle (its mass times the speed it loses)
-    is added up for every Rigid Body hit and handed out of the simulation, for the bodies to be pushed by it."""
+    is added up for every Rigid Body hit and handed out of the simulation, for the bodies to be pushed by it.
+    c None: a group with no Collide of its own still bounces off every Collider (or Rigid Body) tag, as in C4D: each
+    surface's own Bounciness and Friction (its tag's, kept in Blender's Restitution and Friction) say how."""
     hits = colliders(b.scene)
     if not hits:
         return geo
-    if c.b4d_pc_mode == "KILL":                       # those that reached a surface last step are gone now
+    tagged = c is None
+    if not tagged and c.b4d_pc_mode == "KILL":                       # those that reached a surface last step are gone now
         gone = b.new("GeometryNodeDeleteGeometry", domain="POINT")
         b.l.new(geo, gone.inputs["Geometry"]); b.put(gone.inputs["Selection"], b.math("GREATER_THAN", b.attr("b4d_dying", "FLOAT"), 0.5))
         geo = gone.outputs[0]
-    push = c.b4d_pc_push and any(pushable(o) for o in hits)
+    push = not tagged and c.b4d_pc_push and any(pushable(o) for o in hits)
     join = b.new("GeometryNodeJoinGeometry")
     for i, o in enumerate(hits):
         g = b.object_info(solid(o)).outputs["Geometry"]
@@ -985,22 +988,32 @@ def collide(b, geo, c, dt):
             st = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT", domain="FACE")
             b.l.new(g, st.inputs["Geometry"]); st.inputs["Name"].default_value = "_cid"; st.inputs["Value"].default_value = float(i)
             g = st.outputs[0]
+        if tagged:                                      # its tag's Bounciness and Friction on every face
+            st = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT_VECTOR", domain="FACE")
+            b.l.new(g, st.inputs["Geometry"]); st.inputs["Name"].default_value = "_kbf"
+            rb = o.rigid_body
+            b.put(st.inputs["Value"], b.xyz(b.driven(o, "rigid_body.restitution") if rb else 0.2,
+                                            b.driven(o, "rigid_body.friction") if rb else 0.2, 0.0))
+            g = st.outputs[0]
         b.l.new(g, join.inputs[0])
     v = b.attr("velocity", "FLOAT_VECTOR")
     speed = b.vmath("LENGTH", v)
     way = b.vmath("NORMALIZE", v)
-    rc = b.new("GeometryNodeRaycast", data_type="FLOAT")
+    rc = b.new("GeometryNodeRaycast", data_type="FLOAT_VECTOR" if tagged else "FLOAT")
     b.l.new(join.outputs[0], rc.inputs["Target Geometry"])
     b.put(rc.inputs["Source Position"], b.new("GeometryNodeInputPosition").outputs[0])
     b.put(rc.inputs["Ray Direction"], way)
     b.put(rc.inputs["Ray Length"], b.math("MULTIPLY_ADD", speed, dt, b.attr("radius", "FLOAT")))
     if push:
         b.put(rc.inputs["Attribute"], b.attr("_cid", "FLOAT"))
+    elif tagged:
+        b.put(rc.inputs["Attribute"], b.attr("_kbf", "FLOAT_VECTOR"))
+        kbf = b.new("ShaderNodeSeparateXYZ"); b.put(kbf.inputs[0], rc.outputs["Attribute"])
     hit = b.math("MULTIPLY", rc.outputs["Is Hit"], b.math("GREATER_THAN", speed, 1e-6))
     hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_dying", "FLOAT")))   # (one hit each)
-    if c.b4d_pc_spawned == "PASS":                    # spawned particles (splash droplets) pass through: a Surface
+    if not tagged and c.b4d_pc_spawned == "PASS":                    # spawned particles (splash droplets) pass through: a Surface
         hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_spawned", "FLOAT")))   # Flow takes them
-    kill = c.b4d_pc_mode == "KILL"
+    kill = not tagged and c.b4d_pc_mode == "KILL"
     events = "HIT" in b.want or (kill and "DEATH" in b.want)
     if kill:
         bounced = b.xyz(0.0, 0.0, 0.0)
@@ -1020,14 +1033,17 @@ def collide(b, geo, c, dt):
         meet = v if fall is None else b.vmath("SUBTRACT", v, b.vmath("SCALE", fall, scale=left))
         into = b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", meet, n))  # the part of the velocity into the surface
         along = b.vmath("SUBTRACT", meet, into)
-        keep = b.driven(c, "b4d_pc_bounce", "var / 100")
+        keep = (b.math("MINIMUM", b.math("MAXIMUM", kbf.outputs[0], 0.0), 1.0) if tagged
+                else b.driven(c, "b4d_pc_bounce", "var / 100"))
         if fall is not None:
             # resting contact: meeting the surface no faster than about one step of Gravity, it rests on it (still
             # sliding along it), rather than hopping a little every step
             rest_speed = b.math("MULTIPLY", b.math("MULTIPLY", b.vmath("LENGTH", fall), dt), 1.5)
             hops = b.math("GREATER_THAN", b.math("ABSOLUTE", b.vmath("DOT_PRODUCT", meet, n)), rest_speed)
             keep = b.math("MULTIPLY", keep, hops)
-        bounced = b.vmath("SUBTRACT", b.vmath("SCALE", along, scale=b.driven(c, "b4d_pc_friction", "1 - var / 100")),
+        grip = (b.math("SUBTRACT", 1.0, b.math("MINIMUM", b.math("MAXIMUM", kbf.outputs[1], 0.0), 1.0)) if tagged
+                else b.driven(c, "b4d_pc_friction", "1 - var / 100"))
+        bounced = b.vmath("SUBTRACT", b.vmath("SCALE", along, scale=grip),
                           b.vmath("SCALE", into, scale=keep))
         if fall is not None:                              # Gravity for the rest of the step; resting, only along the surface
             after = b.vmath("SCALE", fall, scale=left)
@@ -1640,7 +1656,14 @@ def build(group_ob, stages, scene):
         return s[0] == "pt_collide" and s[1].b4d_pc_mode == "KILL"
     for kind, ob in [s for s in stages if s[0] not in late] + [("scene_gravity", None)] + \
             [s for s in stages if splashes(s)] + [s for s in stages if s[0] == "pt_surfaceflow"] + \
-            [s for s in stages if s[0] == "pt_collide" and not splashes(s)]:
+            [s for s in stages if s[0] == "pt_collide" and not splashes(s)] + \
+            ([] if any(s[0] == "pt_collide" for s in stages) else [("tag_collide", None)]):
+        if kind == "scene_gravity":
+            geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
+            continue
+        if kind == "tag_collide":                        # no Collide here: Collider tags still turn the particles back
+            geo = collide(b, geo, None, dt)
+            continue
         if kind == "scene_gravity":
             geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
             continue
