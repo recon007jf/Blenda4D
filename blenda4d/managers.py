@@ -239,6 +239,14 @@ class BLENDA4D_OT_om_delete(bpy.types.Operator):
             for a in context.screen.areas:
                 a.tag_redraw()
             return {"FINISHED"}
+        picked_tag = _picked_object_tag(context)
+        if picked_tag is not None:                        # a selected tag of any other kind: Delete removes the tag,
+            from . import om_menu                         # never its object (C4D)
+            om_menu.remove(context, *picked_tag)
+            context.window_manager.b4d_am_subject = ""
+            for a in context.screen.areas:
+                a.tag_redraw()
+            return {"FINISHED"}
         context.window_manager.b4d_am_subject = ""
         from . import editable                            # the objects and everything under them (C4D)
         if not editable.delete_branches(context, [o for o in context.view_layer.objects if o.select_get()]):
@@ -303,6 +311,17 @@ STRIPE = (0.02, 0.02, 0.02, 1.0)      # added to every other Object Manager row:
 OM_TREE = []                 # fn(ob) -> (row it shows under, object whose place it takes) or None: rows that stand in
 #                              for something on an object (nothing_hidden.py: a modifier shown as a generator above it)
 OM_PLACE = []                # fn(objs, parent, before, after) -> the objects left for place() (the rest it took care of)
+OM_NAME = []                 # fn(ob) -> the name its row shows, or None (a stand-in row shows its modifier's own name)
+OM_RENAME = []               # fn(ob, new name) -> True when it renamed what the row stands for itself
+
+
+def om_name(ob):
+    """The name ob's row shows: its own, unless a stand-in row says otherwise."""
+    for fn in OM_NAME:
+        n = fn(ob)
+        if n is not None:
+            return n
+    return ob.name
 
 
 def om_tree(ob):
@@ -366,7 +385,7 @@ def visible_rows(context):
     out = []
 
     def matches(ob):
-        if needle in ob.name.lower():
+        if needle in om_name(ob).lower():
             return True
         return any(matches(c) for c in kids.get(ob, ()))
 
@@ -498,6 +517,21 @@ def picked_tags(context):
     if sub is not None and sub not in out:
         out.append(sub)
     return out
+
+
+def _picked_object_tag(context):
+    """(object, tag key) of the non-material tag whose page the Attribute Manager shows ("OTAG:<object>:<key>"), while
+    that tag is still there; else None."""
+    s = getattr(context.window_manager, "b4d_am_subject", "")
+    if not s.startswith("OTAG:"):
+        return None
+    name, _sep, key = s[5:].rpartition(":")
+    ob = bpy.data.objects.get(name)
+    try:
+        from . import om_menu
+        return (ob, key) if ob is not None and key in om_menu.TAGS and om_menu.has(ob, key) else None
+    except (ImportError, AttributeError):
+        return None
 
 
 def set_tags(context, tags):
@@ -829,7 +863,7 @@ def _name_end(context, region, i, rows):
     ob, d = rows[i]
     size = context.preferences.ui_styles[0].widget.points * context.preferences.system.ui_scale * _zoom(region)
     blf.size(0, size)
-    return _name_x(context, region, d)[1] + blf.dimensions(0, ob.name)[0]
+    return _name_x(context, region, d)[1] + blf.dimensions(0, om_name(ob))[0]
 
 
 class BLENDA4D_OT_om_box(bpy.types.Operator):
@@ -985,7 +1019,7 @@ class BLENDA4D_OT_om_rename(bpy.types.Operator):
         if ob is None or ob.name not in [o.name for o, _d in visible_rows(context)]:
             return {"CANCELLED"}
         RENAMING.clear()
-        RENAMING.update(name=ob.name, area=context.area.as_pointer(), edit=inline_edit.start(ob.name))
+        RENAMING.update(name=ob.name, area=context.area.as_pointer(), edit=inline_edit.start(om_name(ob)))
         self._area = context.area
         context.window_manager.modal_handler_add(self)
         _redraw_managers()
@@ -996,8 +1030,9 @@ class BLENDA4D_OT_om_rename(bpy.types.Operator):
         RENAMING.clear()
         ob = bpy.data.objects.get(name) if name else None
         new = e["text"].strip() if e else ""
-        if keep and ob is not None and new and new != ob.name:
-            ob.name = new
+        if keep and ob is not None and new and new != om_name(ob):
+            if not any(fn(ob, new) for fn in OM_RENAME):
+                ob.name = new
             bpy.ops.ed.undo_push(message="Rename")
         _redraw_managers()
 
@@ -1130,7 +1165,7 @@ def _om_fit_zoom(context, region):
     blf.size(0, style.points * context.preferences.system.ui_scale)
     widest = 0.0
     for ob, depth in rows:
-        widest = max(widest, h * (2.4 + 0.8 * depth) + blf.dimensions(0, ob.name)[0])
+        widest = max(widest, h * (2.4 + 0.8 * depth) + blf.dimensions(0, om_name(ob))[0])
     tags = max((len(_tags(ob)) for ob, _d in rows), default=0)
     content = widest + (2 + tags) * h + 1.2 * h       # the stacked dots and the check, then the tags
     return max(1.0, min(ZOOM_LIMIT, region.width / max(content, 1.0)))
@@ -1218,7 +1253,7 @@ def divider_x(context, region, rows=None):
     else:
         size = context.preferences.ui_styles[0].widget.points * context.preferences.system.ui_scale * _zoom(region)
         blf.size(0, size)
-        x = max((_name_x(context, region, d)[1] + blf.dimensions(0, ob.name)[0] for ob, d in rows), default=4 * u) + 0.8 * u
+        x = max((_name_x(context, region, d)[1] + blf.dimensions(0, om_name(ob))[0] for ob, d in rows), default=4 * u) + 0.8 * u
     tags = max((len(_tags(ob)) + (ob.type == "CAMERA") for ob, _d in rows), default=0)
     return max(3.0 * u, min(x, region.width - (2.6 + tags + layer_cells(context)) * u))
 
@@ -1805,7 +1840,7 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         own = kinds.kind_of(ob)
         label = (kinds.KINDS[own]["label"] if own else
                  (primitives.PRIMS[kind][1] + " Object") if kind else TYPE_LABEL.get(ob.type, "Object"))
-        head.label(text=f"{label} [{ob.name}]", **type_icon_kw(ob))
+        head.label(text=f"{label} [{om_name(ob)}]", **type_icon_kw(ob))
         if len(_page_tabs(ob)) > 5:                       # many pages: tabs wrap onto two rows of four
             tg = layout.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
             for key, label, _d in _page_tabs(ob):
@@ -2044,7 +2079,12 @@ def _vis_set(attr):
     return put
 
 
+OM_DOT = []                  # fn(ob, attr, state) -> True when it took the dot itself (a stand-in row: its modifier)
+
+
 def set_vis(ob, attr, state):
+    if any(fn(ob, attr, state) for fn in OM_DOT):
+        return
     ob[_VIS_KEY[attr]] = state
     apply_vis(ob, attr)
 
@@ -2723,7 +2763,7 @@ def _draw_tree(context, region, rows, drop, shader):
         act = context.view_layer.objects.active
         col = SELECTED_NAME if ob == act and (ob in sel or not ob.visible_get()) else OTHER_SELECTED_NAME if ob in sel \
             else PARENT_NAME if ob in parents else normal
-        names.append(((TEXT_X + d * INDENT) * u, bottom + (top - bottom - size * 0.72) / 2, ob.name, col))
+        names.append(((TEXT_X + d * INDENT) * u, bottom + (top - bottom - size * 0.72) / 2, om_name(ob), col))
     gpu.state.blend_set("ALPHA")
     gpu.state.line_width_set(max(1.0, s))
     shader.uniform_float("color", TREE)
@@ -2805,6 +2845,7 @@ def _draw_drop(context, region, rows, drop, shader):
         i = names.index(name)
         bottom, top = _row_y(region, i)
         _x0, tx = _name_x(context, region, rows[i][1])
+        name = om_name(rows[i][0])
         fid = 0
         size = context.preferences.ui_styles[0].widget.points * s * z
         blf.size(fid, size)

@@ -77,16 +77,29 @@ def kind_key(m):
     return k
 
 
-_tagged = set()                      # modifier types another module already shows as a tag (more_tags.py, where it is
-#                                      part of the build): read at register
-
-
-def _more_tags_types():
-    try:
-        from . import more_tags
-    except ImportError:
-        return set()
-    return {v for v in getattr(more_tags, "MOD_TYPES", {}).values() if v}
+def _shown_as_tag(m):
+    """Is this the modifier a tag of more_tags.py stands for (Boolean, Delta Mush, Point Cache: C4D has them as tags,
+    Joseph, Dec 3)? Asked each time, so it holds whichever of the two modules registered first."""
+    import sys
+    mt = sys.modules.get(__package__ + ".more_tags")
+    if mt is None:
+        try:
+            from . import more_tags as mt
+        except ImportError:
+            return False
+    finder = getattr(mt, "mod", None)
+    types = getattr(mt, "MOD_TYPES", {})
+    if finder is None or m.type not in set(types.values()):
+        return False
+    ob = m.id_data
+    for key, t in types.items():
+        if t == m.type:
+            try:
+                if finder(ob, key) == m:
+                    return True
+            except (KeyError, AttributeError, TypeError):
+                return True                    # can't tell: a tag may show it, so no row (never twice)
+    return False
 
 
 def ours(m):
@@ -97,7 +110,7 @@ def ours(m):
         n = m.node_group.name
         if n.startswith("Blenda ") or "Smooth by Angle" in n:      # Blenda's engines; the Phong tag
             return True
-    return m.type in _tagged
+    return _shown_as_tag(m)
 
 
 def modifier(row):
@@ -309,6 +322,7 @@ def _keep(r, h, m, i, generator):
         r["_b4d_enabled"] = on
     if r.get(ON) != on:
         r[ON] = on
+    _show_dots(r, m)
     want = None if generator else ORDER + i
     if want is not None and r.get("b4d_om_order") != want:
         r["b4d_om_order"] = want
@@ -904,6 +918,58 @@ def _kinds():
     return out
 
 
+# --- the row in the Object Manager: its name is the modifier's, its dots are the modifier's -----------------------------
+def _om_name(ob):
+    """A row shows its modifier's own name: Blender gives the stand-in a '.001' when an object has that name."""
+    if not is_row(ob):
+        return None
+    m = modifier(ob)
+    return m.name if m is not None else None
+
+
+def _om_rename(ob, new):
+    if not is_row(ob):
+        return False
+    m = modifier(ob)
+    if m is None:
+        return False
+    m.name = new
+    ob.name = m.name
+    ob[NAME], ob[MNAME] = ob.name, m.name
+    return True
+
+
+DOT_PROP = {"hide_viewport": "show_viewport", "hide_render": "show_render"}
+
+
+def _om_dot(ob, attr, state):
+    """A row's dots are its modifier's Show in Viewport and Show in Renders: grey while on, red while off. A click steps
+    grey to the next state (off) and red to grey (on); a dot painted from another row takes that row's next state."""
+    if not is_row(ob) or attr not in DOT_PROP:
+        return False
+    m = modifier(ob)
+    if m is not None:
+        on = state == 0
+        if getattr(m, DOT_PROP[attr]) != on:
+            setattr(m, DOT_PROP[attr], on)
+        _show_dots(ob, m)
+    return True
+
+
+def _show_dots(r, m):
+    from . import managers
+    for attr, prop in DOT_PROP.items():
+        want = 0 if getattr(m, prop) else 2
+        if r.get(managers._VIS_KEY[attr]) != want:
+            r[managers._VIS_KEY[attr]] = want
+
+
+def _OM_HOOKS(managers):
+    return [(lst, fn) for lst, fn in ((getattr(managers, "OM_NAME", None), _om_name),
+                                       (getattr(managers, "OM_RENAME", None), _om_rename),
+                                       (getattr(managers, "OM_DOT", None), _om_dot)) if lst is not None]
+
+
 def register():
     from . import icons, managers
     from .view_menu import icon as _icon
@@ -916,12 +982,13 @@ def register():
                   describe=f"{label} ({bname} modifier in Blender)" if label != bname else f"Blender's {bname} modifier")
         icons.KIND_GROUP[key] = "generators" if mtype in GENERATE else "deformers"
     _pictures()
-    _tagged.clear()
-    _tagged.update(_more_tags_types())
     if _om_tree not in managers.OM_TREE:
         managers.OM_TREE.append(_om_tree)
     if _place not in managers.OM_PLACE:
         managers.OM_PLACE.append(_place)
+    for lst, fn in _OM_HOOKS(managers):
+        if fn not in lst:
+            lst.append(fn)
     for h, fn in _HANDLERS:
         if fn not in h:
             h.append(fn)
@@ -937,7 +1004,7 @@ def unregister():
     for h, fn in _HANDLERS:
         if fn in h:
             h.remove(fn)
-    for lst, fn in ((managers.OM_TREE, _om_tree), (managers.OM_PLACE, _place)):
+    for lst, fn in ((managers.OM_TREE, _om_tree), (managers.OM_PLACE, _place), *_OM_HOOKS(managers)):
         if fn in lst:
             lst.remove(fn)
     try:
