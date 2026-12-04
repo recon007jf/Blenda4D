@@ -2039,6 +2039,9 @@ def _switch_kind(ob):
         return "self"
     if ob.get("b4d_type") in generators.MOD_KINDS:        # Subdivision Surface, Reduce, Remesh: their effect stops
         return "self"                                     # (generators.enabled), what is under them shows as it is
+    if ob.type == "EMPTY" and str(ob.get("b4d_type", "")).startswith("pt_"):
+        return "self"                                     # particle emitters, forces, mappers: they stop acting
+                                                          # (particles.enabled), stay in view, can be picked and deleted
     if ob.type in ("MESH", "CURVE", "FONT", "SURFACE", "META", "CURVES", "POINTCLOUD", "VOLUME", "GREASEPENCIL"):
         return "geometry"
     return None

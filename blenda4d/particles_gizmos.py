@@ -4,8 +4,8 @@ turning it shows which way it pushes or turns (particles.py's draw handler draws
 
 Axes as the rest of Blenda names them: the object's Y (up) is Blender's local Z, its Z (forward) is Blender's local Y.
 Every shape is in the object's own space, so it follows the object's position, rotation and scale. The pictures are
-Empty Display Size across (0.5 m when made), except where the object has a size of its own (an emitter's shape, a
-Kill ball or box, the Vortex funnel, the Turbulence swirls): those are drawn at that size.
+symbols half Empty Display Size across (0.25 m when made), as Cinema 4D draws its forces (a small wind wheel, a small
+arrow), never the region they act on; only a Basic Emitter's shape and a Kill ball or box are drawn at their size.
 
 Plain Blender never runs the draw handler, so each object also carries the nearest shape of Blender's own empties
 (Display As), shown in plain Blender and hidden in Blenda (see the end of this file)."""
@@ -21,7 +21,9 @@ DARK = (0.85, 0.38, 0.26)
 YELLOW = (0.97, 0.84, 0.40)
 BLUE = (0.47, 0.69, 0.96)
 
-DRAWN = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
+# Mesh and Spline Emitters are the object they emit from: they draw nothing of their own. A Basic Emitter draws the
+# shape it emits from (nothing when it is under an object: then it emits from that).
+DRAWN = ("pt_emitter", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
          "pt_vortex", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow",
          "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_spawn", "pt_hitmarks",
          "pt_timecondition", "pt_fieldcondition")
@@ -29,7 +31,7 @@ DRAWN = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_gravity", "pt_w
 # Blender's own empty shape nearest each picture, for plain Blender (measured: CONE points along local +Y, the
 # object's Z; SINGLE_ARROW along local +Z, the object's Y; CIRCLE stands in the local XZ plane, round the object's Z).
 # Rotation and Vortex turn round the object's Y, which no ring of Blender's goes round: they show that axis as an arrow.
-NATIVE = {"pt_emitter": "CONE", "pt_meshemitter": "CONE", "pt_splineemitter": "CONE",
+NATIVE = {"pt_emitter": "CONE",
           "pt_gravity": "SINGLE_ARROW", "pt_wind": "CONE", "pt_fieldforce": "CONE", "pt_flock": "CONE",
           "pt_followspline": "CONE", "pt_rotation": "SINGLE_ARROW", "pt_vortex": "SINGLE_ARROW", "pt_spin": "CIRCLE",
           "pt_timecondition": "CIRCLE", "pt_attractor": "SPHERE", "pt_turbulence": "SPHERE",
@@ -136,7 +138,7 @@ def _wind(p, o):
 
 
 def _turbulence(p, o):
-    r = max(o.b4d_pf_scale * 0.01 * 0.5, 0.02)                  # swirls Scale across, in metres (not Display Size)
+    r = 0.9
     for nrm, col, a0, k in (((0, 1, 0), CORAL, 0.0, 1.0), ((0, 0, 1), LIGHT, 2.6, 0.6)):
         u, v = _basis(nrm)
         pts = []
@@ -167,7 +169,7 @@ def _vortex(p, o):
     h = max(o.b4d_vx_height, 1.0)
     top = max(r0, r1, 1e-6)
     k0, k1 = 0.18 + 0.82 * r0 / top, 0.18 + 0.82 * r1 / top      # the funnel's shape from Core and Top Radius
-    hh = min(max(h / top, 0.6), 2.5)                            # and its height, kept readable
+    hh = min(max(h / top, 0.8), 1.8)                            # and its height, kept to a symbol's size
     p.ring((0, 0, 0), 1.0, (0, 0, 1), DARK, 48)                 # the ground the air spirals in over
     pts = []
     for i in range(161):
@@ -179,16 +181,6 @@ def _vortex(p, o):
     p.head(pts[-1], (pts[-1] - pts[-4]), 0.3, CORAL)
     p.ring((0, 0, hh), k1, (0, 0, 1), LIGHT, 40)
     p.arrow((0, 0, 0.1), (0, 0, hh * 0.75), LIGHT, 0.2)         # the updraft in the core
-
-
-def _vortex_real(p, o):
-    """The real core, in metres: Core Radius at the bottom, Top Radius at Height."""
-    r0, r1, h = o.b4d_vx_core * 0.01, o.b4d_vx_top * 0.01, o.b4d_vx_height * 0.01
-    p.ring((0, 0, 0), r0, (0, 0, 1), DARK, 64, dashed=True)
-    p.ring((0, 0, h), r1, (0, 0, 1), DARK, 64, dashed=True)
-    for a in (0, math.pi / 2, math.pi, 1.5 * math.pi):
-        c, d = math.cos(a), math.sin(a)
-        p.dashed([Vector((c * r0, d * r0, 0)).lerp(Vector((c * r1, d * r1, h)), i / 16) for i in range(17)], DARK)
 
 
 def _attractor(p, o):
@@ -362,32 +354,17 @@ def _fieldcondition(p, o):
     p.poly([(0.3, 0, 0.0), (0.5, 0, -0.3), (1.0, 0, 0.4)], CORAL)
 
 
-def _meshemitter(p, o):
-    k = 0.4
-    p.box((-k, -k, -k - 0.4), (k, k, k - 0.4), CORAL)
-    for q in ((-0.3, 0.1, 0.35), (0.2, -0.2, 0.55), (0.45, 0.25, 0.3), (-0.05, 0.3, 0.8)):
-        p.dot(q, LIGHT, 0.07)
-    p.arrow((0, 0, 0.05), (0, 0, 1.0), LIGHT, 0.25)
-
-
-def _splineemitter(p, o):
-    pts = [Vector((-1 + 2 * t, 0.25 * math.sin(t * 7), 0.3 * math.sin(t * TAU) - 0.4)) for t in [i / 40 for i in range(41)]]
-    p.poly(pts, CORAL)
-    for q in ((-0.5, 0, 0.1), (0.0, 0.1, 0.35), (0.45, -0.1, 0.15), (0.75, 0, 0.6)):
-        p.dot(q, LIGHT, 0.07)
-    p.arrow(pts[24], pts[24] + Vector((0, 0, 0.9)), LIGHT, 0.22)
-
-
 ICONS = {"pt_gravity": _gravity, "pt_wind": _wind, "pt_rotation": _rotation, "pt_vortex": _vortex,
          "pt_attractor": _attractor, "pt_fieldforce": _fieldforce, "pt_friction": _friction, "pt_flock": _flock,
          "pt_followspline": _followspline, "pt_surfaceflow": _surfaceflow, "pt_colormapper": _colormapper,
          "pt_datamapper": _datamapper, "pt_spin": _spin, "pt_collide": _collide,
          "pt_spawn": _spawn, "pt_hitmarks": _hitmarks, "pt_timecondition": _timecondition,
-         "pt_fieldcondition": _fieldcondition, "pt_meshemitter": _meshemitter, "pt_splineemitter": _splineemitter}
-REAL = {"pt_turbulence": _turbulence, "pt_kill": _kill, "pt_vortex": _vortex_real}     # drawn at their own size
+         "pt_fieldcondition": _fieldcondition, "pt_turbulence": _turbulence}
+REAL = {"pt_kill": _kill}                                        # drawn at its own size: the ball or box it kills in
+ICON = 0.5          # the pictures: half Display Size each way (0.25 m), a symbol as Cinema 4D draws its forces, not a region
 
 
-# --- the basic emitter: its shape at its size, the way it emits ---------------------------------------------------
+# --- the basic emitter: the shape it emits from, at its size --------------------------------------------------------
 
 def _emitter(p, o):
     cm = 0.01
@@ -410,33 +387,11 @@ def _emitter(p, o):
     else:
         p.dot((0, 0, 0), CORAL, 0.04)
         length = 0.25
-    length = max(length, 0.25)
-    mode = o.b4d_pe_direction
-    if mode == "AXIS":                                           # along Z (Blender +Y), spread inside a cone
-        p.arrow((0, 0, 0), (0, length, 0), LIGHT, min(0.12, length * 0.3))
-        sp = min(o.b4d_pe_spread, math.pi)
-        if sp > 1e-3:
-            if sp < math.pi / 2:
-                r, y = math.sin(sp) * length, math.cos(sp) * length
-                p.ring((0, y, 0), r, (0, 1, 0), DARK, 32)
-                for a in (0, math.pi / 2, math.pi, 1.5 * math.pi):
-                    p.line((0, 0, 0), (math.cos(a) * r, y, math.sin(a) * r), DARK)
-            else:                                                # a cone wider than a half sphere: its rim
-                r, y = math.sin(sp) * length, math.cos(sp) * length
-                p.ring((0, y, 0), r, (0, 1, 0), DARK, 32)
-                for a in (0, math.pi / 2, math.pi, 1.5 * math.pi):
-                    c, s = math.cos(a), math.sin(a)
-                    p.poly([(c * math.sin(t) * length, math.cos(t) * length, s * math.sin(t) * length)
-                            for t in [sp * i / 12 for i in range(13)]], DARK)
-    elif mode == "RADIAL":                                       # out from the centre
-        for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
-            d = Vector(d)
-            p.arrow(d * length * 0.3, d * length, LIGHT, min(0.1, length * 0.25), ring=False)
-    else:                                                        # every way at random
-        for i in range(10):
-            a, z = TAU * i * 0.618, -0.9 + 1.8 * i / 9
-            d = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
-            p.line(d * length * 0.3, d * length * (0.7 + 0.3 * ((i * 7) % 3) / 2), LIGHT)
+    if o.select_get():                                           # selected: how far particles fly in a second
+        d = Vector((0, 1, 0))                                    # (as Cinema 4D's speed handle), along Z
+        far = max(o.b4d_pe_speed * cm, 0.05)
+        p.dashed([d * far * k / 16 for k in range(17)], LIGHT)
+        p.head(d * far, d, min(0.08, far * 0.3), LIGHT, ring=False)
 
 
 # --- what particles.py draws ---------------------------------------------------------------------------------------
@@ -464,7 +419,7 @@ def segments(o):
     except (AttributeError, TypeError):                          # a property not registered (yet): nothing to draw
         return []
     m = o.matrix_world
-    ms = m @ Matrix.Scale(_size(o), 4)
+    ms = m @ Matrix.Scale(_size(o) * ICON, 4)
     return [(m @ a, m @ b, c) for a, b, c in p.seg[:n]] + [(ms @ a, ms @ b, c) for a, b, c in p.seg[n:]]
 
 
@@ -485,9 +440,13 @@ def draw(ctx, objs):
         for o in objs:
             if o.select_get() != sel:
                 continue
+            on = bool(o.get("_b4d_enabled", True))               # switched off (red X): grey and faint
             for a, b, c in segments(o):
-                rgba = (min(c[0] * 1.12, 1.0), min(c[1] * 1.12, 1.0), min(c[2] * 1.12, 1.0), 1.0) if sel \
-                    else (c[0], c[1], c[2], 0.9)
+                if not on:
+                    g = (c[0] + c[1] + c[2]) / 3
+                    c = (g, g, g)
+                rgba = (min(c[0] * 1.12, 1.0), min(c[1] * 1.12, 1.0), min(c[2] * 1.12, 1.0), 1.0 if on else 0.6) if sel \
+                    else (c[0], c[1], c[2], 0.9 if on else 0.35)
                 pos += (a, b)
                 col += (rgba, rgba)
         if pos:
@@ -529,8 +488,15 @@ def native(o):
         if a == "BOX":
             return "CUBE", max(max(o.b4d_pk_size) * 0.005, 1e-3)
         return "PLAIN_AXES", _size(o)
-    if k == "pt_emitter":
-        return "CONE", 0.25                                      # the emitter draws its shape; Blender a cone the way it emits
+    if k == "pt_emitter":                                        # Blender's nearest to the emitter's shape
+        sh = getattr(o, "b4d_pe_shape", "RECTANGLE")
+        if sh in ("CIRCLE", "SPHERE"):                           # (Blender's circle stands in XZ, as the emitter's disc)
+            return sh, max(o.b4d_pe_radius * 0.01, 1e-3)
+        if sh == "CUBE":
+            return "CUBE", max(max(o.b4d_pe_size) * 0.005, 1e-3)
+        if sh == "POINT":
+            return "PLAIN_AXES", 0.1
+        return "CONE", 0.25                                      # a rectangle: a cone the way it emits
     stored = o.get("b4d_native")
     if stored and stored != o.empty_display_type and o.empty_display_size > 1e-3:
         shape = o.empty_display_type                             # changed in plain Blender: keep that

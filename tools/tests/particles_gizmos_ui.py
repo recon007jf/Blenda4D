@@ -19,7 +19,7 @@ spec.loader.exec_module(ui)
 done = ui.PLAN.pop()
 W = lambda: bpy.context.window_manager.windows[0]          # noqa: E731
 
-KINDS = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
+KINDS = ("pt_emitter", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation",
          "pt_vortex", "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow",
          "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_spawn", "pt_hitmarks",
          "pt_timecondition", "pt_fieldcondition")
@@ -46,13 +46,9 @@ def build():
         if k == "pt_emitter":
             ob.b4d_pe_spread = math.radians(30)
             ob.b4d_pe_size = (80, 80, 80)
-        if k == "pt_vortex":
-            ob.b4d_vx_core, ob.b4d_vx_top, ob.b4d_vx_height = 30.0, 70.0, 160.0
         if k == "pt_kill":
             ob.b4d_pk_area = "SPHERE"
             ob.b4d_pk_radius = 60.0
-        if k == "pt_turbulence":
-            ob.b4d_pf_scale = 140.0
         if k == "pt_spin":
             ob.b4d_ps_axis = "CUSTOM"
     for o in bpy.data.objects:                                   # the group the emitters made: out of the way
@@ -102,7 +98,7 @@ def save():
     path = os.path.join(ui.OUT, "gizmos.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     print("B4D SAVED", path, "dirty after:", bpy.data.is_dirty,
-          [(n, bpy.data.objects[n].empty_display_type, bpy.data.objects[n].empty_display_size) for n in MADE[:4]], flush=True)
+          [(n, bpy.data.objects[n].empty_display_type, bpy.data.objects[n].empty_display_size) for n in MADE[:4] if n in bpy.data.objects], flush=True)
 
 
 def view_scale():
@@ -123,6 +119,29 @@ for axis, name in ((None, "rest"), ("X", "rot_x"), ("Y", "rot_y"), ("Z", "rot_z"
         for half in (0, 1):
             steps += [lambda row=row, half=half: look(row, half), *N(1),
                       lambda row=row, name=name, half=half: record(row, name, half)]
-steps += [lambda: turn(None), lambda: ui.select(MADE[7]), lambda: look(1), *N(2), lambda: ui.shot("selected_vortex"),
+def switch_off_and_delete():
+    """The red X on Wind: it stops acting, stays in view (grey) and can still be picked and deleted."""
+    from blenda4d import particles, roles
+    wind = bpy.data.objects["Wind"]
+    group = next(o for o in bpy.data.objects if o.get("b4d_type") == "pt_group")
+    wind.b4d_enabled = False
+    bpy.context.view_layer.update()
+    acting = [o.name for _k, o in particles.stages_of(group, bpy.context.scene)]
+    print("B4D OFF", "acting:", "Wind" in acting, "hidden:", wind.hide_viewport, "visible:", wind.visible_get(), flush=True)
+    ui.select("Wind")
+    print("B4D OFF selectable:", wind.select_get(), flush=True)
+
+
+def delete_wind():
+    from blenda4d import roles
+    om = next(a for a in W().screen.areas if roles.role(a) == "OBJECTS")
+    with bpy.context.temp_override(window=W(), area=om, region=next(r for r in om.regions if r.type == "WINDOW")):
+        r = bpy.ops.blenda4d.om_delete()
+    print("B4D DELETE", r, "Wind still there:", "Wind" in bpy.data.objects, flush=True)
+
+
+steps += [lambda: turn(None), lambda: look(0), switch_off_and_delete, lambda: ui.select("Basic Emitter"), *N(2),
+          lambda: ui.shot("wind_switched_off"), lambda: ui.select("Wind"), delete_wind, *N(2), lambda: ui.shot("wind_deleted"),
+          lambda: ui.select("Vortex"), lambda: look(0), *N(2), lambda: ui.shot("selected_vortex"),
           lambda: setattr(view3d().spaces.active.region_3d, "view_distance", 5.6), save]
 ui.PLAN += steps + [done, lambda: bpy.ops.wm.quit_blender()]
