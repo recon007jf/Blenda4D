@@ -24,7 +24,7 @@ import struct
 import bpy
 from mathutils import Vector
 
-from . import om_menu, tag_pages
+from . import coords, om_menu, tag_pages
 
 # key: (menu, name, icon, what it is in Blender)
 SPECS = {
@@ -491,21 +491,21 @@ def _page_vibrate(col, ob):
     t = x(ob)
     col.prop(t, "vib_pos", text="Enable Position")
     s = col.column(); s.active = t.vib_pos
-    s.prop(t, "vib_pos_amp", text="Amplitude")
+    s.prop(t, "vib_pos_amp_y", text="Amplitude")
     s.prop(t, "vib_pos_freq", text="Frequency")
     col.separator()
     col.prop(t, "vib_scl", text="Enable Scale")
     s = col.column(); s.active = t.vib_scl
     s.prop(t, "vib_scl_uniform", text="Uniform Amplitude")
     if t.vib_scl_uniform:
-        s.prop(t, "vib_scl_amp", index=0, text="Amplitude")
+        s.prop(t, "vib_scl_amp_y", index=0, text="Amplitude")
     else:
-        s.prop(t, "vib_scl_amp", text="Amplitude")
+        s.prop(t, "vib_scl_amp_y", text="Amplitude")
     s.prop(t, "vib_scl_freq", text="Frequency")
     col.separator()
     col.prop(t, "vib_rot", text="Enable Rotation")
     s = col.column(); s.active = t.vib_rot
-    s.prop(t, "vib_rot_amp", text="Amplitude")
+    s.prop(t, "vib_rot_amp_y", text="Amplitude")
     s.prop(t, "vib_rot_freq", text="Frequency")
     col.separator()
     col.prop(t, "seed", text="Seed")
@@ -527,8 +527,8 @@ def _page_motion_camera(col, ob):
     col.label(text="Camera Shake")
     col.prop(t, "mcam_strength", text="Strength", slider=True)
     col.prop(t, "mcam_freq", text="Frequency")
-    col.prop(t, "mcam_pos_amp", text="Position")
-    col.prop(t, "mcam_rot_amp", text="Rotation")
+    col.prop(t, "mcam_pos_amp_y", text="Position")
+    col.prop(t, "mcam_rot_amp_y", text="Rotation")
     col.prop(t, "seed", text="Seed")
 
 
@@ -1221,6 +1221,30 @@ P = bpy.props
 _vib, _mcam, _disp, _path = _upd(_vibrate), _upd(_motion_camera), _upd(_display), _upd(_align)
 
 
+def _shown(name):
+    """A Y-up row over a Blender-axis amplitude: the file keeps Blender's axes, the page shows Blenda's (coords.swap)."""
+    return (lambda self: coords.swap(getattr(self, name)),
+            lambda self, v: setattr(self, name, coords.swap(v)))
+
+
+AXES = ("TRACK_X", "TRACK_Y", "TRACK_Z", "TRACK_NEGATIVE_X", "TRACK_NEGATIVE_Y", "TRACK_NEGATIVE_Z")
+
+
+def _path_axis_get(self):
+    """The Align to Path axis is the Damped Track's own axis, so a change made in plain Blender shows here too."""
+    con = self.id_data.constraints.get(AHEAD)
+    if con is not None:
+        return AXES.index(con.track_axis)
+    return self.get("path_axis", 1)                      # Blender's Y: Blenda's Z, the way an object faces
+
+
+def _path_axis_set(self, v):
+    self["path_axis"] = v
+    con = self.id_data.constraints.get(AHEAD)
+    if con is not None:
+        con.track_axis = AXES[v]
+
+
 class B4DXTag(bpy.types.PropertyGroup):
     display_on: P.BoolProperty()
     disp_use_shading: P.BoolProperty(name="Use Shading Mode", default=False, update=_disp, description="Draw the object its own way, not as the viewport draws the rest")
@@ -1258,6 +1282,12 @@ class B4DXTag(bpy.types.PropertyGroup):
     vib_scl_freq: P.FloatProperty(name="Frequency", default=1.0, min=0.01, soft_max=30.0, update=_vib, description="Swings per second")
     vib_rot: P.BoolProperty(name="Enable Rotation", default=False, update=_vib)
     vib_rot_amp: P.FloatVectorProperty(name="Amplitude", size=3, default=(math.radians(10.0),) * 3, min=0.0, subtype="EULER", update=_vib)
+    vib_pos_amp_y: P.FloatVectorProperty(name="Amplitude", size=3, min=0.0, subtype="XYZ", unit="LENGTH", get=_shown("vib_pos_amp")[0], set=_shown("vib_pos_amp")[1],
+                                         description="How far the object shakes along each axis")
+    vib_scl_amp_y: P.FloatVectorProperty(name="Amplitude", size=3, min=0.0, subtype="XYZ", get=_shown("vib_scl_amp")[0], set=_shown("vib_scl_amp")[1],
+                                         description="How much the object's size shakes along each axis")
+    vib_rot_amp_y: P.FloatVectorProperty(name="Amplitude", size=3, min=0.0, subtype="EULER", get=_shown("vib_rot_amp")[0], set=_shown("vib_rot_amp")[1],
+                                         description="How far the object shakes around each axis")
     vib_rot_freq: P.FloatProperty(name="Frequency", default=1.0, min=0.01, soft_max=30.0, update=_vib, description="Swings per second")
     seed: P.IntProperty(name="Seed", default=12345, min=0, update=lambda s, c: (_vibrate(s.id_data), _motion_camera(s.id_data)),
                         description="Another number gives another, equally random, motion")
@@ -1268,12 +1298,18 @@ class B4DXTag(bpy.types.PropertyGroup):
     mcam_pos_amp: P.FloatVectorProperty(name="Position Amplitude", size=3, default=(0.01, 0.01, 0.005), min=0.0, subtype="TRANSLATION", unit="LENGTH", update=_mcam)
     mcam_rot_amp: P.FloatVectorProperty(name="Rotation Amplitude", size=3, default=(math.radians(0.6), math.radians(0.3), math.radians(0.6)), min=0.0, subtype="EULER", update=_mcam)
 
+    mcam_pos_amp_y: P.FloatVectorProperty(name="Position", size=3, min=0.0, subtype="XYZ", unit="LENGTH", get=_shown("mcam_pos_amp")[0], set=_shown("mcam_pos_amp")[1],
+                                          description="How far the camera wanders along each axis")
+    mcam_rot_amp_y: P.FloatVectorProperty(name="Rotation", size=3, min=0.0, subtype="EULER", get=_shown("mcam_rot_amp")[0], set=_shown("mcam_rot_amp")[1],
+                                          description="How far the camera turns around each axis")
+
     path_on: P.BoolProperty()
     path_ahead: P.IntProperty(name="Look Ahead", default=1, min=1, soft_max=50, subtype="TIME", update=_path,
                               description="How many frames ahead along its motion the object looks")
-    path_axis: P.EnumProperty(name="Axis", default="TRACK_Z", update=_path, items=[
-        ("TRACK_X", "X", ""), ("TRACK_Y", "Y", ""), ("TRACK_Z", "Z", ""),
-        ("TRACK_NEGATIVE_X", "-X", ""), ("TRACK_NEGATIVE_Y", "-Y", ""), ("TRACK_NEGATIVE_Z", "-Z", "")])
+    path_axis: P.EnumProperty(name="Axis", get=_path_axis_get, set=_path_axis_set, items=[   # Y-up labels (coords.swap)
+        ("TRACK_X", "X", "", 0), ("TRACK_Z", "Y", "", 2), ("TRACK_Y", "Z", "", 1),
+        ("TRACK_NEGATIVE_X", "-X", "", 3), ("TRACK_NEGATIVE_Z", "-Y", "", 5), ("TRACK_NEGATIVE_Y", "-Z", "", 4)],
+                              description="Which of the object's axes points along the way it moves")
     path_helper: P.PointerProperty(type=bpy.types.Object)
 
     note_on: P.BoolProperty()

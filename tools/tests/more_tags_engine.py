@@ -163,6 +163,39 @@ C.scene.frame_set(9)
 check((v.matrix_world.translation - Vector((0, -5, 0))).length < 1e-5 and abs(v.matrix_world.to_euler().z) < 1e-6, "Vibrate: removed, still again")
 check(v.animation_data.action is not None, "Vibrate: the object's own keys stay")
 
+# Vibrate rows are Y-up like the Coord page: shown Y is Blender's Z, the vertical axis
+import math
+from blenda4d import coords
+y = mesh("VY", (0, 5, 0))
+tag(y, "VIBRATE")
+t = y.b4d_xtag
+t.vib_rot = True
+t.vib_rot_amp_y = (0.0, math.radians(30.0), 0.0)
+check(tuple(round(c, 5) for c in t.vib_rot_amp) == (0.0, 0.0, round(math.radians(30.0), 5)), "Vibrate: Y rotation amplitude is stored on Blender's Z")
+eul = []
+for f in (3, 9, 15, 21):
+    C.scene.frame_set(f)
+    eul.append(y.matrix_world.to_euler())
+check(all(abs(e.x) < 1e-6 and abs(e.y) < 1e-6 for e in eul) and len({round(e.z, 4) for e in eul}) > 1,
+      "Vibrate: Y rotation wobbles around the vertical axis only")
+t.vib_rot = False
+t.vib_pos = True
+t.vib_pos_amp_y = (0.0, 0.5, 0.0)
+pos = []
+for f in (3, 9, 15, 21):
+    C.scene.frame_set(f)
+    pos.append(y.matrix_world.translation.copy())
+check(all(abs(q.x) < 1e-6 and abs(q.y - 5) < 1e-6 for q in pos) and len({round(q.z, 4) for q in pos}) > 1,
+      "Vibrate: Y position moves up and down only")
+t.vib_scl_amp_y = (0.1, 0.2, 0.3)
+check(tuple(round(c, 5) for c in t.vib_scl_amp) == (0.1, 0.3, 0.2) and tuple(round(c, 5) for c in t.vib_scl_amp_y) == (0.1, 0.2, 0.3),
+      "Vibrate: scale rows swap both ways")
+check(coords.swap(coords.swap((1, 2, 3))) == (1, 2, 3) and tuple(y.b4d_rot) == tuple(math.degrees(c) for c in coords.swap(y.rotation_euler)),
+      "Vibrate: same swap as the Coord page")
+t["vib_rot_amp"] = (0.0, 0.0, math.radians(45.0))      # as an older file stores it
+check(round(math.degrees(t.vib_rot_amp_y[1]), 4) == 45.0, "Vibrate: older files show their values on the Y-up rows")
+tag(y, "VIBRATE", False)
+
 # Motion Camera
 bpy.ops.object.camera_add(location=(0, -10, 2))
 cam = C.active_object
@@ -176,6 +209,10 @@ check(len(rots) == 3, "Motion Camera: the camera shakes")
 cam.b4d_xtag.mcam_strength = 0
 C.scene.frame_set(10)
 check(abs(cam.matrix_world.to_euler().x) < 1e-6, "Motion Camera: Strength 0 holds it still")
+cam.b4d_xtag.mcam_rot_amp_y = (0.01, 0.02, 0.03)
+check(tuple(round(c, 5) for c in cam.b4d_xtag.mcam_rot_amp) == (0.01, 0.03, 0.02), "Motion Camera: rows are Y-up")
+cam.b4d_xtag.mcam_pos_amp_y = (0.1, 0.2, 0.3)
+check(tuple(round(c, 5) for c in cam.b4d_xtag.mcam_pos_amp) == (0.1, 0.3, 0.2), "Motion Camera: position rows are Y-up")
 tag(cam, "MOTION_CAMERA", False)
 
 # Align to Path
@@ -184,8 +221,15 @@ p.location = (0, 0, 0); p.keyframe_insert("location", frame=1)
 p.location = (10, 0, 0); p.keyframe_insert("location", frame=21)
 tag(p, "ALIGN_PATH")
 C.scene.frame_set(10)
-z = p.matrix_world.to_3x3().col[2].normalized()
-check(z.x > 0.95, f"Align to Path: Z faces the way it moves ({tuple(round(c, 2) for c in z)})")
+z = p.matrix_world.to_3x3().col[1].normalized()            # Blenda's Z is Blender's Y
+check(p.b4d_xtag.path_axis == "TRACK_Y" and z.x > 0.95, f"Align to Path: Z faces the way it moves ({tuple(round(c, 2) for c in z)})")
+items = {i.identifier: i.name for i in p.b4d_xtag.bl_rna.properties["path_axis"].enum_items}
+check(items["TRACK_Y"] == "Z" and items["TRACK_Z"] == "Y" and items["TRACK_NEGATIVE_Z"] == "-Y", "Align to Path: axis names are Y-up")
+p.b4d_xtag.path_axis = "TRACK_Z"
+check(p.constraints[0].track_axis == "TRACK_Z", "Align to Path: picking Y sets Blender's Z")
+p.constraints[0].track_axis = "TRACK_NEGATIVE_X"
+check(p.b4d_xtag.path_axis == "TRACK_NEGATIVE_X", "Align to Path: shows an axis set in plain Blender")
+p.b4d_xtag.path_axis = "TRACK_Y"
 check(p.b4d_xtag.path_helper is not None and p.b4d_xtag.path_helper.get("b4d_internal"), "Align to Path: its helper is kept out of the Object Manager")
 tag(p, "ALIGN_PATH", False)
 check(p.b4d_xtag.path_helper is None and not p.constraints, "Align to Path: removed with its helper")
