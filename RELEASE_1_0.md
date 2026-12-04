@@ -50,3 +50,12 @@ Joseph (Dec 4): "no lets not leave any thing out". All extras are IN 1.0:
 - volume-builder: folders in the Shaper's Objects list, field masks on filters
 - nothing-hidden: a second Boolean / Delta Mush / Point Cache as its own tag (agreed with tags-1-0), drivers, plain-Blender collections
 New dates: waiting for each owner's report.
+
+## Launch video (Joseph, Dec 4: "quite involved", needs real time)
+
+The features have to be ready early so the video gets time. Joseph approves the finished cut before Dec 16.
+- Dec 5-6: script, story and shot list (Joseph approves the script)
+- As each feature lands (Dec 5-10): capture its footage on modern-ui in a hidden test copy
+- About Dec 11-12: first full cut, sent to Joseph in OpenFilm for timed notes
+- Dec 13-15: notes fixed, final cut; YouTube listing, site and Discord copy staged
+- Publish with 1.0 on Dec 25, only on his typed go
