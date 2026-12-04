@@ -39,6 +39,8 @@ w.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
 sc.render.engine = "BLENDER_EEVEE"
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 640, 360, 50
 
+check(set(LB.IDS) == set(LB.ORDER) == set(LB.LOOKS) and len(set(LB.IDS.values())) == len(LB.IDS),
+      "every look has its own fixed saved-file number")
 for key in LB.ORDER:
     g.b4d_pg_look = key
     lk = LB.LOOKS[key]

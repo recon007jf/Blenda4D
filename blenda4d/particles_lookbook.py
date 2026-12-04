@@ -46,8 +46,116 @@ LOOKS = {
         tint="MULTIPLY",
         controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"),
                   ("Window Glow", "b4d_pg_window"))),
+    "WELDING": dict(
+        name="Welding Sparks", group="Fire and Energy",
+        ref="Flashdance, the opening welding shot: a shower of short white-hot sparks off the torch, snapping yellow "
+            "then orange as they bounce and die",
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 1.0, 0.95), b4d_pg_glow_color=(1.0, 0.6, 0.15),
+                 b4d_pg_glow=4.0, b4d_pg_length=1.2, b4d_pg_size=35.0, b4d_pg_falloff=1.2, b4d_pg_opacity=100.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=0.0),
+        ramp=((0.0, (1.0, 1.0, 0.95)), (0.2, (1.0, 0.8, 0.4)), (0.6, (1.0, 0.45, 0.08)), (1.0, (0.6, 0.12, 0.0))),
+        tint="MULTIPLY",
+        controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"),
+                  ("Size", "b4d_pg_size"))),
+    "FIRE": dict(
+        name="Fire Particles", group="Fire and Energy",
+        ref="Backdraft, the burning warehouse: glowing flecks swirling up out of the flames, yellow at first, then "
+            "orange, red and dark as they cool",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="DOT", b4d_pg_shading="GLOW", b4d_pg_glow=6.0,
+                 b4d_pg_size=180.0, b4d_pg_falloff=2.0, b4d_pg_opacity=100.0, b4d_pg_turn=100.0, b4d_pg_spin=0.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=50.0),
+        ramp=((0.0, (1.0, 0.85, 0.4)), (0.3, (1.0, 0.5, 0.1)), (0.7, (0.9, 0.15, 0.02)), (1.0, (0.15, 0.02, 0.0))),
+        tint="REPLACE",
+        controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Flicker", "b4d_pg_flicker"),
+                  ("Size", "b4d_pg_size"))),
+    "FIREWORKS": dict(
+        name="Fireworks", group="Fire and Energy",
+        ref="The Lord of the Rings: The Fellowship of the Ring, the party fireworks: long golden trails that droop "
+            "like a willow, twinkling and fading to red",
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 0.95, 0.8), b4d_pg_glow_color=(1.0, 0.6, 0.15),
+                 b4d_pg_glow=3.0, b4d_pg_length=4.0, b4d_pg_size=45.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=40.0),
+        ramp=((0.0, (1.0, 0.95, 0.8)), (0.3, (1.0, 0.7, 0.25)), (0.75, (1.0, 0.4, 0.06)), (1.0, (0.25, 0.04, 0.0))),
+        tint="MULTIPLY",
+        controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Trail Length", "b4d_pg_length"),
+                  ("Twinkle", "b4d_pg_flicker"))),
+    "PLASMA": dict(
+        name="Plasma", group="Fire and Energy",
+        ref="The Avengers (2012), the glowing cube's energy: white-hot streaks with a blue glow, fading to violet",
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(0.85, 0.95, 1.0), b4d_pg_glow_color=(0.25, 0.45, 1.0),
+                 b4d_pg_glow=3.0, b4d_pg_length=2.0, b4d_pg_size=50.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=30.0),
+        ramp=((0.0, (0.9, 0.95, 1.0)), (0.4, (0.5, 0.65, 1.0)), (1.0, (0.35, 0.15, 0.9))),
+        tint="MULTIPLY",
+        controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"),
+                  ("Flicker", "b4d_pg_flicker"))),
+    "MAGIC": dict(
+        name="Magic Dust", group="Fire and Energy",
+        ref="Peter Pan, the fairy dust: tiny gold stars that twinkle and turn as they trail off and fade",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="STAR", b4d_pg_shading="GLOW", b4d_pg_glow=5.0,
+                 b4d_pg_size=220.0, b4d_pg_falloff=2.0, b4d_pg_opacity=100.0, b4d_pg_turn=100.0, b4d_pg_spin=90.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=70.0),
+        ramp=((0.0, (1.0, 0.95, 0.7)), (0.5, (1.0, 0.8, 0.35)), (1.0, (0.6, 0.4, 0.15))),
+        tint="REPLACE",
+        controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Twinkle", "b4d_pg_flicker"),
+                  ("Spin", "b4d_pg_spin"))),
+    "BOKEH": dict(
+        name="Bokeh", group="Light and Air",
+        ref="Collateral, Los Angeles at night: city lights thrown out of focus into big soft discs, warm amber and rose",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="DOT", b4d_pg_shading="GLOW", b4d_pg_glow=1.5,
+                 b4d_pg_size=500.0, b4d_pg_falloff=0.15, b4d_pg_opacity=30.0, b4d_pg_turn=0.0, b4d_pg_spin=0.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=0.0),
+        ramp=((0.0, (1.0, 0.6, 0.2)), (0.5, (1.0, 0.45, 0.2)), (1.0, (0.95, 0.35, 0.3))),
+        tint="REPLACE",
+        controls=(("Colour Range", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Opacity", "b4d_pg_opacity"),
+                  ("Size", "b4d_pg_size"))),
+    "DUST": dict(
+        name="Dust in Light", group="Light and Air",
+        ref="Raiders of the Lost Ark, the Map Room: specks of dust hanging in a shaft of sunlight, a few catching "
+            "the light and glinting",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="DOT", b4d_pg_shading="GLOW", b4d_pg_glow=1.2,
+                 b4d_pg_size=120.0, b4d_pg_falloff=1.5, b4d_pg_opacity=70.0, b4d_pg_turn=0.0, b4d_pg_spin=0.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=40.0),
+        ramp=((0.0, (1.0, 0.92, 0.78)), (1.0, (1.0, 0.85, 0.65))),
+        tint="REPLACE",
+        controls=(("Brightness", "b4d_pg_glow"), ("Glints", "b4d_pg_flicker"), ("Opacity", "b4d_pg_opacity"),
+                  ("Size", "b4d_pg_size"))),
+    "SNOW": dict(
+        name="Snow", group="Weather",
+        ref="Fargo, the snowy roads: soft white flakes drifting down, the near ones bigger and softer",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="DOT", b4d_pg_shading="UNLIT",
+                 b4d_pg_size=200.0, b4d_pg_falloff=1.2, b4d_pg_opacity=90.0, b4d_pg_turn=0.0, b4d_pg_spin=0.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=0.0),
+        ramp=((0.0, (0.95, 0.97, 1.0)), (1.0, (0.9, 0.93, 1.0))),
+        tint="REPLACE",
+        controls=(("Opacity", "b4d_pg_opacity"), ("Softness", "b4d_pg_falloff"), ("Size", "b4d_pg_size"))),
+    "RAIN": dict(
+        name="Rain", group="Weather",
+        ref="Blade Runner, the city at night: thin pale streaks of rain falling past the lights",
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(0.85, 0.9, 1.0), b4d_pg_glow_color=(0.5, 0.6, 0.75),
+                 b4d_pg_glow=0.6, b4d_pg_length=3.0, b4d_pg_size=25.0, b4d_pg_falloff=1.5, b4d_pg_opacity=60.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=0.0),
+        ramp=((0.0, (1.0, 1.0, 1.0)), (1.0, (0.85, 0.9, 1.0))),
+        tint="MULTIPLY",
+        controls=(("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"), ("Opacity", "b4d_pg_opacity"),
+                  ("Size", "b4d_pg_size"))),
+    "STARS": dict(
+        name="Stars", group="Space",
+        ref="Interstellar, deep space: sharp points of light of every brightness, some faintly blue, some warm, "
+            "twinkling",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="SPARK", b4d_pg_shading="GLOW", b4d_pg_glow=10.0,
+                 b4d_pg_size=300.0, b4d_pg_falloff=3.0, b4d_pg_opacity=100.0, b4d_pg_turn=0.0, b4d_pg_spin=0.0,
+                 b4d_pg_cool=100.0, b4d_pg_flicker=50.0),
+        ramp=((0.0, (0.85, 0.9, 1.0)), (0.5, (1.0, 0.97, 0.9)), (1.0, (1.0, 0.85, 0.7))),
+        tint="REPLACE",
+        controls=(("Colour Range", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Twinkle", "b4d_pg_flicker"),
+                  ("Size", "b4d_pg_size"))),
 }
-ORDER = ("SPARKS", "EMBERS", "PORTAL")
+ORDER = ("SPARKS", "WELDING", "EMBERS", "FIRE", "FIREWORKS", "PLASMA", "PORTAL", "MAGIC",
+         "BOKEH", "DUST", "SNOW", "RAIN", "STARS")
+# each look's number in saved files: fixed for good, so adding looks never turns a saved look into another
+IDS = dict(SPARKS=1, EMBERS=2, PORTAL=3, WELDING=4, FIRE=5, FIREWORKS=6, PLASMA=7, MAGIC=8, BOKEH=9, DUST=10, SNOW=11,
+           RAIN=12, STARS=13)
 GROUPS = ("Fire and Energy", "Light and Air", "Weather", "Water", "Solids", "Space", "Stylized")
 
 _previews = None
@@ -71,7 +179,6 @@ def _icon(key):
 def items():
     """The Look menu: Custom, then each group's looks under its heading."""
     out = [("CUSTOM", "Custom", "Your own render settings and material (the settings below)", "PREFERENCES", 0)]
-    n = 1
     for g in GROUPS:
         keys = [k for k in ORDER if LOOKS[k]["group"] == g]
         if not keys:
@@ -79,8 +186,7 @@ def items():
         out.append(("", g, ""))                                    # a heading in the menu
         for k in keys:
             lk = LOOKS[k]
-            out.append((k, lk["name"], "Based on " + lk["ref"], _icon(k), n))
-            n += 1
+            out.append((k, lk["name"], "Based on " + lk["ref"], _icon(k), IDS[k]))
     return out
 
 
