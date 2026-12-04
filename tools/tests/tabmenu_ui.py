@@ -251,16 +251,17 @@ for page in ("VARIATIONS", "LAYERS"):
              lambda page=page: check("%s: its tab is gone from the Attribute Manager (%s)" % (page, names("ATTRIBUTES")),
                                      page not in names("ATTRIBUTES")),
              lambda: check("the Attribute Manager shows its own page", __import__("blenda4d.tabs").tabs.page(area("ATTRIBUTES")) == "ATTRIBUTES"),
-             lambda page=page: shot("tabm_float_" + page.lower(), float_win(page)), lambda: shot("tabm_float_main_" + page.lower())]
+             lambda page=page: shot("tabm_float_" + page.lower(), float_win(page)), lambda page=page: shot("tabm_float_main_" + page.lower())]
     PLAN += [lambda page=page: __import__("blenda4d.floating").floating.dock(page),
-             until(lambda page=page: float_win(page) is None and page in names("ATTRIBUTES"))]
+             until(lambda page=page: float_win(page) is None and page in names("ATTRIBUTES")
+                   and len(bpy.context.window_manager.windows) == 1)]
     PLAN += [lambda page=page: check("%s docked: a tab again, shown (%s)" % (page, names("ATTRIBUTES")),
                                      float_win(page) is None and page in names("ATTRIBUTES")
                                      and __import__("blenda4d.tabs").tabs.page(area("ATTRIBUTES")) == page)]
 # a floating window closed by hand stays closed: its page is a tab again (the watcher never opens windows by itself)
 PLAN += [undock_page("VARIATIONS"), until(lambda: float_win("VARIATIONS") is not None)]
 PLAN += [lambda: __import__("blenda4d.floating").floating._shut(float_win("VARIATIONS")),   # as its window's close button
-         until(lambda: float_win("VARIATIONS") is None)]
+         until(lambda: float_win("VARIATIONS") is None and len(bpy.context.window_manager.windows) == 1)]
 PLAN += W * 4
 PLAN += [lambda: check("closed by hand: not opened again", float_win("VARIATIONS") is None),
          lambda: check("closed by hand: Variations is a tab again (%s)" % names("ATTRIBUTES"), "VARIATIONS" in names("ATTRIBUTES"))]

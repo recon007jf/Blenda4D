@@ -22,6 +22,7 @@ KEY = "b4d_float"                                        # on the workspace: "MA
 EVERY = 0.5                                              # seconds between looks at the windows
 _seen = set()                                            # floating managers whose window has been open: gone now, closed
 _opening = set()                                         # a window asked for, not yet dressed
+_opened = {}                                             # name -> that window while it is dressed (not yet window_of)
 _restore = set()                                         # windows to open once: newly asked to float (Undock, a layout
 _last = [None]                                           # switched, a file loaded), or the style switched; never otherwise
 
@@ -124,7 +125,7 @@ def close(name):
     if main is not None:
         _keep(main.workspace, [n for n in floating(main.workspace) if n != name])
     _seen.discard(name)
-    _shut(window_of(name))
+    _shut(window_of(name) or _opened.pop(name, None))     # a window still being dressed closes too
 
 
 def _shut(win):
@@ -142,7 +143,10 @@ def _shut(win):
 
 
 def _later(fn, wait=0.05):
-    bpy.app.timers.register(fn, first_interval=wait)
+    def once():
+        again = fn()                                     # a number: run again after so many seconds; anything else
+        return again if isinstance(again, float) else None   # (open_window's True) runs it once, not every second
+    bpy.app.timers.register(once, first_interval=wait)
 
 
 # --- the window ----------------------------------------------------------------------------------------------------
@@ -165,9 +169,10 @@ def open_window(name):
     area.type = "PROPERTIES"
     roles.set_role(area, name)
     _opening.add(name)
+    _opened[name] = win
 
     def finish(tries=[0]):
-        if not roles.alive(area):
+        if not roles.alive(area) or _opened.get(name) is not win:   # gone, or closed while being dressed
             _opening.discard(name)
             return None
         try:
@@ -181,6 +186,8 @@ def open_window(name):
         except (ReferenceError, RuntimeError) as ex:
             print("Blenda 4D: floating", name, ex)
         _opening.discard(name)
+        _opened.pop(name, None)
+        _restore.discard(name)                           # asked once, opened once: closed now means closed
         _seen.add(name)
         return None
     _later(finish)
@@ -261,12 +268,15 @@ def _look():
                 open_window(name)
             else:                                        # its window was closed, or it is docked after all
                 _keep(main.workspace, [n for n in want if n != name])
+                for a in main.screen.areas:              # its tab shows again at once
+                    a.tag_redraw()
 
 
 @persistent
 def _loaded(_dummy):
     _seen.clear()
     _opening.clear()
+    _opened.clear()
     _last[0] = None                                      # the file's floating windows open once (_look)
 
 
