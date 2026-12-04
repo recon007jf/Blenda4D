@@ -38,7 +38,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | Owner | Left | Earliest done |
 |---|---|---|
 | nothing-hidden | 2nd modifier tags (Dec 4), Drivers tag (Dec 5), plain-Blender collections (Dec 6; look needs Joseph) | Sun Dec 6 |
-| volume-builder | core done Dec 4 (f428b0e); folders Sat Dec 5, field masks Sun Dec 6 | Sun Dec 6 |
+| volume-builder | ALL done Dec 4: core f428b0e, folders f4707b0, field masks bf2f74c | done Dec 4 |
 | particles | batch 2 done Dec 4 (b109269); 9 Looks + thumbnails Dec 4 ~7 PM; tuning Sat Dec 5; Pyro/Liquid versions 1 day after dynamics lands them | Sat Dec 5 (+Pyro/Liquid) |
 | dynamics | Connector (Dec 5); Rope + Belt (Dec 7); Soft Body Target Length + Draw | Tue Dec 8 |
 | modern-ui | customization done (palettes_ui 21/21, layout_arrange_ui 19/19); regression today, again after freeze | Fri Dec 4 |
