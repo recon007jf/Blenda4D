@@ -803,6 +803,7 @@ def _sync_tags(scene):
         if keys:
             present[ob.name] = keys
             used |= keys
+    _follow_rename(present)
     _present.clear()
     _present.update(present)
     shown = bpy.context.window_manager.b4d_am_subject if hasattr(bpy.context.window_manager, "b4d_am_subject") else ""
@@ -810,6 +811,26 @@ def _sync_tags(scene):
         if shown.endswith(":" + key):
             continue
         _drop_key(key)
+
+
+def _follow_rename(present):
+    """The tag whose page is shown was renamed (on that page, its key holds the name): the page follows it to its new
+    key, as long as it is the one tag of that kind on the object that is new since the last look."""
+    wm = bpy.context.window_manager
+    shown = getattr(wm, "b4d_am_subject", "")
+    if not shown.startswith("OTAG:"):
+        return
+    name, _sep, key = shown[5:].rpartition(":")
+    if not key.startswith(("NHC|", "NHV|", "NHA|")):
+        return
+    now, before = present.get(name, set()), _present.get(name, set())
+    if key in now or key not in before:
+        return
+    parts = key.split("|", 2)
+    kind = "|".join(parts[:2]) + "|" if parts[0] == "NHC" else parts[0] + "|"     # NHC|TYPE|, NHV|, NHA|
+    new = [k for k in now - before if k.startswith(kind)]
+    if len(new) == 1:
+        wm.b4d_am_subject = f"OTAG:{name}:{new[0]}"
 
 
 def _drop_key(key):
