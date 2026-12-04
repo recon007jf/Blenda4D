@@ -700,6 +700,8 @@ def _tags_of(ob):
         except KeyError:
             bname, icon = c.type.title(), "CONSTRAINT"
         out.append((f"NHC|{c.type}|{_san(c.name)}", CON_NAMES.get(c.type, bname), icon, f"{bname} constraint"))
+    if driven(ob):
+        out.append((DRIVERS, "Drivers", "DRIVER", "Blender drivers"))
     if ob.type == "MESH":
         for vg in ob.vertex_groups:
             if not _vg_ours(ob, vg):
@@ -711,6 +713,8 @@ def _tags_of(ob):
 
 
 def _find(ob, key):
+    if key == DRIVERS:
+        return driven(ob) or None
     kind, _s, rest = key.partition("|")
     if kind == "NHC":
         ctype, _s, name = rest.partition("|")
@@ -737,7 +741,10 @@ def _remove(context, ob, key):
     if thing is None:
         return False
     kind = key.partition("|")[0]
-    if kind == "NHC":
+    if key == DRIVERS:
+        for holder, fc in thing:
+            holder.animation_data.drivers.remove(fc)
+    elif kind == "NHC":
         ob.constraints.remove(thing)
     elif kind == "NHV":
         ob.vertex_groups.remove(thing)
@@ -753,6 +760,9 @@ def _remove(context, ob, key):
 def _tag_page(col, ob, key):
     thing = _find(ob, key)
     if thing is None:
+        return
+    if key == DRIVERS:
+        _drivers_page(col, ob, thing)
         return
     kind = key.partition("|")[0]
     col.prop(thing, "name", text="Name")
@@ -784,6 +794,124 @@ def _tag_page(col, ob, key):
         op.name, op.key, op.role = ob.name, key, "RENDER"
         op = col.operator("blenda4d.nh_paint", text="Paint Colors", icon="BRUSH_DATA")
         op.name, op.key = ob.name, key
+
+
+# --- drivers: one Drivers tag on an object whose settings (or its data's, or its shape keys') are driven ---------------
+DRIVERS = "NHD"
+
+
+def _driver_holders(ob):
+    out = [ob]
+    data = getattr(ob, "data", None)
+    if isinstance(data, bpy.types.ID):
+        out.append(data)
+        keys = getattr(data, "shape_keys", None)
+        if keys is not None:
+            out.append(keys)
+    return out
+
+
+def driven(ob):
+    """(holder, F-Curve) of every driver on the object, its data and its shape keys."""
+    out = []
+    for h in _driver_holders(ob):
+        ad = getattr(h, "animation_data", None)
+        if ad is not None:
+            out.extend((h, fc) for fc in ad.drivers)
+    return out
+
+
+AXES = {3: "XYZ", 4: "XYZW"}
+
+
+def driven_label(holder, fc):
+    """What the driver sets, in words: 'Location Z', 'Smile' (a shape key), 'Bevel Depth'."""
+    path = fc.data_path
+    owner_path, _dot, ident = path.rpartition(".")
+    try:
+        owner = holder.path_resolve(owner_path) if owner_path else holder
+    except ValueError:
+        owner = None
+    if isinstance(owner, bpy.types.ShapeKey) and ident == "value":
+        return owner.name
+    if ident.startswith("[") or owner is None:
+        return path
+    p = owner.bl_rna.properties.get(ident)
+    name = p.name if p is not None else ident.replace("_", " ").title()
+    if p is not None and getattr(p, "is_array", False) and p.array_length > 1:
+        axes = AXES.get(p.array_length, "") if p.subtype in {"TRANSLATION", "XYZ", "EULER", "XYZ_LENGTH", "DIRECTION",
+                                                                "QUATERNION", "AXISANGLE", "VELOCITY", "ACCELERATION"} \
+            else ("RGBA" if p.subtype in {"COLOR", "COLOR_GAMMA"} else "")
+        name += " " + (axes[fc.array_index] if fc.array_index < len(axes) else str(fc.array_index))
+    if isinstance(owner, bpy.types.Modifier):
+        name = f"{owner.name}: {name}"
+    elif isinstance(owner, bpy.types.Constraint):
+        name = f"{owner.name}: {name}"
+    return name
+
+
+def _drivers_page(col, ob, items):
+    col.label(text=f"{len(items)} driven setting{'s' if len(items) != 1 else ''}")
+    for n, (holder, fc) in enumerate(items):
+        d = fc.driver
+        box = col.box()
+        head = box.row(align=True)
+        head.prop(fc, "mute", text="", invert_checkbox=True)          # on: the driver works
+        head.label(text=driven_label(holder, fc), icon="ERROR" if not d.is_valid else "NONE")
+        op = head.operator("blenda4d.nh_driver_remove", text="", icon="X", emboss=False)
+        op.name, op.index = ob.name, n
+        b = box.column()
+        b.use_property_split = True
+        b.prop(d, "type", text="Type")
+        if d.type == "SCRIPTED":
+            b.prop(d, "expression", text="Expression")
+        for v in d.variables:
+            vb = b.column(align=True)
+            vb.prop(v, "name", text="Variable")
+            vb.prop(v, "type", text="Reads")
+            for i, t in enumerate(v.targets):
+                if v.type == "SINGLE_PROP":
+                    vb.prop(t, "id_type", text="Kind")
+                    vb.prop(t, "id", text="Object" if t.id_type == "OBJECT" else "From")
+                    vb.prop(t, "data_path", text="Setting")
+                elif v.type in {"TRANSFORMS", "LOC_DIFF", "ROTATION_DIFF"}:
+                    vb.prop(t, "id", text="Object" if len(v.targets) == 1 else f"Object {i + 1}")
+                    if t.id is not None and t.id.type == "ARMATURE":
+                        vb.prop_search(t, "bone_target", t.id.data, "bones", text="Bone")
+                    if v.type == "TRANSFORMS":
+                        vb.prop(t, "transform_type", text="Value")
+                        if t.transform_type.startswith("ROT"):
+                            vb.prop(t, "rotation_mode", text="Rotation")
+                    if v.type != "ROTATION_DIFF":
+                        vb.prop(t, "transform_space", text="Space")
+                else:
+                    for p in t.bl_rna.properties:
+                        if not p.is_readonly and p.identifier != "rna_type":
+                            vb.prop(t, p.identifier)
+        b.prop(d, "use_self", text="Can Read Itself")
+    col.separator()
+    col.label(text="Made with Blender's Add Driver: right-click any setting")
+
+
+class BLENDA4D_OT_nh_driver_remove(bpy.types.Operator):
+    bl_idname = "blenda4d.nh_driver_remove"
+    bl_label = "Remove Driver"
+    bl_description = "Remove this driver: the setting keeps the value it has now"
+    bl_options = {"REGISTER", "UNDO"}
+    name: bpy.props.StringProperty(options={"SKIP_SAVE"})
+    index: bpy.props.IntProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        ob = bpy.data.objects.get(self.name)
+        items = driven(ob) if ob is not None else []
+        if not 0 <= self.index < len(items):
+            return {"CANCELLED"}
+        holder, fc = items[self.index]
+        holder.animation_data.drivers.remove(fc)
+        ob.update_tag()
+        for a in context.screen.areas if context.screen else ():
+            a.tag_redraw()
+        return {"FINISHED"}
 
 
 def _sync_tags(scene):
@@ -899,7 +1027,7 @@ _HANDLERS = ((bpy.app.handlers.depsgraph_update_post, _on_update), (bpy.app.hand
              (bpy.app.handlers.load_post, _after_load), (bpy.app.handlers.undo_pre, _before_undo),
              (bpy.app.handlers.redo_pre, _before_undo), (bpy.app.handlers.undo_post, _after_undo),
              (bpy.app.handlers.redo_post, _after_undo))
-classes = (BLENDA4D_OT_nh_paint, BLENDA4D_OT_nh_color_role)
+classes = (BLENDA4D_OT_nh_paint, BLENDA4D_OT_nh_color_role, BLENDA4D_OT_nh_driver_remove)
 
 
 # the Blenda kind whose Modern picture a row borrows (icon_map.py, where it is part of the build); the rest show
