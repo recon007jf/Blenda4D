@@ -44,6 +44,9 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | modern-ui | waiting for report | - |
 | tags-1-0 | waiting for report | - |
 
-Out of 1.0 unless Joseph says otherwise: Mantaflow smoke / FLIP water looks, Volume folders and field masks,
-a second Boolean / Delta Mush / Point Cache as its own tag, drivers, plain-Blender collections, Pyro, Liquids,
-two-way cloth-rigid coupling.
+Joseph (Dec 4): "no lets not leave any thing out". All extras are IN 1.0:
+- dynamics: Pyro (Mantaflow smoke/fire), Liquids (FLIP), best-possible two-way cloth-rigid coupling (measured, honest result)
+- particles: Pyro / Liquid versions of the smoke, steam, explosion and water presets and Looks (on dynamics' Pyro/Liquids)
+- volume-builder: folders in the Shaper's Objects list, field masks on filters
+- nothing-hidden: a second Boolean / Delta Mush / Point Cache as its own tag (agreed with tags-1-0), drivers, plain-Blender collections
+New dates: waiting for each owner's report.
