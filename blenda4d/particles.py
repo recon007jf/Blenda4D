@@ -795,11 +795,21 @@ def rebuild(group, scene):
 _busy = [False]
 
 
+def _heal(scene):
+    """A Particle Group that lost its kind (Make Editable did that) is a group again: its nodes name it as their owner."""
+    for o in scene.objects:
+        if o.type == "MESH" and "b4d_type" not in o:
+            m = o.modifiers.get(MOD)
+            if m is not None and m.node_group is not None and m.node_group.get("b4d_owner") == o.name:
+                o["b4d_type"] = GROUP
+
+
 def sync(scene):
     if _busy[0] or scene is None:
         return
     _busy[0] = True
     try:
+        _heal(scene)
         from . import particles_marks
         particles_marks.sync(scene)                     # (first: a surface's unmarked stand-in, for the groups to hit)
         for g in groups(scene):
