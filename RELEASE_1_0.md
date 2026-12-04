@@ -32,3 +32,18 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 6. Release notes, site page and video staged.
 7. Bluerei (Marden Blake) written GPL OK for the icon set: **not on record yet**.
 8. Joseph's typed go to publish, with a date.
+
+## Reports (Dec 4) and earliest done dates
+
+| Owner | Left | Earliest done |
+|---|---|---|
+| nothing-hidden | clean-save re-check; constraint rename keeps the tag page | Fri Dec 4 |
+| volume-builder | old volumes keep their settings (Dec 4); defaults vs C4D 2027 help | Sat Dec 5 |
+| particles | preset batch 2 (9 new, Dec 5); last 9 Looks + thumbnails (Dec 6); tune 10 Looks | Mon Dec 7 |
+| dynamics | Connector (Dec 5); Rope + Belt (Dec 7); Soft Body Target Length + Draw | Tue Dec 8 |
+| modern-ui | waiting for report | - |
+| tags-1-0 | waiting for report | - |
+
+Out of 1.0 unless Joseph says otherwise: Mantaflow smoke / FLIP water looks, Volume folders and field masks,
+a second Boolean / Delta Mush / Point Cache as its own tag, drivers, plain-Blender collections, Pyro, Liquids,
+two-way cloth-rigid coupling.
