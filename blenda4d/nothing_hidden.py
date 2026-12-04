@@ -77,12 +77,15 @@ def kind_key(m):
     return k
 
 
+_tagged = set()                      # modifier types another module already shows as a tag (more_tags.py, where it is
+#                                      part of the build): read at register
+
+
 def _more_tags_types():
-    """Modifier types another module already shows as a tag (more_tags.py, where it is part of the build)."""
     try:
         from . import more_tags
     except ImportError:
-        return ()
+        return set()
     return {v for v in getattr(more_tags, "MOD_TYPES", {}).values() if v}
 
 
@@ -94,7 +97,7 @@ def ours(m):
         n = m.node_group.name
         if n.startswith("Blenda ") or "Smooth by Angle" in n:      # Blenda's engines; the Phong tag
             return True
-    return m.type in _more_tags_types()
+    return m.type in _tagged
 
 
 def modifier(row):
@@ -656,7 +659,7 @@ def _con_ours(ob, c):
     from . import om_menu
     if c.name.lower().startswith(("b4d", "blenda")):
         return True
-    if any(om_menu._con(ob, k) is c for k in om_menu.CON):
+    if any(om_menu._con(ob, k) == c for k in om_menu.CON):
         return True
     return ob.type == "LIGHT" and c.type == "TRACK_TO" and c.name == "Target"      # a light's own target (lights.py)
 
@@ -864,6 +867,27 @@ _HANDLERS = ((bpy.app.handlers.depsgraph_update_post, _on_update), (bpy.app.hand
 classes = (BLENDA4D_OT_nh_paint, BLENDA4D_OT_nh_color_role)
 
 
+# the Blenda kind whose Modern picture a row borrows (icon_map.py, where it is part of the build); the rest show
+# Blender's own modifier icon
+PICTURE_AS = {"subsurf": "subdivision", "mirror": "symmetry", "array": "array", "boolean": "boolean",
+              "solidify": "extrude", "screw": "lathe", "decimate": "reduce", "remesh": "remesh",
+              "simple_deform_bend": "bend", "simple_deform_twist": "twist", "simple_deform_taper": "taper",
+              "displace": "displace", "smooth": "smooth", "corrective_smooth": "smooth", "laplaciansmooth": "smooth",
+              "shrinkwrap": "shrinkwrap", "lattice": "lattice", "wave": "wave", "particle_system": "pt_emitter"}
+
+
+def _pictures(add=True):
+    try:
+        from . import icon_map
+    except ImportError:
+        return
+    for key, _l, _i, _t in _kinds():
+        if add:
+            icon_map.KIND[key] = icon_map.KIND.get(PICTURE_AS.get(key[len(PREFIX):], ""))
+        else:
+            icon_map.KIND.pop(key, None)
+
+
 def _kinds():
     """Every row kind: one per modifier type (Simple Deform: one per mode; particles: Emitter and Hair)."""
     out = []
@@ -891,6 +915,9 @@ def register():
         kinds.add(key, label, icon, tabs=[("OBJECT", label)], pages={"OBJECT": page}, own_tabs_only=True,
                   describe=f"{label} ({bname} modifier in Blender)" if label != bname else f"Blender's {bname} modifier")
         icons.KIND_GROUP[key] = "generators" if mtype in GENERATE else "deformers"
+    _pictures()
+    _tagged.clear()
+    _tagged.update(_more_tags_types())
     if _om_tree not in managers.OM_TREE:
         managers.OM_TREE.append(_om_tree)
     if _place not in managers.OM_PLACE:
@@ -920,6 +947,7 @@ def unregister():
     for key in list(_tag_keys):
         _drop_key(key)
     _present.clear()
+    _pictures(add=False)
     for key, _l, _i, _t in _kinds():
         kinds.KINDS.pop(key, None)
         icons.KIND_GROUP.pop(key, None)
