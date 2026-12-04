@@ -261,6 +261,50 @@ tag(pm, "POSE_MORPH", False)
 check(not om_menu.has(pm, "POSE_MORPH") and pm.data.shape_keys is None and pm.mode == "EDIT", "Pose Morph: removed")
 bpy.ops.object.mode_set(mode="OBJECT")
 
+# Made in plain Blender: Blender's own settings, modifiers, custom properties and shape keys show as the tags
+nb = mesh("Plain", (0, 30, 0))
+check([k for k in mt.SPECS if om_menu.has(nb, k)] == ["UVW"], "plain Blender: a fresh cube has only its UVW tag (its UV map)")
+nb.display_type, nb.show_wire = "SOLID", True
+check(om_menu.has(nb, "DISPLAY"), "plain Blender: a drawing style shows as the Display tag")
+mt._adopt_now()
+tn = nb.b4d_xtag
+check(tn.display_on and tn.disp_use_shading and tn.disp_shading == "QUICK_LINES" and nb.display_type == "SOLID" and nb.show_wire,
+      "plain Blender: the Display tag reads Quick Shading (Lines), and Blender's settings stay")
+tn.disp_shading = "LINES"
+check(nb.display_type == "WIRE" and not nb.show_wire, "plain Blender: the adopted Display tag still drives the object")
+tag(nb, "DISPLAY", False)
+check(nb.display_type == "TEXTURED" and not om_menu.has(nb, "DISPLAY"), "plain Blender: Display removed")
+nb.display_type = "BOUNDS"; om_menu.has(nb, "DISPLAY"); mt._adopt_now()
+check(tn.disp_use_style and tn.disp_style == "BOX" and nb.display_type == "BOUNDS", "plain Blender: bounds show as Style Box")
+tag(nb, "DISPLAY", False)
+nb.visible_camera = False
+check(om_menu.has(nb, "COMPOSITING"), "plain Blender: ray visibility shows as the Compositing tag")
+nb.visible_camera = True; nb.pass_index = 5
+check(om_menu.has(nb, "COMPOSITING") and tn.comp_buffer and tn.comp_buffer_id == 5, "plain Blender: a pass index is the Object Buffer and its ID")
+mt._adopt_now(); nb.pass_index = 0
+check(om_menu.has(nb, "COMPOSITING"), "plain Blender: a found Compositing tag stays once its settings are back to the defaults")
+tag(nb, "COMPOSITING", False)
+check(nb.pass_index == 0 and not om_menu.has(nb, "COMPOSITING"), "plain Blender: Compositing removed")
+if getattr(nb, "cycles", None) is not None:
+    nb.cycles.motion_steps = 3
+    check(om_menu.has(nb, "MOTION_BLUR"), "plain Blender: per-object blur settings show as the Motion Blur tag")
+    tag(nb, "MOTION_BLUR", False)
+    check(nb.cycles.motion_steps == 1 and not om_menu.has(nb, "MOTION_BLUR"), "plain Blender: Motion Blur removed")
+nb["Speed"] = 2.0
+check(om_menu.has(nb, "USER_DATA") and mt.user_keys(nb) == ["Speed"], "plain Blender: a custom property shows as User Data")
+tag(nb, "USER_DATA", False)
+check("Speed" not in nb.keys() and not om_menu.has(nb, "USER_DATA"), "plain Blender: User Data removed")
+for key, kind in (("DELTA_MUSH", "CORRECTIVE_SMOOTH"), ("POINT_CACHE", "MESH_CACHE"), ("BOOLEAN", "BOOLEAN")):
+    m = nb.modifiers.new("Made in Blender", kind)
+    check(om_menu.has(nb, key) and mt.mod(nb, key) == m, f"plain Blender: a {kind} modifier shows as the {mt.SPECS[key][1]} tag")
+    tag(nb, key, False)
+    check(not len(nb.modifiers), f"plain Blender: {mt.SPECS[key][1]} removed")
+nb.shape_key_add(name="Basis"); nb.shape_key_add(name="Smile")
+check(om_menu.has(nb, "POSE_MORPH") and [k.name for k in mt.poses(nb)] == ["Basis", "Smile"], "plain Blender: shape keys show as the Pose Morph tag")
+check(nb.b4d_xtag.pm_mode == "ANIMATE", "plain Blender: unpinned shape keys read as Animate")
+nb.show_only_shape_key = True
+check(nb.b4d_xtag.pm_mode == "EDIT", "plain Blender: a pinned shape key reads as Edit")
+
 # MoClone Cache on a Cloner
 c = mesh("Clonee", (0, -15, 0))
 for o in C.view_layer.objects:

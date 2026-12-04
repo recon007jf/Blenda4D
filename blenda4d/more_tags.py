@@ -80,11 +80,61 @@ def _display(ob):
         wire = t.disp_shading.endswith("_LINES")
     if t.display_on and t.disp_use_style and t.disp_style == "BOX":
         kind = "BOUNDS"
-    if ob.type in {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME", "GREASEPENCIL"}:
+    if ob.type in NATIVE_DRAWN:
         if ob.display_type != kind:
             ob.display_type = kind
         if ob.show_wire != wire:
             ob.show_wire = wire
+
+
+NATIVE_DRAWN = {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME", "GREASEPENCIL"}
+_adopt_due = set()
+
+
+BLENDA_DRAWN = ("b4d_type", "b4d_internal", "b4d_consumed", "b4d_vol_consumed")
+
+
+def _display_native(ob):
+    """Drawn its own way in plain Blender; not Blenda's own wireframes (deformers, a generator's children, helpers)."""
+    return (ob.type in NATIVE_DRAWN and (ob.display_type != "TEXTURED" or ob.show_wire)
+            and not any(ob.get(k) for k in BLENDA_DRAWN))
+
+
+def _adopt_display(ob):
+    """A drawing style set in plain Blender becomes the Display tag's settings (written past the update functions,
+    so Blender's own settings stay exactly as they are)."""
+    t = x(ob)
+    if t.display_on or not _display_native(ob):
+        return
+    kind, wire = ob.display_type, ob.show_wire
+    shading = {"WIRE": "LINES", "SOLID": "QUICK_LINES" if wire else "QUICK"}.get(kind, "GOURAUD_LINES" if wire else "")
+    order = [i[0] for i in SHADING]
+    t["display_on"] = True
+    t["disp_use_shading"] = bool(shading)
+    if shading:
+        t["disp_shading"] = order.index(shading)
+    if kind == "BOUNDS":
+        t["disp_use_style"] = True
+        t["disp_style"] = 1                                # Box
+
+
+def _adopt_later(ob):
+    if not _adopt_due:
+        bpy.app.timers.register(_adopt_now, first_interval=0.0)
+    _adopt_due.add(ob.name)
+
+
+def _adopt_now():
+    for n in list(_adopt_due):
+        ob = bpy.data.objects.get(n)
+        if ob is not None:
+            _adopt_display(ob)
+            t = x(ob)                          # found, the tag stays, even once its settings are back to the defaults
+            for key, flag in (("COMPOSITING", "comp_on"), ("MOTION_BLUR", "blur_on"), ("USER_DATA", "ud_on")):
+                if NATIVE[key](ob) and not t.get(flag):
+                    t[flag] = True
+    _adopt_due.clear()
+    _redraw()
 
 
 def _page_display(col, ob):
@@ -113,12 +163,36 @@ def _rays_get(self):
     return any(getattr(ob, a) for a in RAYS)
 
 
-def _buffer(self, context):
+def _buffer_get(self):
+    return self.id_data.pass_index > 0
+
+
+def _buffer_set(self, on):
     ob = self.id_data
-    ob.pass_index = self.comp_buffer_id if self.comp_buffer else 0
-    if self.comp_buffer:
-        for vl in context.scene.view_layers:
+    ob.pass_index = self.get("comp_buffer_id", 1) if on else 0
+    if on:
+        for vl in bpy.context.scene.view_layers:
             vl.use_pass_object_index = True              # the Object Index pass the compositor reads
+
+
+def _buffer_id_get(self):
+    return self.id_data.pass_index or self.get("comp_buffer_id", 1)
+
+
+def _buffer_id_set(self, v):
+    self["comp_buffer_id"] = v
+    if self.id_data.pass_index > 0:
+        self.id_data.pass_index = v
+
+
+def _comp_native(ob):
+    return (not all(getattr(ob, a) for a in ("visible_shadow", "visible_camera") + RAYS)
+            or ob.is_shadow_catcher or ob.is_holdout or ob.pass_index > 0)
+
+
+def _blur_native(ob):
+    c = getattr(ob, "cycles", None)
+    return c is not None and (not c.use_motion_blur or not c.use_deform_motion or c.motion_steps != 1)
 
 
 def _page_compositing(col, ob):
@@ -304,8 +378,19 @@ BOOL_MODES = [("DIFFERENCE", "A subtract B", "Cut the other object out of this o
               ("INTERSECT", "A intersect B", "Keep only where they overlap")]
 
 
+MOD_TYPES = {"DELTA_MUSH": "CORRECTIVE_SMOOTH", "POINT_CACHE": "MESH_CACHE", "BOOLEAN": "BOOLEAN", "MG_CACHE": None}
+
+
+def mod(ob, key):
+    """The tag's modifier: the one it made, or else the first of its kind made in plain Blender."""
+    m = ob.modifiers.get(MODS[key])
+    if m is None and MOD_TYPES[key] is not None:
+        m = next((m for m in ob.modifiers if m.type == MOD_TYPES[key]), None)
+    return m
+
+
 def _bool_mod(ob):
-    return ob.modifiers.get(BOOLEAN)
+    return mod(ob, "BOOLEAN")
 
 
 def _page_boolean(col, ob):
@@ -603,8 +688,11 @@ UD_TYPES = [("FLOAT", "Float", "A number with decimals"), ("INT", "Integer", "A 
 
 
 def user_keys(ob):
-    names = [n for n in x(ob).ud_names.split("\n") if n]
-    return [n for n in names if n in ob.keys()]
+    """The object's own custom properties: the ones added here first, in order, then any made in plain Blender."""
+    def plain(k):
+        return not k.startswith(("b4d", "_")) and type(ob[k]).__name__ not in {"IDPropertyGroup", "dict"}
+    names = [n for n in x(ob).ud_names.split("\n") if n and n in ob.keys()]
+    return names + [k for k in ob.keys() if k not in names and plain(k)]
 
 
 def _page_user_data(col, ob):
@@ -659,7 +747,7 @@ class BLENDA4D_OT_xtag_user_data(bpy.types.Operator):
 
 # === Rigging and caches ==============================================================================================
 def _page_delta_mush(col, ob):
-    m = ob.modifiers.get(DELTA_MUSH)
+    m = mod(ob, "DELTA_MUSH")
     if m is None:
         return
     col.prop(m, "iterations", text="Iterations")
@@ -679,7 +767,7 @@ class BLENDA4D_OT_xtag_mush_bind(bpy.types.Operator):
 
     def execute(self, context):
         ob = context.view_layer.objects.active
-        m = ob.modifiers.get(DELTA_MUSH) if ob else None
+        m = mod(ob, "DELTA_MUSH") if ob else None
         if m is None:
             return {"CANCELLED"}
         m.rest_source = "BIND"
@@ -699,11 +787,20 @@ def poses(ob):
     return list(k.key_blocks) if k is not None else []
 
 
-def _pose_mode(ob):
+def _pose_mode_get(self):
+    return 0 if self.id_data.show_only_shape_key else 1        # Blender's own "show this shape key only" is the mode
+
+
+def _pose_mode_set(self, v):
+    _pose_mode(self.id_data, v == 0)
+
+
+def _pose_mode(ob, edit=None):
     """Edit shows the picked pose at full strength, so changing the points changes that pose; Animate shows the mix."""
     if not poses(ob):
         return
-    edit = x(ob).pm_mode == "EDIT"
+    if edit is None:
+        edit = ob.show_only_shape_key
     ob.show_only_shape_key = edit
     ob.use_shape_key_edit_mode = edit
     if not edit:
@@ -806,7 +903,7 @@ def write_pc2(path, frames):
 
 
 def _page_point_cache(col, ob):
-    m = ob.modifiers.get(POINT_CACHE)
+    m = mod(ob, "POINT_CACHE")
     if m is None:
         return
     col.operator("blenda4d.xtag_point_cache", text="Calculate", icon="REC")
@@ -829,7 +926,7 @@ class BLENDA4D_OT_xtag_point_cache(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         ob = context.view_layer.objects.active
-        return ob is not None and ob.modifiers.get(POINT_CACHE) is not None and bool(bpy.data.filepath)
+        return ob is not None and mod(ob, "POINT_CACHE") is not None and bool(bpy.data.filepath)
 
     @classmethod
     def description(cls, context, props):
@@ -837,7 +934,7 @@ class BLENDA4D_OT_xtag_point_cache(bpy.types.Operator):
 
     def execute(self, context):
         ob = context.view_layer.objects.active
-        m = ob.modifiers.get(POINT_CACHE)
+        m = mod(ob, "POINT_CACHE")
         sc = context.scene
         keep = sc.frame_current
         m.show_viewport = False                          # record what the object does without its own playback
@@ -942,7 +1039,16 @@ def fits(ob, key):
     return True
 
 
+NATIVE = {"DISPLAY": _display_native,
+          "COMPOSITING": lambda ob: ob.type in NATIVE_DRAWN and _comp_native(ob),
+          "MOTION_BLUR": lambda ob: fits(ob, "MOTION_BLUR") and _blur_native(ob),
+          "USER_DATA": lambda ob: bool(user_keys(ob))}
+
+
 def has(ob, key):
+    if key in NATIVE and not getattr(x(ob), FLAG[key]) and NATIVE[key](ob):
+        _adopt_later(ob)
+        return True
     if key in FLAG:
         return bool(getattr(x(ob), FLAG[key]))
     if key == "UVW":
@@ -950,7 +1056,7 @@ def has(ob, key):
     if key == "SDS_WEIGHT":
         return ob.type == "MESH" and any(ob.data.attributes.get(n) is not None for n, _d in CREASES)
     if key in MODS:
-        return ob.modifiers.get(MODS[key]) is not None
+        return mod(ob, key) is not None
     if key == "POSE_MORPH":
         return bool(poses(ob))
     return False
@@ -999,9 +1105,8 @@ def add(context, ob, key):
         with _object_mode(context, ob):
             ob.shape_key_add(name=BASE_POSE, from_mix=False)
             ob.shape_key_add(name="Pose 0", from_mix=False).value = 0.0
-        t.pm_mode = "EDIT"
         ob.active_shape_key_index = 1
-        _pose_mode(ob)
+        _pose_mode(ob, True)
     return True
 
 
@@ -1030,7 +1135,7 @@ def remove(context, ob, key):
             if a is not None:
                 ob.data.attributes.remove(a)
     elif key in MODS:
-        m = ob.modifiers.get(MODS[key])
+        m = mod(ob, key)
         if key == "BOOLEAN" and m is not None and m.object is not None and t.bool_hide:
             m.object.display_type, m.object.hide_render = "TEXTURED", False
         if m is not None:
@@ -1094,14 +1199,14 @@ def _upd(fn):
 
 def _play_get(name):
     def f(self):
-        m = self.id_data.modifiers.get(name)
+        m = mod(self.id_data, {v: k for k, v in MODS.items()}[name])
         return m is not None and m.show_viewport
     return f
 
 
 def _play_set(name):
     def f(self, on):
-        m = self.id_data.modifiers.get(name)
+        m = mod(self.id_data, {v: k for k, v in MODS.items()}[name])
         if m is not None:
             m.show_viewport = m.show_render = on
     return f
@@ -1126,9 +1231,9 @@ class B4DXTag(bpy.types.PropertyGroup):
     comp_on: P.BoolProperty()
     comp_rays: P.BoolProperty(name="Seen by Rays", get=_rays_get, set=_rays_set,
                               description="Other objects see it in their reflections, refractions and light bounces")
-    comp_buffer: P.BoolProperty(name="Object Buffer", default=False, update=_buffer,
+    comp_buffer: P.BoolProperty(name="Object Buffer", get=_buffer_get, set=_buffer_set,
                                 description="Give the object a number of its own, for a mask of it in compositing (Object Index pass in Blender)")
-    comp_buffer_id: P.IntProperty(name="ID", default=1, min=1, max=32767, update=_buffer)
+    comp_buffer_id: P.IntProperty(name="ID", min=1, max=32767, get=_buffer_id_get, set=_buffer_id_set)
 
     blur_on: P.BoolProperty()
     stop_on: P.BoolProperty()
@@ -1182,7 +1287,7 @@ class B4DXTag(bpy.types.PropertyGroup):
     mg_play: P.BoolProperty(name="Play", get=_play_get(MG_CACHE), set=_play_set(MG_CACHE),
                             description="Play the baked frames back; off, the Cloner works its result out live")
 
-    pm_mode: P.EnumProperty(name="Mode", default="EDIT", update=_upd(_pose_mode), items=[
+    pm_mode: P.EnumProperty(name="Mode", get=_pose_mode_get, set=_pose_mode_set, items=[
         ("EDIT", "Edit", "Pick a pose and change its points"),
         ("ANIMATE", "Animate", "Mix the poses with a slider each, to key over time")])
 
