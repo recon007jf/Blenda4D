@@ -74,7 +74,8 @@ def four(tag):
                 rot = a.spaces.active.region_3d.view_rotation
                 check(abs(q.rotation_difference(rot).angle) < 1e-3 and lk[1] == "ORTHO" and lk[2], f"{tag}: {c} ortho locked")
         sizes = sorted((a.width, a.height) for a in v)
-        check(sizes[-1][0] - sizes[0][0] <= 2 and sizes[-1][1] - sizes[0][1] <= 2, f"{tag}: equal quarters {sizes}")
+        check(sizes[-1][0] - sizes[0][0] <= 4 and sizes[-1][1] - sizes[0][1] <= 4,   # Blender rounds when it fits a
+              f"{tag}: equal quarters {sizes}")                                          # kept screen to the window again
     return go
 
 
@@ -120,7 +121,7 @@ def roles_report(tag):
 
 def reset_layout():
     with bpy.context.temp_override(window=win(), screen=win().screen):
-        print("B4D QV layout", bpy.ops.blenda4d.layout_use(name="Standard"), flush=True)
+        print("B4D QV layout", bpy.ops.blenda4d.layout_use(name=ns["blenda4d"].layouts.DEFAULT), flush=True)
 
 
 W = [lambda: None] * 6
@@ -138,8 +139,8 @@ PLAN += [setup, lambda: shot("qv_single"),
          lambda: check(len(vs()) == 1, "reset layout: one view"), lambda: shot("qv_reset"),
          press(lambda: vs()[0])] + W + [four("split4"),
          lambda: ns["blenda4d"].switch.set_mode(False)] + W + [roles_report("off"),
-         lambda: check(not any(w.name == "Blenda 4D" for w in bpy.data.workspaces), "off: Blenda workspace removed"),
+         lambda: check(win().workspace.name != "Blenda 4D", "off: the window is back in Blender's workspace"),   # Blenda's stays: switch.py
          lambda: shot("qv_off"),
          lambda: ns["blenda4d"].switch.set_mode(True)] + W * 2 + [roles_report("on"),
-         lambda: check(len(vs()) == 1, "on again: one view"), lambda: shot("qv_on"),
-         press(lambda: vs()[0])] + W + [four("split5"), lambda: shot("qv_on_four"), done]
+         four("on again: the kept workspace as it was"), lambda: shot("qv_on"),   # not rebuilt: switch.py
+         press(lambda: corner("PERSP"))] + W + [single("expand_after_on", "PERSP"), lambda: shot("qv_on_single"), done]

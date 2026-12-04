@@ -213,8 +213,9 @@ def s_w_check():
 @step
 def s_c_check():
     ob = bpy.data.objects.get(STATE["cube"])
-    check(STATE["mods"] > 0 and ob is not None and len(ob.modifiers) == 0 and len(ob.data.vertices) == 8,
-          f"C makes the cube editable (modifiers {STATE['mods']} -> {len(ob.modifiers) if ob else '?'})")
+    left = [m.name for m in ob.modifiers] if ob else "?"   # as in C4D the editable cube keeps its Phong tag
+    check(STATE["mods"] > 0 and ob is not None and "b4d_type" not in ob and left == ["Smooth by Angle"]
+          and len(ob.data.vertices) == 8, f"C makes the cube editable (modifiers left {left})")
     n = len(bpy.context.view_layer.objects)
     STATE["n"] = n
     ob = bpy.context.view_layer.objects.active
