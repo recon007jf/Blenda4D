@@ -273,16 +273,45 @@ def _restore(mod, values):
                 pass
 
 
+def _legacy(tree):
+    """A tree from before the settings were modifier inputs (b1c2f9d): Geometry and Phong inputs only."""
+    return tree is not None and not any(
+        it.item_type == "SOCKET" and it.in_out == "INPUT" and it.name in ("Voxel Size", "Polygons")
+        for it in tree.interface.items_tree)
+
+
+def _migrate(ob):
+    """Settings saved before b1c2f9d sit in the objects' own stored properties (menus as their place in the list):
+    put them on the new inputs, once."""
+    objs = [ob] + ([o for o, _k in layers_of(ob)] if kind(ob) == SHAPER else [])
+    for o in objs:
+        stored = o.bl_system_properties_get()
+        if not stored:
+            continue
+        for prop in SOCKETS:
+            if prop in stored and (prop[:6] in ("b4d_vs", "b4d_vm") if o is ob else prop[:6] in ("b4d_vc", "b4d_vf")):
+                rna = bpy.types.Object.bl_rna.properties[prop]
+                v = stored[prop]
+                try:
+                    setattr(o, prop, rna.enum_items[int(v)].identifier if rna.type == "ENUM" else v)
+                except (TypeError, ValueError, IndexError, AttributeError):
+                    pass
+
+
 def rebuild(ob):
     mod = ob.modifiers.get(MOD)
     if mod is None:
         mod = ob.modifiers.new(MOD, "NODES")
-    values = _values(mod) if mod.node_group is not None and mod.node_group.get("b4d_owner") == ob.name else {}
+    old = mod.node_group if mod.node_group is not None and mod.node_group.get("b4d_owner") == ob.name else None
+    legacy = _legacy(old)
+    values = _values(mod) if old is not None else {}
     if kind(ob) == SHAPER:
         mod.node_group = vn.build_shaper(ob, layers_of(ob), skin_of(ob))
     else:
         mod.node_group = vn.build_skin(ob, shaper_of(ob))
     _restore(mod, values)
+    if legacy:
+        _migrate(ob)
     ob["b4d_vol_sig"] = _signature(ob)
     ob.update_tag()
 

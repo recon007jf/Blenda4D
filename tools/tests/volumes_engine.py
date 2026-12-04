@@ -509,8 +509,31 @@ def test_polys_and_editable():
     check(len(bpy.data.objects) == 1, "only the polygon object is left")
 
 
+def test_old_files():
+    """A volume saved before its settings were modifier inputs: the settings sat in the objects' stored properties,
+    and its nodes had only a Geometry input. The first rebuild puts them on the inputs."""
+    clear()
+    c = prim("cube", {"cube.size": (100.0, 100.0, 100.0)})
+    s = prim("sphere", {"sphere.radius": 40.0}, loc=(0.5, 0, 0))
+    sh = shaper_with([c, s], voxel=5.0)
+    old = bpy.data.node_groups.new("Blenda Volume [old]", "GeometryNodeTree")
+    old.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    old["b4d_owner"] = sh.name
+    sh.modifiers[volumes.MOD].node_group = old
+    sh.bl_system_properties_get(do_create=True)["b4d_vs_voxel"] = 3.0
+    st = s.bl_system_properties_get(do_create=True)
+    st["b4d_vc_mode"], st["b4d_vc_radius"] = 1, 7.0          # Subtract (second in the list), 7 cm
+    del sh["b4d_vol_sig"]
+    refresh()
+    check((sh.b4d_vs_voxel, s.b4d_vc_mode, round(s.b4d_vc_radius, 3), c.b4d_vc_mode) == (3.0, "SUBTRACT", 7.0, "ADD"),
+          f"an old file keeps its settings: {sh.b4d_vs_voxel} cm, {s.b4d_vc_mode} {s.b4d_vc_radius:.1f} cm")
+    sh.b4d_vs_voxel = 4.0
+    refresh()
+    check(sh.b4d_vs_voxel == 4.0, "and they are only carried over once: a later change holds")
+
+
 setup()
-for fn in (test_registered, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
+for fn in (test_registered, test_old_files, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:
