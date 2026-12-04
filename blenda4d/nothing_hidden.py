@@ -87,6 +87,12 @@ def _shown_as_tag(m):
             from . import more_tags as mt
         except ImportError:
             return False
+    listed = getattr(mt, "tag_mods", None)          # every modifier its tags show, one tag each (Dec 4)
+    if listed is not None:
+        try:
+            return m in listed(m.id_data)
+        except (KeyError, AttributeError, TypeError):
+            return m.type in set(getattr(mt, "MOD_TYPES", {}).values())     # can't tell: never twice
     finder = getattr(mt, "mod", None)
     types = getattr(mt, "MOD_TYPES", {})
     if finder is None or m.type not in set(types.values()):
