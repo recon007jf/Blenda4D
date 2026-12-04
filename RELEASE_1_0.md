@@ -1,6 +1,6 @@
 # Blenda 4D 1.0: release checklist
 
-Joseph (Dec 4): get 1.0 ready **as early as possible**. Dec 11 (freeze), Dec 14 (merge) and Dec 16 (ready) are now the
+Joseph (Dec 4): get 1.0 READY as early as possible. Being ready early does not mean releasing early: publishing stays Fri Dec 25 unless Joseph changes it. Dec 11 (freeze), Dec 14 (merge) and Dec 16 (ready) are now the
 latest dates, not targets. Publishing still needs his typed go. Owner of this list: MAIN.
 
 ## Features (all on modern-ui)
@@ -42,7 +42,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | particles | preset batch 2 (9 new, Dec 5); last 9 Looks + thumbnails (Dec 6); tune 10 Looks | Mon Dec 7 |
 | dynamics | Connector (Dec 5); Rope + Belt (Dec 7); Soft Body Target Length + Draw | Tue Dec 8 |
 | modern-ui | waiting for report | - |
-| tags-1-0 | waiting for report | - |
+| tags-1-0 | nothing: approved list done and committed | done Dec 4 |
 
 Joseph (Dec 4): "no lets not leave any thing out". All extras are IN 1.0:
 - dynamics: Pyro (Mantaflow smoke/fire), Liquids (FLIP), best-possible two-way cloth-rigid coupling (measured, honest result)
