@@ -1065,6 +1065,10 @@ def _pictures(add=True):
             icon_map.KIND[key] = icon_map.KIND.get(PICTURE_AS.get(key[len(PREFIX):], ""))
         else:
             icon_map.KIND.pop(key, None)
+    if add:
+        icon_map.KIND[COLL_KIND] = None                # no Modern picture for a collection: Blender's own icon
+    else:
+        icon_map.KIND.pop(COLL_KIND, None)
 
 
 def _kinds():
