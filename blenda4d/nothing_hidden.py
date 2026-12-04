@@ -267,7 +267,6 @@ def _new_row(scene, h, m):
     r = bpy.data.objects.new(m.name, None)
     r.empty_display_type = "PLAIN_AXES"
     r.empty_display_size = 0.0                         # nothing of its own to see: the modifier shows on the object
-    r.hide_render = True
     scene.collection.objects.link(r)                  # the scene's own collection: never excluded with the object's
     r.parent = h
     r[HOST] = h
