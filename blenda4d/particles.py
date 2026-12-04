@@ -1564,11 +1564,11 @@ def force_lines(ob):
 
 
 def _lines(o):
-    k = kind(o)
-    return emitter_lines(o) if k == EMITTER else kill_lines(o) if k == "pt_kill" else force_lines(o)
+    from . import particles_gizmos                 # every particle object draws as its own picture, in 3D
+    return particles_gizmos.lines(o)
 
 
-DRAWN = (EMITTER, "pt_kill", "pt_wind", "pt_fieldforce", "pt_rotation")
+from .particles_gizmos import DRAWN                # noqa: E402
 
 
 def outlines(context):
@@ -1668,18 +1668,8 @@ def _draw():
         return
     if not objs:
         return
-    sh = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
-    sh.uniform_float("viewportSize", (ctx.region.width, ctx.region.height))
-    gpu.state.blend_set("ALPHA")
-    for o in objs:
-        sel = o.select_get()
-        sh.uniform_float("color", LINE_SEL if sel else LINE)
-        sh.uniform_float("lineWidth", 1.5 if sel else 1.0)
-        coords = [p for pair in _lines(o) for p in pair]
-        if not coords:
-            continue
-        batch_for_shader(sh, "LINES", {"pos": coords}).draw(sh)
-    gpu.state.blend_set("NONE")
+    from . import particles_gizmos
+    particles_gizmos.draw(ctx, objs)
 
 
 # --- registration ------------------------------------------------------------------------------------------------
