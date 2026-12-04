@@ -300,8 +300,30 @@ ROWS_TOP_UNITS = 4.40        # where the first object row starts, in row heights
 STRIPE = (0.02, 0.02, 0.02, 1.0)      # added to every other Object Manager row: +5 grey levels, as in the original (Joseph, Nov 19)
 
 
+OM_TREE = []                 # fn(ob) -> (row it shows under, object whose place it takes) or None: rows that stand in
+#                              for something on an object (nothing_hidden.py: a modifier shown as a generator above it)
+OM_PLACE = []                # fn(objs, parent, before, after) -> the objects left for place() (the rest it took care of)
+
+
+def om_tree(ob):
+    for fn in OM_TREE:
+        t = fn(ob)
+        if t is not None:
+            return t
+    return None
+
+
+def om_parent(ob):
+    """The row ob shows under in the Object Manager: its parent, unless a stand-in row says otherwise."""
+    t = om_tree(ob) if OM_TREE else None
+    return t[0] if t is not None else ob.parent
+
+
 def om_key(ob):
     """Object Manager order: the place it was dropped (b4d_om_order), then the name for objects never moved."""
+    t = om_tree(ob) if OM_TREE else None
+    if t is not None and t[1] is not None and t[1] != ob:
+        ob = t[1]
     return (ob.get("b4d_om_order", 1e9), ob.name)
 
 
@@ -313,6 +335,10 @@ def place(objs, parent, before=None, after=None, scene=None):
     """objs go under parent (None: top level) at that place among its children: before or after another child, or last.
     Every child gets a number for its place, so the order stays as dropped."""
     scene = scene or bpy.context.scene
+    for fn in OM_PLACE:
+        objs = fn(objs, parent, before, after)
+    if not objs:
+        return
     reparent(objs, parent)
     rest = [o for o in siblings(parent, scene) if o not in objs]
     if before is not None and before in rest:
@@ -334,7 +360,7 @@ def visible_rows(context):
     kids = {}
     for ob in context.scene.objects:
         if not ob.get("b4d_internal"):
-            kids.setdefault(ob.parent, []).append(ob)
+            kids.setdefault(om_parent(ob), []).append(ob)
     for v in kids.values():
         v.sort(key=om_key)
     out = []
@@ -778,9 +804,9 @@ class BLENDA4D_OT_om_drag(bpy.types.Operator):
                 place(self.objs, target)
             elif kind == "AFTER" and target is None:
                 src = bpy.data.objects.get(getattr(self, "src_name", ""))
-                place(self.objs, src.parent if src else None, after=src)
+                place(self.objs, om_parent(src) if src else None, after=src)
             elif kind in ("BEFORE", "AFTER") and target is not None:
-                place(self.objs, target.parent, before=target if kind == "BEFORE" else None, after=target if kind == "AFTER" else None)
+                place(self.objs, om_parent(target), before=target if kind == "BEFORE" else None, after=target if kind == "AFTER" else None)
             elif kind == "END":
                 place(self.objs, None)
             else:

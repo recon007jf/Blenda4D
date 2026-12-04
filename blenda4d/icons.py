@@ -97,11 +97,14 @@ _TYPE_GROUP = {"MESH": "polygon", "CURVE": "splines", "FONT": "text", "EMPTY": "
 
 
 _kind_group = {}
+KIND_GROUP = {}      # kind -> group for kinds with no create-column button (nothing_hidden.py's modifier rows)
 
 
 def group_of(ob):
     from . import bars, kinds
     k = kinds.kind_of(ob) or ob.get("b4d_type")
+    if k in KIND_GROUP:
+        return KIND_GROUP[k]
     if k:
         n = sum(len(m) for m in bars.GROUPS.values())
         if _kind_group.get(None) != n:                 # modules add buttons at register time: rebuild when it grows

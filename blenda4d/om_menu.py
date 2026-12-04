@@ -44,8 +44,8 @@ def has(ob, key):
         from . import primitives
         if ob.type == "MESH" and primitives.phong_slots(ob):    # a primitive carries its own Phong, as in C4D
             return True
-        return ob.type == "MESH" and any(m.type == "NODES" and m.node_group and "Smooth by Angle" in m.node_group.name or
-                                         m.name.startswith("Smooth") for m in ob.modifiers)
+        return ob.type == "MESH" and any(m.type == "NODES" and (m.node_group and "Smooth by Angle" in m.node_group.name or
+                                         m.name.startswith("Smooth")) for m in ob.modifiers)   # (a Smooth deformer is not)
     if key == "PROTECTION":
         return all(ob.lock_location) and all(ob.lock_rotation) and all(ob.lock_scale)
     if key in {"RIGID", "COLLIDER"} and ob.get("b4d_type") == "cloner":   # MoClone: every clone is a body
@@ -135,7 +135,7 @@ def remove(context, ob, key):
             from . import tag_pages
             tag_pages.keep_hold(ob)
     elif key == "PHONG":
-        for m in [m for m in ob.modifiers if m.name.startswith("Smooth")]:
+        for m in [m for m in ob.modifiers if m.type == "NODES" and m.name.startswith("Smooth")]:
             ob.modifiers.remove(m)
     elif key == "PROTECTION":
         ob.lock_location = ob.lock_rotation = ob.lock_scale = (False, False, False)
