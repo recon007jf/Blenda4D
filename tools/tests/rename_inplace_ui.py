@@ -260,7 +260,7 @@ def folder():
     tree = r.width * assets.SPLIT
     yield from probe([(r.x + int(tree * f), y) for f in (0.25, 0.45) for y in range(r.y + r.height - 4, r.y + 4, -7)])
     print("RENAME FOLDERS", sorted(k.replace("bpy.ops.blenda4d.", "") for k in MAP)[:20], flush=True)
-    yield from dclick(*at("ab_open(folder='Props')"))
+    yield from dclick(*at("ab_open(folder='Props')", top=True))   # the top point: a hover is read one point late
     yield from wait(3)
     check("Asset folder: double-click the open folder turns its name into a field", IE.editing(("folder", "Props")),
           IE.LIVE.get("key"))
