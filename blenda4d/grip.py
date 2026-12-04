@@ -17,13 +17,14 @@ from . import roles
 
 # each manager is one or more areas (roles.py): the area its rows are in comes first
 PARTS = {"OBJECTS": ("OBJECTS", "OM_HEAD", "OM_BAR"), "ATTRIBUTES": ("ATTRIBUTES", "SPLIT"),
-         "MATERIALS": ("MATERIALS", "MM_BAR"), "ASSETS": ("ASSETS", "AB_BAR"), "RENDER_QUEUE": ("RENDER_QUEUE",)}
+         "MATERIALS": ("MATERIALS", "MM_BAR"), "ASSETS": ("ASSETS", "AB_BAR"), "RENDER_QUEUE": ("RENDER_QUEUE",),
+         "VARIATIONS": ("VARIATIONS",), "LAYERS": ("LAYERS",)}   # floating pages (floating.py)
 OWNER = {part: name for name, parts in PARTS.items() for part in parts}
 NAMES = {"OBJECTS": "Object Manager", "ATTRIBUTES": "Attribute Manager", "MATERIALS": "Material Manager",
-         "ASSETS": "Asset Browser", "RENDER_QUEUE": "Render Queue"}
+         "ASSETS": "Asset Browser", "RENDER_QUEUE": "Render Queue", "VARIATIONS": "Variations", "LAYERS": "Layer Manager"}
 COLUMN = {"OBJECTS": "OBJECTS", "ATTRIBUTES": "OBJECTS", "MATERIALS": "MATERIALS", "ASSETS": "ASSETS"}  # whose width
 SHARED = ("OBJECTS", "ATTRIBUTES")       # one column, one above the other: only one of them can keep its height
-CLOSABLE = ("MATERIALS", "ASSETS")
+CLOSABLE = ("MATERIALS", "ASSETS", "VARIATIONS", "LAYERS")   # a floating page's Close: a tab again
 KEY = "b4d_fixed"                        # on the workspace: {"w:OBJECTS": 0, "h:ATTRIBUTES": 1}, only what was changed
 _keys = []
 _drawn = {}                              # region -> pixels from its left edge to the grip (the tools column's, in the Asset Browser)
@@ -125,14 +126,22 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
         m = tabmenu.menu_icon_hit(win, x, y)
         if m is not None:                                  # a panel's menu icon: its grip (the viewport: its own menu)
             area, kind = m
-            if kind == "VIEW":
-                tabmenu.view_menu(context, area)
-                return {"FINISHED"}
+            if kind == "VIEW":                             # its menu opens on release, as the grip's: a press that
+                self.view_area, self.tab, self.which = area, None, None   # opens it lets the release pick its first item
+                self.win, self.area, self.region = win, area, None
+                self.x, self.y, self.dragging = x, y, False
+                context.window_manager.modal_handler_add(self)
+                return {"RUNNING_MODAL"}
             from . import tabs
             shown = tabs.page(area)
-            self.tab, self.which = None, shown if dock.movable(shown) else manager(area)
-            self.win, self.area = win, area
             self.region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            row = tabs._rows.get(self.region.as_pointer()) if self.region is not None else None
+            if row is not None and shown in row[1]:        # the page's handle (Joseph): a drag moves the tab shown
+                self.tab, self.which = (row[0], shown), shown
+            else:
+                self.tab, self.which = None, shown if dock.movable(shown) else manager(area)
+            self.icon = True                               # a click opens the grip's menu, not the tab
+            self.win, self.area = win, area
             self.x, self.y, self.dragging = x, y, False
             context.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
@@ -174,10 +183,13 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
                 dock.drag_to(self.win, event.mouse_x, event.mouse_y)
         elif event.type == "LEFTMOUSE" and event.value == "RELEASE":
             if not self.dragging:                          # a click: on a tab, its page; on the grip, the menu
-                if self.vtab:
+                if getattr(self, "view_area", None) is not None:
+                    from . import tabmenu
+                    tabmenu.view_menu(context, self.view_area)
+                elif self.vtab:
                     from . import viewtabs
                     viewtabs.click(self.win, self.area, self.vtab)
-                elif self.tab:
+                elif self.tab and not getattr(self, "icon", False):
                     from . import tabs
                     tabs.pick(self.win, *self.tab)
                 else:
@@ -214,6 +226,7 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
             layout.operator("blenda4d.split_back")
         else:
             layout.operator("blenda4d.panel_make_tab")
+        _tab_moves(layout, context)
         layout.separator()
         layout.operator("blenda4d.panel_fill", text="Fill Window")
         if name not in COLUMN or afloat:                   # the Render Queue, or a floating manager: no column here
@@ -224,6 +237,29 @@ class BLENDA4D_MT_grip(bpy.types.Menu):
         if name in SHARED:
             layout.operator("blenda4d.panel_fixed", text="Fixed Height",
                             icon="CHECKBOX_HLT" if height_fixed() == name else "CHECKBOX_DEHLT").what = "h:" + name
+
+
+def _tab_moves(layout, context):
+    """The page shown, when it is one of several tabs: Move Left, Move Right, Split Below (tabmenu.py)."""
+    from . import splitpage, tabmenu, tabs
+    region = next((r for r in context.area.regions if r.type == "WINDOW"), None) if context.area else None
+    row = tabs._rows.get(region.as_pointer()) if region is not None else None
+    name = tabs.page(context.area) if context.area else None
+    if row is None or name not in row[1] or len(row[1]) < 2:
+        return
+    tabmenu._for.clear()
+    tabmenu._for.update(name=name, row=row[0])
+    names = list(row[1])
+    i = names.index(name)
+    layout.separator()
+    col = layout.column()
+    col.enabled = i > 0
+    col.operator("blenda4d.tab_move", text="Move Tab Left", icon="TRIA_LEFT").step = -1
+    col = layout.column()
+    col.enabled = i < len(names) - 1
+    col.operator("blenda4d.tab_move", text="Move Tab Right", icon="TRIA_RIGHT").step = 1
+    if splitpage.can_split(context.window, row[0], name):
+        layout.operator("blenda4d.tab_split", text="Split Below")
 
 
 def _queue_tab(context):
@@ -257,7 +293,7 @@ class BLENDA4D_OT_panel_undock(bpy.types.Operator):
             cls.poll_message_set("Make it a tab again first")
             return False
         if not floating.can_undock(_shown(context.area)):
-            cls.poll_message_set("The Object and Attribute Managers stay in the layout")
+            cls.poll_message_set("The Object and Attribute Managers stay in the layout; their tabs can float")
             return False
         if layouts.locked():
             cls.poll_message_set("The layout is locked")

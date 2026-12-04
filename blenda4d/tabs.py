@@ -124,14 +124,18 @@ def page(area):
     if host not in HOSTS:
         return host
     away = splitpage.page_of(area, host)                   # shown in its own section, not here
+    from . import floating
+    gone = set(floating.floating(_workspace(area))) if _workspace(area) is not None else set()   # in a window of its own
+    if away:
+        gone.add(away)
     gs = groups(area).get(host, [])
     on = _on(area).get(host)
-    if on in gs and on != away:
+    if on in gs and on not in gone:
         return on
     right = getattr(bpy.context.window_manager, "b4d_right_tab", "")
-    if host == "ATTRIBUTES" and "VARIATIONS" in gs and right == "VARIATIONS" and away != "VARIATIONS":
+    if host == "ATTRIBUTES" and "VARIATIONS" in gs and right == "VARIATIONS" and "VARIATIONS" not in gone:
         return "VARIATIONS"
-    if right in own_pages(host) and right != away:
+    if right in own_pages(host) and right not in gone:
         return right
     return host
 
@@ -215,8 +219,10 @@ def draw_title(layout, context, host):
     names = [host] + gs + own_pages(host)
     if host == splitpage.ROLE:                             # a page split off under its host: that page's tab alone
         names = [splitpage.page_of(context.area)]
-    elif host in splitpage.HOSTS:                          # and not among its host's tabs
-        names = [n for n in names if n != splitpage.page_of(context.area, host)]
+    elif host in splitpage.HOSTS:                          # and not among its host's tabs, nor a page floating (floating.py)
+        from . import floating
+        names = [n for n in names if n != splitpage.page_of(context.area, host)
+                 and not (n in floating.PAGES and floating.is_floating(context.area, n))]
     if host in HOSTS:
         names = ordered(context.area, host, names)         # as you put them (a tab dragged along its row)
     if style.is_modern() and context.region is not None:
@@ -234,7 +240,7 @@ def draw_title(layout, context, host):
 # --- Modern's folder tabs -------------------------------------------------------------------------------------------------
 _rows = {}                                            # region -> (host, [names]): a tab row was laid out there this redraw
 TAB_TEXT = 12
-HAM = 11                                              # a tab's handle: its width at scale 1, before its name
+HAM = 0                                               # no handle on a tab: the page's menu icon is its handle (Joseph)
 STRIP = (0.105, 0.105, 0.11, 1.0)                     # the strip behind the tabs; the shown tab is the page's colour
 GRIP = (0.62, 0.62, 0.66, 1.0)
 TEXT_ON = (0.96, 0.78, 0.30, 1.0)                     # the shown tab's name: Classic's orange (theme.M_CHOSEN)
@@ -272,7 +278,7 @@ def tab_rects(region):
     pad, gap = 22 * s, 8 * s
     texts = {n: TITLES[n] for n in names}
 
-    ham = HAM * s                                          # each tab's handle (Joseph): drag it, right-click it
+    ham = HAM * s
 
     def need():
         return sum(blf.dimensions(0, texts[n])[0] + pad + ham for n in names) + gap * (len(names) - 1)
@@ -338,13 +344,16 @@ def _tab(x0, y0, x1, y1, r, color):
     _tris(tris, color)
 
 
-def handle(x0, y0, y1, s, color):
-    """A tab's handle: three short lines at its left, in its text's colour, a little fainter."""
-    c = (color[0], color[1], color[2], 0.7)
-    x, mid, w, t = x0 + 8 * s, (y0 + y1) / 2 - 1 * s, 7 * s, max(1.0, round(1.2 * s))
+MENU_ICON = 26                                        # room the menu icon takes at a menu row's start, scale 1
+
+
+def menu_icon(x, mid, s, color):
+    """The menu icon (three lines, as Blender's) at the start of a drawn menu row (layers_ui, variations_ui): the
+    page's handle. A drag moves the page shown, a click opens its grip's menu (grip.py, tabmenu.py)."""
+    w, t = 14 * s, max(1.0, round(1.5 * s))
     for k in (-1, 0, 1):
-        y = mid + k * 3 * s
-        _tris(_rect(x, y - t / 2, x + w, y + t / 2), c)
+        y = round(mid + k * 4.5 * s)
+        _tris(_rect(x, y - t / 2, x + w, y + t / 2), color)
 
 
 def _grip(x, y, s):
@@ -384,7 +393,6 @@ def _draw_tabs():
         on = name == shown
         if on:
             _tab(x0, y0, x1, y1, 6 * s, _page_back())
-        handle(x0, y0, y1, s, TEXT_ON if on else TEXT_OFF)
         blf.color(0, *(TEXT_ON if on else TEXT_OFF))
         text = tab_text(region, name)
         tw, th = blf.dimensions(0, text)

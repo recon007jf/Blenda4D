@@ -293,6 +293,10 @@ def _menu_bar(w, top, c):
     _rect(0, top - bar, w, top, c["back"])
     cy = top - bar / 2
     x = 8 * s
+    from . import style, tabs
+    if style.is_modern():                                # Modern: the page's menu icon first, its handle (tabs.menu_icon)
+        tabs.menu_icon(x + 2 * s, top - bar / 2, s, c["text"])
+        x += tabs.MENU_ICON * s
     for name, menu in MENUS:
         tw = _width(name)
         _text(x, cy - 0.35 * _fs(), name, c["text"])

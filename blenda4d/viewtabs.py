@@ -144,7 +144,6 @@ def _draw():
     for name, x0, y0, x1, y1 in rs:
         if name == on:
             tabs._tab(x0, y0, x1, y1, 6 * s, _under_colour(area))
-        tabs.handle(x0, y0, y1, s, tabs.TEXT_ON if name == on else tabs.TEXT_OFF)
         blf.color(0, *(tabs.TEXT_ON if name == on else tabs.TEXT_OFF))
         tw, th = blf.dimensions(0, TITLES[name])
         blf.position(0, round((x0 + tabs.HAM * s + x1 - tw) / 2), round((y0 + y1 - th) / 2 + 1 * s), 0)

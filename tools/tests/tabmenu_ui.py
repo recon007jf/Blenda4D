@@ -8,8 +8,29 @@
 import os, runpy, bpy
 os.environ["B4D_STEPS"] = "wait"
 ns = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "try_ui.py"))
-PLAN, OUT = ns["PLAN"], ns["OUT"]
+PLAN, OUT, STEP = ns["PLAN"], ns["OUT"], ns["_i"]
 _keep = {}
+
+
+def until(cond, most=20):
+    """A step that waits (runs again, up to `most` ticks) until cond() holds: no fixed waits, no window counting."""
+    left = [most]
+
+    def go():
+        try:
+            ok = cond()
+        except Exception:
+            ok = False
+        if not ok and left[0] > 0:
+            left[0] -= 1
+            STEP[0] -= 1                                   # this step again next tick
+        else:
+            left[0] = most
+    return go
+
+
+def windows():
+    return {x.as_pointer() for x in bpy.context.window_manager.windows}
 
 
 def w():
@@ -158,6 +179,8 @@ W = [lambda: None] * 5
 PLAN += [lambda: style("MODERN")] + W
 PLAN += [lambda: check("the Attribute Manager's tabs at first", names("ATTRIBUTES") == ["ATTRIBUTES", "VARIATIONS", "LAYERS"]),
          lambda: shot("tabm_handles")]
+# no handle on the tabs themselves
+PLAN += [lambda: check("no handle on a tab", __import__("blenda4d.tabs").tabs.HAM == 0)]
 # Layers dragged onto the left half of Attributes: first
 PLAN += drag(lambda: tab_at("ATTRIBUTES", "LAYERS"), lambda: tab_at("ATTRIBUTES", "ATTRIBUTES", 0.25)) + W
 PLAN += [lambda: check("Layers dragged in front of Attributes (%s)" % names("ATTRIBUTES"),
@@ -187,14 +210,67 @@ PLAN += [lambda: check("back from the split", area("SPLIT") is None and "VARIATI
 PLAN += [lambda: __import__("blenda4d.tabs").tabs.pick(w(), "ATTRIBUTES", "ATTRIBUTES")] + W[:2]
 PLAN += [lambda: watch("grip"), click(am_menu_icon), lambda: None, lambda: None,
          lambda: check("a click on the Attribute Manager's menu icon opens its grip's menu", _keep.get("seen_grip")), esc, lambda: None]
-PLAN += [lambda: watch("view"), click(view_menu_icon), lambda: None, lambda: None,
-         lambda: check("a click on the viewport's menu icon opens the View Panel menu", _keep.get("seen_view")), esc, lambda: None]
+PLAN += [lambda: _keep.update(wins=windows()), lambda: watch("view"), click(view_menu_icon), lambda: None, lambda: None,
+         lambda: check("a click on the viewport's menu icon opens the View Panel menu", _keep.get("seen_view")), esc, lambda: None,
+         lambda: check("and opens no window by itself", windows() == _keep["wins"])]
 PLAN += [lambda: watch("grip"), click(am_menu_icon, "RIGHTMOUSE"), lambda: None, lambda: None,
          lambda: check("a right-click on it too", _keep.get("seen_grip")), esc, lambda: None]
+# the page's menu icon is its tab's handle: with Variations shown, a drag on it moves the Variations tab
+PLAN += [lambda: __import__("blenda4d.tabs").tabs.pick(w(), "ATTRIBUTES", "VARIATIONS")] + W[:3] + [lambda: shot("tabm_var_icon")]
+PLAN += drag(am_menu_icon, lambda: tab_at("ATTRIBUTES", "ATTRIBUTES", 0.25)) + W
+PLAN += [lambda: check("Variations' menu icon dragged in front of Attributes (%s)" % names("ATTRIBUTES"),
+                       names("ATTRIBUTES")[0] == "VARIATIONS")]
+PLAN += [lambda: __import__("blenda4d.tabs").tabs.pick(w(), "ATTRIBUTES", "LAYERS")] + W[:3] + [lambda: shot("tabm_layers_icon")]
+# a right-click on the page's menu icon: Undock is there for Layers and Variations; the page floats, its tab hides
+def undock_page(name):
+    def go():
+        from blenda4d import tabs
+        tabs.pick(w(), "ATTRIBUTES", name)
+        _keep["n"] = len(bpy.context.window_manager.windows)
+        a = area("ATTRIBUTES")
+        with bpy.context.temp_override(window=w(), area=a, region=region(a)):
+            _keep["undock_ok"] = bpy.ops.blenda4d.panel_undock.poll()
+            if _keep["undock_ok"]:
+                bpy.ops.blenda4d.panel_undock()
+    return go
+
+
+def float_win(name):
+    from blenda4d import floating
+    return floating.window_of(name)
+
+
+for page in ("VARIATIONS", "LAYERS"):
+    PLAN += [lambda page=page: __import__("blenda4d.tabs").tabs.pick(w(), "ATTRIBUTES", page)] + W[:2]
+    PLAN += [lambda: watch("grip"), click(am_menu_icon, "RIGHTMOUSE"), lambda: None, lambda: None,
+             lambda page=page: check("%s: a right-click on its menu icon opens the grip's menu" % page, _keep.get("seen_grip")),
+             esc, lambda: None]
+    PLAN += [undock_page(page), until(lambda page=page: float_win(page) is not None)]
+    PLAN += [lambda page=page: check("%s: Undock is offered" % page, _keep.get("undock_ok")),
+             lambda page=page: check("%s floats in a window of its own" % page, float_win(page) is not None),
+             lambda page=page: check("%s: its tab is gone from the Attribute Manager (%s)" % (page, names("ATTRIBUTES")),
+                                     page not in names("ATTRIBUTES")),
+             lambda: check("the Attribute Manager shows its own page", __import__("blenda4d.tabs").tabs.page(area("ATTRIBUTES")) == "ATTRIBUTES"),
+             lambda page=page: shot("tabm_float_" + page.lower(), float_win(page)), lambda: shot("tabm_float_main_" + page.lower())]
+    PLAN += [lambda page=page: __import__("blenda4d.floating").floating.dock(page),
+             until(lambda page=page: float_win(page) is None and page in names("ATTRIBUTES"))]
+    PLAN += [lambda page=page: check("%s docked: a tab again, shown (%s)" % (page, names("ATTRIBUTES")),
+                                     float_win(page) is None and page in names("ATTRIBUTES")
+                                     and __import__("blenda4d.tabs").tabs.page(area("ATTRIBUTES")) == page)]
+# a floating window closed by hand stays closed: its page is a tab again (the watcher never opens windows by itself)
+PLAN += [undock_page("VARIATIONS"), until(lambda: float_win("VARIATIONS") is not None)]
+PLAN += [lambda: __import__("blenda4d.floating").floating._shut(float_win("VARIATIONS")),   # as its window's close button
+         until(lambda: float_win("VARIATIONS") is None)]
+PLAN += W * 4
+PLAN += [lambda: check("closed by hand: not opened again", float_win("VARIATIONS") is None),
+         lambda: check("closed by hand: Variations is a tab again (%s)" % names("ATTRIBUTES"), "VARIATIONS" in names("ATTRIBUTES"))]
 # New View Window
-PLAN += [lambda: _keep.update(n=len(bpy.context.window_manager.windows)),
-         lambda: bpy.ops.blenda4d.view_window()] + W * 2
-PLAN += [lambda: check("New View Window: a window with a 3D view", len(bpy.context.window_manager.windows) == _keep["n"] + 1 and
-                       bpy.context.window_manager.windows[-1].screen.areas[0].type == "VIEW_3D")] + W * 2
-PLAN += [lambda: shot("tabm_view_window", bpy.context.window_manager.windows[-1])]
+def new_windows():
+    return [x for x in bpy.context.window_manager.windows if x.as_pointer() not in _keep["wins"]]
+
+
+PLAN += [lambda: _keep.update(wins=windows()), lambda: bpy.ops.blenda4d.view_window(), until(lambda: len(new_windows()) == 1)]
+PLAN += [lambda: check("New View Window: one new window, a 3D view", len(new_windows()) == 1 and
+                       new_windows()[0].screen.areas[0].type == "VIEW_3D")] + W[:2]
+PLAN += [lambda: shot("tabm_view_window", new_windows()[0])]
 PLAN += [lambda: open(os.path.join(OUT, "tabm_done.txt"), "w").write("ok"), lambda: None, lambda: bpy.ops.wm.quit_blender()]

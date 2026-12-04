@@ -343,18 +343,24 @@ Joseph: drag one of the Attribute Manager's tabs to the bottom and give it a par
 - Back: drag its tab onto the Attribute Manager's tab row, or **Make Tab** in its grip's or tab's menu.
 - Test: `tools/tests/splitpage_ui.py` (14 checks, real drags).
 
-### A handle on every tab, and the menu icons are grips (tabmenu.py, built 3 December 2026)
+### The menu icon is the page's handle (tabmenu.py, built 3 December 2026)
 
-Joseph: every tab has a ≡ handle. It can be moved along its own row, and a right-click undocks it or moves it.
-The ≡ at the start of a panel's menu row grabs the panel or opens its menu.
-- Every tab (a manager's and the viewport's) draws a ≡ before its name. Drag a tab along its row: over another tab's
-  left half it goes in front, over its right half after (as Cinema 4D does). An upright line shows where. The order is
-  kept on the workspace (`b4d_tab_order`) and through a rebuild.
-- Right-click a tab: **Move Left**, **Move Right**, then whichever fit: **Undock**, **Split Below**, **Own Column**.
-- A manager's ≡ (the start of its menu row) is its grip. A click or right-click opens the grip's menu (Undock, Close,
-  Make Tab, Fill Window). A drag moves the panel.
-- The viewport's ≡ opens the View Panel menu. It has **New View Window** (a 3D view in a window of its own, like Cinema
-  4D's New View Panel), **Four Views** / **One View** and **Fill Window**.
+Joseph: tabs have no ≡ of their own; that is overkill. Each page has one big ≡, at the start of its menu row
+(Attributes: Mode / Edit / User Data; Layers: Layers / Edit / View; Variations: File / View / Changes). Switch to a
+tab and its ≡ is there. Grab it to move that tab; right-click it to undock or move it.
+- Drag a page's ≡ (or the tab itself) along the tab row: over another tab's left half it goes in front, over its right
+  half after (as Cinema 4D does). An upright line shows where. Drop it in the manager's lower part to split it off.
+  The order is kept on the workspace (`b4d_tab_order`) and through a rebuild.
+- A click or right-click on the ≡ opens the grip's menu: Undock, Close, Make Tab, **Move Tab Left**, **Move Tab
+  Right**, **Split Below**, Fill Window. A right-click on a tab opens the same moves for that tab.
+- **Undock** works for the Layers and Variations pages too: the page opens in a small window of its own and its tab
+  leaves the Attribute Manager. Dock or Close in that window makes it a tab again, shown. The Attribute Manager's own
+  page stays in the layout.
+- Floating windows open only when asked for (Undock, a layout or file that has them, a switch of style). A window you
+  close is not opened again: its page goes back to being a tab. The watcher never opens windows by itself, so windows
+  cannot pile up.
+- The viewport's ≡ opens the View Panel menu on release: **New View Window** (a 3D view in a window of its own, like
+  Cinema 4D's New View Panel), **Four Views** / **One View** and **Fill Window**.
 - The right-click is added to the Properties editor's keys too, because Blender's own right-click menu there comes
   first. Anywhere else it goes on to Blender.
 - What Cinema 4D 2027 does, from its manual: a click on the grip gives Undock, Close (when undocked) and Make Tab. A
@@ -363,7 +369,7 @@ The ≡ at the start of a panel's menu row grabs the panel or opens its menu.
   does not describe a ≡ icon or splitting by dropping. Those follow Joseph's wishes.
 - Not built yet: several managers in one floating window, Ctrl/Alt+click on the grip, and floating Object/Attribute
   Managers.
-- Test: `tools/tests/tabmenu_ui.py` (14 checks).
+- Test: `tools/tests/tabmenu_ui.py` (31 checks; it waits on conditions, never on fixed pauses or window counts).
 
 ## Particles (Joseph, 2 December 2026)
 

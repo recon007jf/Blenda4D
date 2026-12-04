@@ -14,12 +14,16 @@ from bpy.app.handlers import persistent
 
 from . import roles
 
-NAMES = ("MATERIALS", "ASSETS")
+PAGES = ("VARIATIONS", "LAYERS")                     # pages of the Attribute Manager: their tab hides while they float
+NAMES = ("MATERIALS", "ASSETS") + PAGES
+LAYERS_FLAGS = ("show_properties_physics", "show_properties_effects")   # a floating Layer Manager's role (roles.py)
 BARS = {"MATERIALS": "MM_BAR", "ASSETS": "AB_BAR"}       # Classic: the manager's bottom strip, an area of its own
 KEY = "b4d_float"                                        # on the workspace: "MATERIALS,ASSETS"
 EVERY = 0.5                                              # seconds between looks at the windows
 _seen = set()                                            # floating managers whose window has been open: gone now, closed
 _opening = set()                                         # a window asked for, not yet dressed
+_restore = set()                                         # windows to open once: newly asked to float (Undock, a layout
+_last = [None]                                           # switched, a file loaded), or the style switched; never otherwise
 
 
 def main_window():
@@ -71,6 +75,12 @@ def undock(window, name):
     ws = window.workspace
     _keep(ws, floating(ws) + [name])
     _seen.discard(name)
+    _restore.add(name)                                   # its window is about to open: not "closed" meanwhile (_look)
+    if name in PAGES:                                    # its tab hides (tabs.draw_title), the manager shows its own page
+        from . import tabs as _t
+        _t.pick(window, "ATTRIBUTES", "ATTRIBUTES")
+        _later(lambda: open_window(name))
+        return True
     if tabs.host_of(window, name):                       # a tab of another manager: its tab goes, the area stays
         tabs.remove(window, name)
         for a in window.screen.areas:
@@ -88,6 +98,12 @@ def dock(name):
     """Back into the layout where it was docked; its window closes."""
     close(name)
     from . import build
+    if name in PAGES:                                    # a tab of the Attribute Manager again, shown
+        main = main_window()
+        if main is not None:
+            from . import tabs
+            tabs.pick(main, "ATTRIBUTES", name)
+        return
 
     def back(tries=[0]):
         main = main_window()
@@ -173,6 +189,8 @@ def open_window(name):
 
 def _dress(win, area, name):
     from . import build, footers
+    if name not in BARS:                                 # a page: no strip of its own
+        return
     if footers.apart():                                  # Classic: the strip is an area of its own, under the manager
         build.lay_out(win, area)
         strip = build.split_now(win, area, "HORIZONTAL", build.px(build.MM_BAR_PX) + build.EDGE, "BOTTOM")
@@ -200,6 +218,8 @@ def _dress(win, area, name):
 def _fits(win, name):
     """Is the window dressed for the style shown now?"""
     from . import footers
+    if name not in BARS:
+        return True
     return bool(roles.areas(win.screen, BARS[name])) == footers.apart()
 
 
@@ -213,39 +233,79 @@ def _watch():
 
 
 def _look():
+    """Close what should not float. Open a window only when asked to once (_restore): a window that is gone for
+    any other reason means the manager no longer floats, so a window that is not found can never be opened again
+    and again."""
     from . import build
     main = main_window()
     if main is None or build.busy():
         return
     want = floating(main.workspace)
+    new = set(want) - (_last[0] if _last[0] is not None else set())   # newly floating: a layout switched (it keeps its
+    _restore.update(new)                                 # arrangement on the same workspace), a file loaded, Undock
+    _last[0] = set(want)
     for name in NAMES:
         if name in _opening:
             continue
         win = window_of(name)
         if win is not None:
+            _restore.discard(name)
             if name not in want:                         # another layout, where it does not float
-                _seen.discard(name)
                 _shut(win)
-            elif not _fits(win, name):                   # the style was switched: opened again, dressed for it
-                _seen.discard(name)
+            elif not _fits(win, name):                   # the style was switched: opened again (once), dressed for it
+                _restore.add(name)
                 _shut(win)
-            else:
-                _seen.add(name)
         elif name in want:
-            if name in _seen or roles.areas(main.screen, name):   # its window was closed, or it is docked after all
-                _seen.discard(name)
-                _keep(main.workspace, [n for n in want if n != name])
-            else:
+            if name in _restore and not roles.areas(main.screen, name):
+                _restore.discard(name)
                 open_window(name)
+            else:                                        # its window was closed, or it is docked after all
+                _keep(main.workspace, [n for n in want if n != name])
 
 
 @persistent
 def _loaded(_dummy):
-    _seen.clear()                                        # the file's own windows: none of them closed by you
+    _seen.clear()
     _opening.clear()
+    _last[0] = None                                      # the file's floating windows open once (_look)
+
+
+def is_floating(where, name):
+    """Is this page floating (its tab hidden in the Attribute Manager)?"""
+    from . import tabs
+    ws = tabs._workspace(where)
+    return ws is not None and name in floating(ws)
+
+
+class _PagePanel(roles.RolePanel):
+    """A floating page: its grip and tab, then the page. Dock or Close (its grip's menu) makes it a tab again."""
+    bl_label = "Page"
+
+    def draw(self, context):
+        from . import style, tabs
+        layout = self.layout
+        if style.is_modern():
+            tabs.draw_title(layout, context, self.role)
+        else:
+            layout.operator("blenda4d.title", text=tabs.TITLES[self.role], depress=True).what = tabs.TITLES[self.role]
+        tabs.draw_page(layout, context, self.role)
+
+
+class BLENDA4D_PT_float_variations(_PagePanel, bpy.types.Panel):
+    role = "VARIATIONS"
+
+
+class BLENDA4D_PT_float_layers(_PagePanel, bpy.types.Panel):
+    role = "LAYERS"
+
+
+_panels = (BLENDA4D_PT_float_variations, BLENDA4D_PT_float_layers)
 
 
 def register():
+    roles.ROLE_FLAGS["LAYERS"] = LAYERS_FLAGS
+    for c in _panels:
+        bpy.utils.register_class(c)
     if _loaded not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_loaded)
     if not bpy.app.timers.is_registered(_watch):
@@ -257,3 +317,6 @@ def unregister():
         bpy.app.timers.unregister(_watch)
     if _loaded in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_loaded)
+    for c in reversed(_panels):
+        bpy.utils.unregister_class(c)
+    roles.ROLE_FLAGS.pop("LAYERS", None)
