@@ -38,7 +38,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | Owner | Left | Earliest done |
 |---|---|---|
 | nothing-hidden | clean-save re-check; constraint rename keeps the tag page | Fri Dec 4 |
-| volume-builder | old volumes keep their settings (Dec 4); defaults vs C4D 2027 help | Sat Dec 5 |
+| volume-builder | core done Dec 4 (f428b0e); folders Sat Dec 5, field masks Sun Dec 6 | Sun Dec 6 |
 | particles | preset batch 2 (9 new, Dec 5); last 9 Looks + thumbnails (Dec 6); tune 10 Looks | Mon Dec 7 |
 | dynamics | Connector (Dec 5); Rope + Belt (Dec 7); Soft Body Target Length + Draw | Tue Dec 8 |
 | modern-ui | waiting for report | - |
