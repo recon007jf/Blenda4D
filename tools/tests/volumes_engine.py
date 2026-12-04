@@ -333,8 +333,8 @@ def test_fog():
     dg = refresh()
     geo = sh.evaluated_get(dg).evaluated_geometry()
     check(geo.volume is not None, "Fog: the Shaper holds a density volume")
-    check(sh.material_slots and sh.material_slots[0].material and sh.material_slots[0].material.name == "Volume Fog",
-          "Fog gets a volume material, so it renders as smoke")
+    check([m.name for m in geo.volume.materials if m] == ["Volume Fog"],
+          "Fog gets a volume material in its nodes, so it renders as smoke")
     deselect()
     sh.select_set(True)
     bpy.context.view_layer.objects.active = sh
@@ -376,7 +376,8 @@ def test_skin():
     v, vol2, faces2 = mesh_of(skin)
     sharp_corner = np.min(np.linalg.norm(v - np.array([1.0, 1.0, 1.0]), axis=1))
     check(faces2 > 0 and abs(vol2 - 8.0) / 8.0 < 0.02, f"Sharp Edges: {vol2:.3f} m³, {faces2} faces")
-    check(sharp_corner < 0.004 < plain_corner, f"Sharp Edges keeps the corner: {plain_corner * 100:.2f} cm -> {sharp_corner * 100:.3f} cm")
+    # (whether the plain mesher rounds this corner depends on float error in the lattice: the cube's faces lie on it)
+    check(sharp_corner < 0.004, f"Sharp Edges keeps the corner: {plain_corner * 100:.2f} cm -> {sharp_corner * 100:.3f} cm")
     # a smooth blend stays smooth with Sharp Edges
     s = prim("sphere", {"sphere.radius": 60.0}, loc=(1.0, 0, 0))
     managers.place([s], sh)

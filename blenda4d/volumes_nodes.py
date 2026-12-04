@@ -18,8 +18,10 @@ the grid once (Field to Grid in Blender).
   nodes, and Reshape works on the values.)
 The Volume Skin turns the Shaper under it into polygons (Grid to Mesh), with Adaptive and a surface threshold; with
 Sharp Edges the Shaper also hands over a thin band of voxels, from which volumes_sharp.py builds a mesh that keeps edges.
-Settings live on the objects (Blender properties) and reach the nodes through drivers; only a change to which objects
-there are, their order, or a mode builds the nodes again."""
+Every setting is an input on the modifier (Ins below): a child's Mode, Blend and radius sit in a panel named after it,
+and every choice is a switch in the nodes, so a file made in Blenda keeps working in plain Blender. Distances are in
+metres. Only a change to which objects there are, or their order, builds the nodes again. (A Cube's Fillet reaches its
+formula through a plain driver on the Cube's own modifier input, which Blender evaluates without Blenda.)"""
 import math
 
 import bpy
@@ -213,6 +215,101 @@ def formula(b, ob, pos):
     return {"cylinder": _cylinder, "capsule": _capsule, "torus": _torus}[k](b, p, half, ax)
 
 
+# --- settings: inputs on the modifier ----------------------------------------------------------------------------
+
+# menus: (label, tip); the first is the default. The labels are what plain Blender's modifier panel shows.
+TYPES = (("SDF", "Each voxel holds how far it is from the surface (Signed Distance Field): for solid shapes"),
+         ("Fog", "Each voxel holds a density from 0 outside to 1 inside: for smoke, clouds and glows"))
+MODES = (("Add", "Joins the object to the volume above it (Union)"),
+         ("Subtract", "Cuts the object out of the volume above it"),
+         ("Intersect", "Keeps only where the object and the volume above it overlap"))
+BLENDS = (("Round", "Rounded over the Blend Radius where the object meets the volume above"),
+          ("Chamfer", "Cut at 45 degrees over the Blend Radius where the object meets the volume above"))
+FILTERS = (("Smooth", "Softens the volume above: rounds edges and melts small details"),
+           ("Reshape", "Grows or shrinks the volume above, or closes gaps and opens thin joins (SDF only)"))
+OPERATORS = (("Mean", "Each voxel takes the average of its neighbours"),
+             ("Median", "Each voxel takes the middle value of its neighbours: keeps edges better"))
+RESHAPES = (("Dilate", "Grows the surface outwards by Offset"), ("Erode", "Shrinks the surface inwards by Offset"),
+            ("Close", "Grows then shrinks by Offset: fills gaps narrower than twice Offset"),
+            ("Open", "Shrinks then grows by Offset: removes joins thinner than twice Offset"))
+POLYS = (("Quads", "Four-sided polygons: clean rows that are easy to edit and subdivide"),
+         ("Triangles", "Every polygon split into triangles: for exports and games"))
+PANEL_KEY = "b4d_panel:"        # tree[PANEL_KEY + panel name] = the object whose settings the panel holds
+
+
+class Ins:
+    """The settings of a tree under construction, as inputs on its modifier: Blender shows and changes them on the
+    modifier panel with or without Blenda. A child's settings sit in a panel named after it."""
+
+    def __init__(self, b, tree):
+        self.b, self.t = b, tree
+        self.gi = b.new("NodeGroupInput")
+        self.panel = None
+        for k in [k for k in tree.keys() if k.startswith(PANEL_KEY)]:
+            del tree[k]
+
+    def open(self, ob):
+        self.panel = self.t.interface.new_panel(ob.name, default_closed=True)
+        self.t[PANEL_KEY + ob.name] = ob
+
+    def close(self):
+        self.panel = None
+
+    def _new(self, name, typ, desc):
+        item = self.t.interface.new_socket(name, in_out="INPUT", socket_type=typ, parent=self.panel)
+        item.description = desc
+        return item
+
+    def _out(self, item):
+        return next(o for o in self.gi.outputs if o.identifier == item.identifier)
+
+    def num(self, name, default, unit="NONE", lo=None, hi=None, desc="", integer=False):
+        item = self._new(name, "NodeSocketInt" if integer else "NodeSocketFloat", desc)
+        if unit != "NONE":
+            item.subtype = unit
+        if lo is not None:
+            item.min_value = lo
+        if hi is not None:
+            item.max_value = hi
+        item.default_value = default
+        return self._out(item)
+
+    def flag(self, name, default, desc=""):
+        item = self._new(name, "NodeSocketBool", desc)
+        item.default_value = default
+        return self._out(item)
+
+    def menu(self, name, choices, desc=""):
+        """-> {label: a boolean, on while that choice is picked}"""
+        item = self._new(name, "NodeSocketMenu", desc)
+        ms = self.b.new("GeometryNodeMenuSwitch", data_type="INT")
+        ms.label = name
+        ms.enum_items.clear()
+        for i, (label, tip) in enumerate(choices):
+            e = ms.enum_items.new(label)
+            e.description = tip
+        for i, s in enumerate(list(ms.inputs)[1:len(choices) + 1]):
+            s.default_value = i
+        self.b.put(ms.inputs[0], self._out(item))
+        return {label: ms.outputs[label] for label, _tip in choices}
+
+
+def _sw(b, cond, yes, no, typ="FLOAT"):
+    """Blender's Switch: only the side picked is worked out."""
+    s = b.new("GeometryNodeSwitch", input_type=typ)
+    b.put(s.inputs["Switch"], cond)
+    b.put(s.inputs["False"], no)
+    b.put(s.inputs["True"], yes)
+    return s.outputs[0]
+
+
+def _or(b, x, y):
+    n = b.new("FunctionNodeBooleanMath", operation="OR")
+    b.put(n.inputs[0], x)
+    b.put(n.inputs[1], y)
+    return n.outputs[0]
+
+
 # --- children that become a grid first ------------------------------------------------------------------------
 
 def _sampled(b, grid, pos):
@@ -222,13 +319,12 @@ def _sampled(b, grid, pos):
     return b.math("DIVIDE", sg.outputs[0], SCALE)
 
 
-def _band(b, voxel, ob):
+def _band(b, voxel, radius):
     """Band depth in voxels: deep enough for the Blend Radius and the sampled band to mesh."""
-    r = _dv(b, ob, "b4d_vc_radius", "var * 0.01")
-    return b.math("ADD", b.math("CEIL", b.math("DIVIDE", r, voxel)), float(MIN_BAND))
+    return b.math("ADD", b.math("CEIL", b.math("DIVIDE", radius, voxel)), float(MIN_BAND))
 
 
-def from_mesh(b, ob, pos, voxel):
+def from_mesh(b, ob, pos, voxel, s):
     oi = b.object_info(ob)
     real = b.new("GeometryNodeRealizeInstances")
     b.put(real.inputs[0], oi.outputs["Geometry"])
@@ -238,7 +334,7 @@ def from_mesh(b, ob, pos, voxel):
     ms = b.new("GeometryNodeMeshToSDFGrid")
     b.put(ms.inputs["Mesh"], tr.outputs[0])
     b.put(ms.inputs["Voxel Size"], b.math("MULTIPLY", voxel, SCALE))
-    b.put(ms.inputs["Band Width"], _band(b, voxel, ob))
+    b.put(ms.inputs["Band Width"], _band(b, voxel, s["radius"]))
     return _sampled(b, ms.outputs[0], pos)
 
 
@@ -253,50 +349,80 @@ def _points_sdf(b, pts, radius, voxel):
     return ps.outputs[0]
 
 
-def from_points(b, ob, pos, voxel):
+def from_points(b, ob, pos, voxel, s):
     """A Particle Group: a ball on every particle, of its own size or of Radius."""
     oi = b.object_info(ob)
-    r = _dv(b, ob, "b4d_vc_point_radius", "var * 0.01")
-    if ob.b4d_vc_use_psize:
-        size = b.new("GeometryNodeInputRadius").outputs[0]
-        r = b.math("MULTIPLY", size, _dv(b, ob, "b4d_vc_psize_scale", "var * 0.01"))
+    own = b.math("MULTIPLY", b.new("GeometryNodeInputRadius").outputs[0], b.math("MULTIPLY", s["psize"], 0.01))
+    r = _sw(b, s["use_psize"], own, s["point_radius"])
     return _sampled(b, _points_sdf(b, oi.outputs["Geometry"], r, voxel), pos)
 
 
-def from_spline(b, ob, pos, voxel):
+def from_spline(b, ob, pos, voxel, s):
     """A spline: balls along it, close enough to read as a tube of Radius."""
     oi = b.object_info(ob)
-    r = _dv(b, ob, "b4d_vc_point_radius", "var * 0.01")
+    r = s["point_radius"]
     cp = b.new("GeometryNodeCurveToPoints", mode="LENGTH")
     b.put(cp.inputs["Curve"], oi.outputs["Geometry"])
     b.put(cp.inputs["Length"], b.math("MAXIMUM", b.math("MULTIPLY", b.math("MINIMUM", r, voxel), 0.5), 1e-4))
     return _sampled(b, _points_sdf(b, cp.outputs["Points"], r, voxel), pos)
 
 
-# --- joining a child to the result so far -------------------------------------------------------------------------
+# --- joining a child to the result so far: one node group, used once per child ------------------------------------
 
-def join_sdf(b, acc, d, mode, shape, k):
-    """acc and d are distances; k the Blend Radius in metres (0: a hard join)."""
-    if acc is None:
-        return d if mode == "ADD" else None
-    if mode == "SUBTRACT":
-        d = b.math("MULTIPLY", d, -1.0)
-    if shape == "CHAMFER":
-        root = math.sqrt(0.5)
-        if mode == "ADD":
-            return b.math("MINIMUM", b.math("MINIMUM", acc, d), b.math("MULTIPLY", b.math("SUBTRACT", b.math("ADD", acc, d), k), root))
-        return b.math("MAXIMUM", b.math("MAXIMUM", acc, d), b.math("MULTIPLY", b.math("ADD", b.math("ADD", acc, d), k), root))
-    return b.math("SMOOTH_MIN" if mode == "ADD" else "SMOOTH_MAX", acc, d, k)
+JOIN = "Blenda Volume Join"
+JOIN_VERSION = 1
 
 
-def join_fog(b, acc, f, mode):
-    if acc is None:
-        return f if mode == "ADD" else None
-    if mode == "ADD":
-        return b.math("MINIMUM", b.math("ADD", acc, f), 1.0)
-    if mode == "SUBTRACT":
-        return b.math("MAXIMUM", b.math("SUBTRACT", acc, f), 0.0)
-    return b.math("MINIMUM", acc, f)
+def join_group():
+    """SDF and Fog, the volume so far and one object's distance in, both volumes joined out. Every choice is a
+    switch, so it is the same in plain Blender."""
+    t = bpy.data.node_groups.get(JOIN)
+    if t is not None and t.get("b4d_version") == JOIN_VERSION:
+        return t
+    if t is None:
+        t = bpy.data.node_groups.new(JOIN, "GeometryNodeTree")
+    t.nodes.clear()
+    t.interface.clear()
+    t["b4d_version"] = JOIN_VERSION
+    t.description = ("Joins one object to the volume above it. SDF: distances (metres), Add takes the nearer, Subtract "
+                     "and Intersect the farther, blended over Blend Radius. Fog: densities from 0 to 1")
+    sock = {}
+    for name, typ, sub in (("SDF", "NodeSocketFloat", "DISTANCE"), ("Fog", "NodeSocketFloat", "FACTOR"),
+                           ("Distance", "NodeSocketFloat", "DISTANCE"), ("Falloff", "NodeSocketFloat", "DISTANCE"),
+                           ("Blend Radius", "NodeSocketFloat", "DISTANCE"), ("On", "NodeSocketBool", None),
+                           ("Subtract", "NodeSocketBool", None), ("Intersect", "NodeSocketBool", None),
+                           ("Chamfer", "NodeSocketBool", None)):
+        it = t.interface.new_socket(name, in_out="INPUT", socket_type=typ)
+        if sub:
+            it.subtype = sub
+        sock[name] = it
+    sock["On"].default_value = True
+    t.interface.new_socket("SDF", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    t.interface.new_socket("Fog", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    b = B(t, bpy.context.scene)
+    gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
+    g = {s.name: s for s in gi.outputs if s.name}
+    acc, d, k = g["SDF"], g["Distance"], g["Blend Radius"]
+    sub, inter, chamfer, on = g["Subtract"], g["Intersect"], g["Chamfer"], g["On"]
+    # SDF
+    dd = _sw(b, sub, b.math("MULTIPLY", d, -1.0), d)
+    root = math.sqrt(0.5)
+    add = _sw(b, chamfer,
+              b.math("MINIMUM", b.math("MINIMUM", acc, d), b.math("MULTIPLY", b.math("SUBTRACT", b.math("ADD", acc, d), k), root)),
+              b.math("SMOOTH_MIN", acc, d, k))
+    cut = _sw(b, chamfer,
+              b.math("MAXIMUM", b.math("MAXIMUM", acc, dd), b.math("MULTIPLY", b.math("ADD", b.math("ADD", acc, dd), k), root)),
+              b.math("SMOOTH_MAX", acc, dd, k))
+    b.put(go.inputs["SDF"], _sw(b, on, _sw(b, _or(b, sub, inter), cut, add), acc))
+    # Fog: the distance becomes a density that rises over Falloff inside the surface
+    acc = g["Fog"]
+    f = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("MULTIPLY", d, -1.0), g["Falloff"]), 0.0), 1.0)
+    res = _sw(b, inter, b.math("MINIMUM", acc, f),
+              _sw(b, sub, b.math("MAXIMUM", b.math("SUBTRACT", acc, f), 0.0), b.math("MINIMUM", b.math("ADD", acc, f), 1.0)))
+    b.put(go.inputs["Fog"], _sw(b, on, res, acc))
+    from .node_arrange import arrange
+    arrange(t)
+    return t
 
 
 # --- the Shaper ---------------------------------------------------------------------------------------------------
@@ -312,39 +438,6 @@ def _to_grid(b, topo, value, background):
     return bg.outputs[0]
 
 
-def _filter(b, grid, flt, pos, voxel, fog, topo, background):
-    """A Volume Filter on the result so far: a value field read from the filtered grid."""
-    before = _read(b, grid, pos)
-    if flt.b4d_vf_type == "SMOOTH":
-        node = b.new("GeometryNodeGridMedian" if flt.b4d_vf_operator == "MEDIAN" else "GeometryNodeGridMean", data_type="FLOAT")
-        b.put(node.inputs["Grid"], grid)
-        b.put(node.inputs["Width"], _dv(b, flt, "b4d_vf_width"))
-        b.put(node.inputs["Iterations"], _dv(b, flt, "b4d_vf_iterations"))
-        after = _read(b, node.outputs[0], pos)
-    else:                                                   # Reshape (SDF): move the surface out or in
-        off = _dv(b, flt, "b4d_vf_offset", "var * 0.01")
-        mode = flt.b4d_vf_reshape
-        if mode in ("DILATE", "ERODE"):
-            after = b.math("SUBTRACT" if mode == "DILATE" else "ADD", before, off)
-        else:                                               # Close: out then in (fills gaps); Open: in then out
-            first = b.math("SUBTRACT" if mode == "CLOSE" else "ADD", before, off)
-            # the moved surface's own distances again: through polygons and back
-            g1 = _to_grid(b, topo, first, background)
-            gm = b.new("GeometryNodeGridToMesh")
-            b.put(gm.inputs["Grid"], g1)
-            gm.inputs["Threshold"].default_value = 0.0          # (its own default is 0.1)
-            back = b.new("GeometryNodeMeshToSDFGrid")
-            tr = b.new("GeometryNodeTransform")
-            b.put(tr.inputs[0], gm.outputs[0])
-            tr.inputs["Scale"].default_value = (SCALE,) * 3
-            b.put(back.inputs["Mesh"], tr.outputs[0])
-            b.put(back.inputs["Voxel Size"], b.math("MULTIPLY", voxel, SCALE))
-            b.put(back.inputs["Band Width"], b.math("ADD", b.math("CEIL", b.math("DIVIDE", off, voxel)), float(MIN_BAND)))
-            after = b.math("ADD" if mode == "CLOSE" else "SUBTRACT", _sampled(b, back.outputs[0], pos), off)
-    strength = _dv(b, flt, "b4d_vf_strength", "var * 0.01")
-    return b.math("ADD", before, b.math("MULTIPLY", b.math("SUBTRACT", after, before), strength))
-
-
 def _read(b, grid, pos):
     sg = b.new("GeometryNodeSampleGrid", data_type="FLOAT")
     b.put(sg.inputs["Grid"], grid)
@@ -352,9 +445,92 @@ def _read(b, grid, pos):
     return sg.outputs[0]
 
 
-def build_shaper(shaper, layers, skin):
-    """layers: [(object, input kind)] in Object Manager order; skin: the Volume Skin above it or None."""
-    name = f"Blenda Volume [{shaper.name}]"
+def _child_panel(ins, o, k):
+    ins.open(o)
+    s = {"on": ins.flag("On", True, "This object takes part in the volume"),
+         "mode": ins.menu("Mode", MODES, "How the object joins the volume above it"),
+         "blend": ins.menu("Blend", BLENDS, "The shape of the blend where it meets the volume above (SDF)"),
+         "radius": ins.num("Blend Radius", 0.0, "DISTANCE", 0.0, desc="How far the blend reaches: 0 is a hard edge (SDF)")}
+    if k in ("spline", "points"):
+        s["point_radius"] = ins.num("Radius", 0.1, "DISTANCE", 0.0, desc="The radius of the tube or the ball each point becomes")
+    if k == "points":
+        s["use_psize"] = ins.flag("Use Particle Size", False, "Each ball takes its particle's own radius instead of Radius")
+        s["psize"] = ins.num("Size", 100.0, "PERCENTAGE", 0.0, desc="The balls' size against each particle's own radius")
+    ins.close()
+    return s
+
+
+def _filter_panel(ins, o):
+    ins.open(o)
+    s = {"on": ins.flag("On", True, "The filter acts"),
+         "type": ins.menu("Filter", FILTERS),
+         "strength": ins.num("Strength", 100.0, "PERCENTAGE", 0.0, 100.0, "How much of the filter's change is used"),
+         "operator": ins.menu("Operator", OPERATORS, "Smooth: how the neighbours are combined"),
+         "width": ins.num("Voxel Distance", 1, lo=1, desc="Smooth: how many voxels away the neighbours reach", integer=True),
+         "iterations": ins.num("Iterations", 1, lo=1, desc="Smooth: how many times it runs", integer=True),
+         "reshape": ins.menu("Mode", RESHAPES, "Reshape: how the surface moves"),
+         "offset": ins.num("Offset", 0.05, "DISTANCE", 0.0, desc="Reshape: how far the surface moves")}
+    ins.close()
+    return s
+
+
+def _filter(b, s, acc, fog, pos, voxel, topo):
+    """A Volume Filter on the result so far: a value field read from the filtered grid. fog: the Fog volume (Smooth
+    only), else the SDF one."""
+    background = 0.0 if fog else FAR
+    grid = _to_grid(b, topo, acc, background)
+    before = _read(b, grid, pos)
+    smooth = []
+    for typ in ("GeometryNodeGridMean", "GeometryNodeGridMedian"):
+        node = b.new(typ, data_type="FLOAT")
+        b.put(node.inputs["Grid"], grid)
+        b.put(node.inputs["Width"], s["width"])
+        b.put(node.inputs["Iterations"], s["iterations"])
+        smooth.append(_read(b, node.outputs[0], pos))
+    after = _sw(b, s["operator"]["Median"], smooth[1], smooth[0])
+    if fog:
+        after = _sw(b, s["type"]["Reshape"], before, after)
+    else:                                                   # Reshape: move the surface out or in
+        off, rs = s["offset"], s["reshape"]
+        out_in = _sw(b, rs["Erode"], b.math("ADD", before, off), b.math("SUBTRACT", before, off))
+        # Close: out then in (fills gaps); Open: in then out. The moved surface's own distances again: through polygons
+        first = _sw(b, rs["Close"], b.math("SUBTRACT", before, off), b.math("ADD", before, off))
+        gm = b.new("GeometryNodeGridToMesh")
+        b.put(gm.inputs["Grid"], _to_grid(b, topo, first, background))
+        gm.inputs["Threshold"].default_value = 0.0          # (its own default is 0.1)
+        tr = b.new("GeometryNodeTransform")
+        b.put(tr.inputs[0], gm.outputs[0])
+        tr.inputs["Scale"].default_value = (SCALE,) * 3
+        back = b.new("GeometryNodeMeshToSDFGrid")
+        b.put(back.inputs["Mesh"], tr.outputs[0])
+        b.put(back.inputs["Voxel Size"], b.math("MULTIPLY", voxel, SCALE))
+        b.put(back.inputs["Band Width"], _band(b, voxel, off))
+        again = _sampled(b, back.outputs[0], pos)
+        twice = _sw(b, rs["Close"], b.math("ADD", again, off), b.math("SUBTRACT", again, off))
+        reshaped = _sw(b, _or(b, rs["Close"], rs["Open"]), twice, out_in)
+        after = _sw(b, s["type"]["Reshape"], reshaped, after)
+    mixed = b.math("ADD", before, b.math("MULTIPLY", b.math("SUBTRACT", after, before), b.math("MULTIPLY", s["strength"], 0.01)))
+    return _sw(b, s["on"], mixed, acc)
+
+
+def fog_material():
+    """Fog renders as smoke: a volume material, set on the grid in the nodes."""
+    name = "Volume Fog"
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        for n in list(nt.nodes):
+            if n.type != "OUTPUT_MATERIAL":
+                nt.nodes.remove(n)
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        pv = nt.nodes.new("ShaderNodeVolumePrincipled")
+        nt.links.new(pv.outputs[0], out.inputs["Volume"])
+    return mat
+
+
+def _new_tree(name, owner):
     tree = bpy.data.node_groups.get(name)
     if tree is None:
         tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
@@ -363,27 +539,46 @@ def build_shaper(shaper, layers, skin):
     tree.is_modifier = True
     tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    tree["b4d_owner"] = shaper.name
+    tree["b4d_owner"] = owner.name
+    return tree
+
+
+def build_shaper(shaper, layers, skin):
+    """layers: [(object, input kind)] in Object Manager order; skin: the Volume Skin above it or None."""
+    tree = _new_tree(f"Blenda Volume [{shaper.name}]", shaper)
+    tree.description = ("Volume Shaper: melts the objects in its panels into one volume, each joined to those above it. "
+                        "Distances in metres")
     b = B(tree, bpy.context.scene)
     go = b.new("NodeGroupOutput")
-    fog = shaper.b4d_vs_type == "FOG"
-    voxel_set = _dv(b, shaper, "b4d_vs_voxel", "max(var, 0.05) * 0.01")
-    objs = [o for o, k in layers if k not in ("filter", None)]
+    ins = Ins(b, tree)
+    fog = ins.menu("Volume Type", TYPES, "SDF keeps a surface; Fog keeps a density that renders as smoke")["Fog"]
+    voxel_set = b.math("MAXIMUM", ins.num("Voxel Size", 0.05, "DISTANCE", 0.0005,
+                                          desc="The size of each voxel: smaller is finer and slower. Past 400 voxels "
+                                               "along the longest side the voxels grow, so nothing can hang"), 0.0005)
+    falloff_set = ins.num("Falloff", 0.1, "DISTANCE", 0.0, desc="Fog: how far in from the surface the density rises from 0 to 1")
+    panels = []
+    for o, k in layers:
+        if k is not None:
+            panels.append((o, k, _filter_panel(ins, o) if k == "filter" else _child_panel(ins, o, k)))
+    objs = [(o, s) for o, k, s in panels if k != "filter"]
     if not objs:
         b.put(go.inputs[0], _empty(b))
+        from .node_arrange import arrange
+        arrange(tree)
         return tree
-    # the box: every child's extent, grown by the deepest blend or ball and a few voxels
+    # the box: every child's extent, grown by the deepest blend or ball, by what the filters can grow it, and a few voxels
     join = b.new("GeometryNodeJoinGeometry")
-    margin = 0.0
-    for o in reversed(objs):
+    margin = _sw(b, fog, falloff_set, 0.0)
+    for o, s in reversed(objs):
         oi = b.object_info(o)
         real = b.new("GeometryNodeRealizeInstances")
         b.put(real.inputs[0], oi.outputs["Geometry"])
         b.put(join.inputs[0], real.outputs[0])
-        margin = b.math("MAXIMUM", margin, b.math("ADD", _dv(b, o, "b4d_vc_radius", "var * 0.01"),
-                                                   _dv(b, o, "b4d_vc_point_radius", "var * 0.01")))
-    if fog:
-        margin = b.math("ADD", margin, _dv(b, shaper, "b4d_vs_falloff", "var * 0.01"))
+        reach = b.math("ADD", s["radius"], s["point_radius"]) if "point_radius" in s else s["radius"]
+        margin = b.math("MAXIMUM", margin, reach)
+    for o, k, s in panels:
+        if k == "filter":
+            margin = b.math("ADD", margin, s["offset"])
     bb = b.new("GeometryNodeBoundBox")
     b.put(bb.inputs[0], join.outputs[0])
     size = b.vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"])
@@ -405,53 +600,46 @@ def build_shaper(shaper, layers, skin):
     b.put(topo.inputs["Bounds Max"], b.vmath("ADD", lo, b.vmath("SCALE", b.xyz(*res), scale=voxel)))
     topology = topo.outputs[0]
     pos = b.new("GeometryNodeInputPosition").outputs[0]
-    background = 0.0 if fog else FAR
-    acc = None
-    falloff = b.math("MAXIMUM", _dv(b, shaper, "b4d_vs_falloff", "var * 0.01"), voxel) if fog else None
-    for o, k in layers:
-        if k is None:
-            continue
+    falloff = b.math("MAXIMUM", falloff_set, voxel)
+    jg = join_group()
+    sdf, dens = FAR, 0.0                                    # nothing yet: far outside, no density
+    for o, k, s in panels:
         if k == "filter":
-            if acc is None or (fog and o.b4d_vf_type != "SMOOTH"):
-                continue
-            grid = _to_grid(b, topology, acc, background)
-            acc = _filter(b, grid, o, pos, voxel, fog, topology, background)
+            sdf = _filter(b, s, sdf, False, pos, voxel, topology)
+            dens = _filter(b, s, dens, True, pos, voxel, topology)
             continue
-        d = {"formula": lambda: formula(b, o, pos), "mesh": lambda: from_mesh(b, o, pos, voxel),
-             "points": lambda: from_points(b, o, pos, voxel), "spline": lambda: from_spline(b, o, pos, voxel)}[k]()
-        mode = o.b4d_vc_mode
-        if fog:
-            f = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("MULTIPLY", d, -1.0), falloff), 0.0), 1.0)
-            acc = join_fog(b, acc, f, mode)
-        else:
-            acc = join_sdf(b, acc, d, mode, o.b4d_vc_shape, _dv(b, o, "b4d_vc_radius", "var * 0.01"))
-    if acc is None:
-        b.put(go.inputs[0], _empty(b))
-        return tree
-    grid = _to_grid(b, topology, acc, background)
-    out = []
-    if skin is not None or fog:                              # the grid itself: the Skin reads it, Fog renders it
-        vol = b.new("GeometryNodeStoreNamedGrid", data_type="FLOAT")
-        vol.inputs["Name"].default_value = "density" if fog else "sdf"
-        b.put(vol.inputs["Grid"], grid)
-        out.append(vol.outputs[0])
-    if skin is None and not fog:                             # on its own: the surface, in the viewport only
+        d = {"formula": lambda: formula(b, o, pos), "mesh": lambda: from_mesh(b, o, pos, voxel, s),
+             "points": lambda: from_points(b, o, pos, voxel, s), "spline": lambda: from_spline(b, o, pos, voxel, s)}[k]()
+        node = b.new("GeometryNodeGroup")
+        node.node_tree = jg
+        node.label = o.name
+        for name, v in (("SDF", sdf), ("Fog", dens), ("Distance", d), ("Falloff", falloff), ("Blend Radius", s["radius"]),
+                        ("On", s["on"]), ("Subtract", s["mode"]["Subtract"]), ("Intersect", s["mode"]["Intersect"]),
+                        ("Chamfer", s["blend"]["Chamfer"])):
+            b.put(node.inputs[name], v)
+        sdf, dens = node.outputs["SDF"], node.outputs["Fog"]
+    grid = _to_grid(b, topology, _sw(b, fog, dens, sdf), _sw(b, fog, 0.0, FAR))
+    vol = b.new("GeometryNodeStoreNamedGrid", data_type="FLOAT")
+    b.put(vol.inputs["Name"], _sw(b, fog, "density", "sdf", "STRING"))
+    b.put(vol.inputs["Grid"], grid)
+    sm = b.new("GeometryNodeSetMaterial")
+    b.put(sm.inputs["Geometry"], vol.outputs[0])
+    sm.inputs["Material"].default_value = fog_material()
+    volume = _sw(b, fog, sm.outputs[0], vol.outputs[0], "GEOMETRY")
+    if skin is None:                                         # on its own: Fog renders; SDF shows its surface in the viewport only
         gm = b.new("GeometryNodeGridToMesh")
         b.put(gm.inputs["Grid"], grid)
         gm.inputs["Threshold"].default_value = 0.0
-        sw = b.new("GeometryNodeSwitch", input_type="GEOMETRY")
-        b.put(sw.inputs["Switch"], b.new("GeometryNodeIsViewport").outputs[0])
-        b.put(sw.inputs["True"], gm.outputs[0])
-        out.append(sw.outputs[0])
-    if skin is not None and skin.b4d_vm_sharp and not fog:   # Sharp Edges: the voxels near the surface, for volumes_sharp
-        out.append(_band_points(b, grid, voxel))
-    if len(out) == 1:
-        b.put(go.inputs[0], out[0])
-    else:
+        preview = _sw(b, b.new("GeometryNodeIsViewport").outputs[0], gm.outputs[0], _empty(b), "GEOMETRY")
+        out = _sw(b, fog, volume, preview, "GEOMETRY")
+    elif skin.b4d_vm_sharp:                                  # Sharp Edges: the voxels near the surface too, for volumes_sharp
         j = b.new("GeometryNodeJoinGeometry")
-        for g in out:
-            b.put(j.inputs[0], g)
-        b.put(go.inputs[0], j.outputs[0])
+        b.put(j.inputs[0], volume)
+        b.put(j.inputs[0], _sw(b, fog, _empty(b), _band_points(b, grid, voxel), "GEOMETRY"))
+        out = j.outputs[0]
+    else:                                                    # the grid itself: the Skin reads it
+        out = volume
+    b.put(go.inputs[0], out)
     from .node_arrange import arrange
     arrange(tree)
     return tree
@@ -488,55 +676,69 @@ def _empty(b):
 # --- the Skin -----------------------------------------------------------------------------------------------------
 
 def build_skin(skin, shaper):
-    name = f"Blenda Volume Skin [{skin.name}]"
-    tree = bpy.data.node_groups.get(name)
-    if tree is None:
-        tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
-    tree.nodes.clear()
-    tree.interface.clear()
-    tree.is_modifier = True
-    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    tree["b4d_owner"] = skin.name
+    tree = _new_tree(f"Blenda Volume Skin [{skin.name}]", skin)
+    tree.description = "Volume Skin: turns the Volume Shaper's grid into polygons"
     b = B(tree, bpy.context.scene)
-    gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
+    go = b.new("NodeGroupOutput")
+    ins = Ins(b, tree)
+    tris = ins.menu("Polygons", POLYS, "Which polygons the surface is made of")["Triangles"]
+    absolute = ins.flag("Use Absolute Value", False, "Place the surface at Surface Distance (SDF) or Surface Density (Fog)")
+    pct = ins.num("Voxel Range Threshold", 50.0, "PERCENTAGE", 0.0, 100.0,
+                  "Where the surface is made: SDF 0 % is the innermost voxels, 50 % the surface, 100 % the outermost; "
+                  "Fog: the density the surface sits at")
+    surf_d = ins.num("Surface Distance", 0.0, "DISTANCE", desc="SDF with Use Absolute Value: how far from the surface "
+                                                               "the polygons are made, negative inside")
+    surf_f = ins.num("Surface Density", 0.0, "PERCENTAGE", desc="Fog with Use Absolute Value: the density the surface sits at")
+    adaptive = b.math("MULTIPLY", ins.num("Adaptive", 0.0, "PERCENTAGE", 0.0, 100.0,
+                                          "Fewer polygons where the surface is flat: 0 keeps every one"), 0.01)
+    sharp = ins.flag("Sharp Edges", False, "Keeps corners and edges crisp (made by Blenda: plain Blender keeps the "
+                                           "last result)")
+    ins.num("Edge Detection", 95.0, "PERCENTAGE", 0.0, 100.0, "Sharp Edges: higher finds weaker edges, lower smooths noise")
     if shaper is None:
         b.put(go.inputs[0], _empty(b))
         return tree
-    fog = shaper.b4d_vs_type == "FOG"
-    if skin.b4d_vm_sharp and not fog:                       # the mesh volumes_sharp.py writes into the Skin itself
-        out = gi.outputs[0]
-    else:
-        oi = b.object_info(shaper)
-        gg = b.new("GeometryNodeGetNamedGrid", data_type="FLOAT")
-        b.put(gg.inputs[0], oi.outputs["Geometry"])
-        gg.inputs["Name"].default_value = "density" if fog else "sdf"
-        grid = next(s for s in gg.outputs if s.type != "GEOMETRY")
-        voxel = _dv(b, shaper, "b4d_vs_voxel", "max(var, 0.05) * 0.01")
-        if fog:
-            # densities rise inwards: the surface sits at Voxel Range Threshold of the way from empty to full
-            thr = _dv(b, skin, "b4d_vm_threshold", "var * 0.01")
-            if skin.b4d_vm_absolute:
-                thr = _dv(b, skin, "b4d_vm_surface", "var * 0.01")
-            # Grid to Mesh wants values that fall inwards: read the density back negated
-            f = b.new("GeometryNodeFieldToGrid", data_type="FLOAT")
-            f.grid_items.new("FLOAT", "Value")
-            b.put(f.inputs[0], grid)
-            b.put(f.inputs[1], b.math("SUBTRACT", thr, _read(b, grid, b.new("GeometryNodeInputPosition").outputs[0])))
-            grid, thr = f.outputs[0], 0.0
-        elif skin.b4d_vm_absolute:
-            thr = _dv(b, skin, "b4d_vm_surface", "var * 0.01")
-        else:                                               # 0 %: the innermost voxels, 50 %: the surface, 100 %: outermost
-            thr = b.math("MULTIPLY", _dv(b, skin, "b4d_vm_threshold", "(var - 50.0) / 50.0"), b.math("MULTIPLY", voxel, 3.0))
-        gm = b.new("GeometryNodeGridToMesh")
-        b.put(gm.inputs["Grid"], grid)
-        b.put(gm.inputs["Threshold"], thr)
-        b.put(gm.inputs["Adaptivity"], _dv(b, skin, "b4d_vm_adaptive", "var * 0.01"))
-        out = gm.outputs[0]
-    if skin.b4d_vm_polys == "TRIS":
-        tri = b.new("GeometryNodeTriangulate")
-        b.put(tri.inputs[0], out)
-        out = tri.outputs[0]
+    oi = b.object_info(shaper)
+    # SDF: the surface at a distance; the voxel size from the grid itself
+    gs = b.new("GeometryNodeGetNamedGrid", data_type="FLOAT")
+    b.put(gs.inputs[0], oi.outputs["Geometry"])
+    gs.inputs["Name"].default_value = "sdf"
+    grid = next(s for s in gs.outputs if s.type != "GEOMETRY")
+    info = b.new("GeometryNodeGridInfo", data_type="FLOAT")
+    b.put(info.inputs[0], grid)
+    st = b.new("FunctionNodeSeparateTransform")
+    b.put(st.inputs[0], info.outputs["Transform"])
+    voxel = b.math("ABSOLUTE", _sep(b, st.outputs["Scale"])[0])
+    # 0 %: the innermost voxels, 50 %: the surface, 100 %: the outermost
+    rel = b.math("MULTIPLY", b.math("DIVIDE", b.math("SUBTRACT", pct, 50.0), 50.0), b.math("MULTIPLY", voxel, 3.0))
+    m_sdf = b.new("GeometryNodeGridToMesh")
+    b.put(m_sdf.inputs["Grid"], grid)
+    b.put(m_sdf.inputs["Threshold"], _sw(b, absolute, surf_d, rel))
+    b.put(m_sdf.inputs["Adaptivity"], adaptive)
+    # Fog: densities rise inwards; Grid to Mesh wants values that fall inwards, so the density is read back negated
+    gf = b.new("GeometryNodeGetNamedGrid", data_type="FLOAT")
+    b.put(gf.inputs[0], oi.outputs["Geometry"])
+    gf.inputs["Name"].default_value = "density"
+    dens = next(s for s in gf.outputs if s.type != "GEOMETRY")
+    thr = b.math("MULTIPLY", _sw(b, absolute, surf_f, pct), 0.01)
+    f = b.new("GeometryNodeFieldToGrid", data_type="FLOAT")
+    f.grid_items.new("FLOAT", "Value")
+    b.put(f.inputs[0], dens)
+    b.put(f.inputs[1], b.math("SUBTRACT", thr, _read(b, dens, b.new("GeometryNodeInputPosition").outputs[0])))
+    m_fog = b.new("GeometryNodeGridToMesh")
+    b.put(m_fog.inputs["Grid"], f.outputs[0])
+    m_fog.inputs["Threshold"].default_value = 0.0
+    b.put(m_fog.inputs["Adaptivity"], adaptive)
+    both = b.new("GeometryNodeJoinGeometry")                # only one of the two grids is there
+    b.put(both.inputs[0], m_sdf.outputs[0])
+    b.put(both.inputs[0], m_fog.outputs[0])
+    # Sharp Edges: the mesh volumes_sharp.py writes into the Skin itself (SDF; Fog keeps the plain mesher)
+    kept = b.new("GeometryNodeJoinGeometry")
+    b.put(kept.inputs[0], ins.gi.outputs[0])
+    b.put(kept.inputs[0], m_fog.outputs[0])
+    out = _sw(b, sharp, kept.outputs[0], both.outputs[0], "GEOMETRY")
+    tri = b.new("GeometryNodeTriangulate")
+    b.put(tri.inputs[0], out)
+    out = _sw(b, tris, tri.outputs[0], out, "GEOMETRY")
     from .primitives import _phong
     out = _phong(tree, out)
     b.put(go.inputs[0], out)

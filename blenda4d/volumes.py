@@ -9,7 +9,9 @@ How it works, as motion designers expect it:
 - On its own an SDF Shaper shows its surface in the viewport only. Put it under a Volume Skin to get polygons that
   render: Adaptive thins them out, Voxel Range Threshold moves the surface in or out, Sharp Edges keeps corners crisp.
 - A Volume Filter under the Shaper changes everything above it: Smooth, or Reshape (Dilate, Erode, Close, Open).
-The nodes are in volumes_nodes.py; sync() builds them again only when the objects, their order or a mode changes."""
+The nodes are in volumes_nodes.py. Every setting is an input on the Shaper's or the Skin's modifier (a child's in a panel
+named after it), so plain Blender shows and changes them too; the properties here only read and write those inputs.
+sync() builds the nodes again only when the objects or their order change."""
 import bpy
 
 from . import kinds
@@ -36,13 +38,11 @@ def enabled(ob):
 
 
 def layers_of(shaper):
-    """[(object, input kind)] under the Shaper, top to bottom; switched-off ones left out."""
+    """[(object, input kind)] under the Shaper, top to bottom (its On switch is an input of its own: it stays)."""
     from .generators import kids_of
     out = []
     for o in kids_of(shaper):
-        if not enabled(o) or not o.b4d_vc_on and kind(o) != FILTER:
-            continue
-        if kind(o) == FILTER and not o.b4d_vf_on:
+        if not enabled(o):
             continue
         k = vn.input_kind(o)
         if k is not None:
@@ -60,39 +60,89 @@ def shaper_of(skin):
     return next((o for o in kids_of(skin) if kind(o) == SHAPER and enabled(o)), None)
 
 
-# --- settings ------------------------------------------------------------------------------------------------------
+# --- settings: read and written on the modifiers' inputs ------------------------------------------------------------
 
-def _live(self, context):
-    """A changed value reaches the nodes through its driver."""
-    for o in context.scene.objects:
-        if kind(o) in (SHAPER, SKIN):
-            o.update_tag()
+# property: (where, input name, cm per unit). where: "own" (the object's own modifier) or "shaper" (its Shaper's modifier,
+# in the panel named after it). Distances are metres on the modifier and cm here; enums are the menus' labels.
+SOCKETS = {
+    "b4d_vs_type": ("own", "Volume Type", None), "b4d_vs_voxel": ("own", "Voxel Size", 100.0),
+    "b4d_vs_falloff": ("own", "Falloff", 100.0),
+    "b4d_vc_on": ("shaper", "On", None), "b4d_vc_mode": ("shaper", "Mode", None), "b4d_vc_shape": ("shaper", "Blend", None),
+    "b4d_vc_radius": ("shaper", "Blend Radius", 100.0), "b4d_vc_point_radius": ("shaper", "Radius", 100.0),
+    "b4d_vc_use_psize": ("shaper", "Use Particle Size", None), "b4d_vc_psize_scale": ("shaper", "Size", None),
+    "b4d_vf_on": ("shaper", "On", None), "b4d_vf_type": ("shaper", "Filter", None),
+    "b4d_vf_operator": ("shaper", "Operator", None), "b4d_vf_width": ("shaper", "Voxel Distance", None),
+    "b4d_vf_iterations": ("shaper", "Iterations", None), "b4d_vf_reshape": ("shaper", "Mode", None),
+    "b4d_vf_offset": ("shaper", "Offset", 100.0), "b4d_vf_strength": ("shaper", "Strength", None),
+    "b4d_vm_threshold": ("own", "Voxel Range Threshold", None), "b4d_vm_absolute": ("own", "Use Absolute Value", None),
+    "b4d_vm_surface": ("own", "Surface Distance", 100.0), "b4d_vm_adaptive": ("own", "Adaptive", None),
+    "b4d_vm_sharp": ("own", "Sharp Edges", None), "b4d_vm_sharpness": ("own", "Edge Detection", None),
+    "b4d_vm_polys": ("own", "Polygons", None)}
 
 
-def _rebuild(self, context):
-    sync(context.scene)
+def _slot(ob, prop):
+    """(holder of the value, its scale) of a setting on a modifier input, or (None, scale)."""
+    where, name, scale = SOCKETS[prop]
+    if prop == "b4d_vm_surface":
+        sh = shaper_of(ob)
+        if sh is not None and sh.b4d_vs_type == "FOG":
+            name, scale = "Surface Density", None
+    holder = ob if where == "own" else ob.parent
+    mod = holder.modifiers.get(MOD) if holder is not None else None
+    tree = mod.node_group if mod is not None else None
+    if tree is None:
+        return None, scale
+    panel = None
+    if where == "shaper":
+        panel = next((k[len(vn.PANEL_KEY):] for k in tree.keys() if k.startswith(vn.PANEL_KEY) and tree[k] == ob), None)
+        if panel is None:
+            return None, scale
+    for it in tree.interface.items_tree:
+        if it.item_type == "SOCKET" and it.in_out == "INPUT" and it.name == name:
+            if (it.parent.name or None) == panel:
+                return getattr(mod.properties.inputs, it.identifier, None), scale
+    return None, scale
 
 
-PROPS = ("b4d_vs_type", "b4d_vs_voxel", "b4d_vs_falloff", "b4d_vs_pick", "b4d_vs_show_inputs",
-         "b4d_vc_on", "b4d_vc_mode", "b4d_vc_shape", "b4d_vc_radius", "b4d_vc_point_radius", "b4d_vc_use_psize", "b4d_vc_psize_scale",
-         "b4d_vf_on", "b4d_vf_type", "b4d_vf_operator", "b4d_vf_width", "b4d_vf_iterations", "b4d_vf_reshape", "b4d_vf_offset",
-         "b4d_vf_strength",
-         "b4d_vm_threshold", "b4d_vm_absolute", "b4d_vm_surface", "b4d_vm_adaptive", "b4d_vm_sharp", "b4d_vm_sharpness", "b4d_vm_polys")
+def _proxy(prop, default, items=None):
+    def get(self):
+        slot, scale = _slot(self, prop)
+        if slot is None:
+            return default
+        v = slot.value
+        if items:
+            names = [i[1] for i in items]
+            return names.index(v) if v in names else 0
+        return v * scale if scale else v
+
+    def set(self, value):
+        slot, scale = _slot(self, prop)
+        if slot is None:
+            return
+        slot.value = items[value][1] if items else (value / scale if scale else value)
+        slot.id_data.update_tag()                           # (a value set from Python does not tag its object)
+    return dict(get=get, set=set)
+
+
+def _enum(prop, name, items, desc=""):
+    return bpy.props.EnumProperty(name=name, items=[(i[0], i[1], i[2], n) for n, i in enumerate(items)], description=desc,
+                                  **_proxy(prop, 0, items))
+
+
+PROPS = tuple(SOCKETS) + ("b4d_vs_pick", "b4d_vs_show_inputs")
 
 
 def _props():
     O, P = bpy.types.Object, bpy.props
-    live, rb = dict(update=_live), dict(update=_rebuild)
     # Shaper
-    O.b4d_vs_type = P.EnumProperty(name="Volume Type", items=[
+    O.b4d_vs_type = _enum("b4d_vs_type", "Volume Type", [
         ("SDF", "SDF", "Each voxel holds how far it is from the surface (Signed Distance Field): for solid shapes, "
                        "joined, cut and blended"),
-        ("FOG", "Fog", "Each voxel holds a density from 0 outside to 1 inside: for smoke, clouds and glows")], default="SDF",
-        update=lambda self, context: _with_fog(self, context))
-    O.b4d_vs_voxel = P.FloatProperty(name="Voxel Size", default=5.0, min=0.05, soft_min=0.5, soft_max=50.0, **live,
+        ("FOG", "Fog", "Each voxel holds a density from 0 outside to 1 inside: for smoke, clouds and glows")])
+    O.b4d_vs_voxel = P.FloatProperty(name="Voxel Size", min=0.05, soft_min=0.5, soft_max=50.0, **_proxy("b4d_vs_voxel", 5.0),
                                      description="The size of each voxel in cm: smaller is finer and slower. Past 400 "
                                                  "voxels along the longest side the voxels grow, so nothing can hang")
-    O.b4d_vs_falloff = P.FloatProperty(name="Falloff", default=10.0, min=0.0, soft_max=200.0, **live,
+    O.b4d_vs_falloff = P.FloatProperty(name="Falloff", min=0.0, soft_max=200.0, **_proxy("b4d_vs_falloff", 10.0),
                                        description="Fog: how far in from the surface (cm) the density rises from 0 to 1")
     O.b4d_vs_show_inputs = P.BoolProperty(
         name="Show Input Objects", default=False, update=lambda self, context: sync(context.scene),
@@ -100,92 +150,139 @@ def _props():
                     "only while it is selected")
     O.b4d_vs_pick = P.StringProperty(name="Picked", description="The object whose volume settings show below the list")
     # each object under a Shaper
-    O.b4d_vc_on = P.BoolProperty(name="On", default=True, description="This object takes part in its Volume Shaper", **rb)
-    O.b4d_vc_mode = P.EnumProperty(name="Mode", items=[
+    O.b4d_vc_on = P.BoolProperty(name="On", description="This object takes part in its Volume Shaper", **_proxy("b4d_vc_on", True))
+    O.b4d_vc_mode = _enum("b4d_vc_mode", "Mode", [
         ("ADD", "Add", "Joins the object to the volume above it (Union)"),
         ("SUBTRACT", "Subtract", "Cuts the object out of the volume above it"),
-        ("INTERSECT", "Intersect", "Keeps only where the object and the volume above it overlap")], default="ADD", **rb)
-    O.b4d_vc_shape = P.EnumProperty(name="Blend", items=[
+        ("INTERSECT", "Intersect", "Keeps only where the object and the volume above it overlap")])
+    O.b4d_vc_shape = _enum("b4d_vc_shape", "Blend", [
         ("ROUND", "Round", "Where the object meets the volume above, it is rounded over the Blend Radius"),
-        ("CHAMFER", "Chamfer", "Where the object meets the volume above, it is cut at 45 degrees over the Blend Radius")],
-        default="ROUND", **rb)
-    O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", default=0.0, min=0.0, soft_max=200.0, **live,
+        ("CHAMFER", "Chamfer", "Where the object meets the volume above, it is cut at 45 degrees over the Blend Radius")])
+    O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_radius", 0.0),
                                       description="How far (cm) the blend reaches where this object meets the volume above it: 0 is a hard edge")
-    O.b4d_vc_point_radius = P.FloatProperty(name="Radius", default=10.0, min=0.0, soft_max=200.0, **live,
+    O.b4d_vc_point_radius = P.FloatProperty(name="Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_point_radius", 10.0),
                                             description="Splines and particles: the radius (cm) of the tube or the ball each one becomes")
-    O.b4d_vc_use_psize = P.BoolProperty(name="Use Particle Size", default=False, **rb,
+    O.b4d_vc_use_psize = P.BoolProperty(name="Use Particle Size", **_proxy("b4d_vc_use_psize", False),
                                         description="Particles: each ball takes its particle's own radius instead of Radius")
-    O.b4d_vc_psize_scale = P.FloatProperty(name="Size", default=100.0, min=0.0, soft_max=1000.0, subtype="PERCENTAGE", **live,
+    O.b4d_vc_psize_scale = P.FloatProperty(name="Size", min=0.0, soft_max=1000.0, subtype="PERCENTAGE",
+                                           **_proxy("b4d_vc_psize_scale", 100.0),
                                            description="Particles: the balls' size against each particle's own radius")
     # Volume Filter
-    O.b4d_vf_on = P.BoolProperty(name="On", default=True, **rb, description="The filter acts")
-    O.b4d_vf_type = P.EnumProperty(name="Filter", items=[
+    O.b4d_vf_on = P.BoolProperty(name="On", description="The filter acts", **_proxy("b4d_vf_on", True))
+    O.b4d_vf_type = _enum("b4d_vf_type", "Filter", [
         ("SMOOTH", "Smooth", "Softens the volume above: rounds edges and melts small details"),
-        ("RESHAPE", "Reshape", "Grows or shrinks the volume above, or closes gaps and opens thin joins")], default="SMOOTH", **rb)
-    O.b4d_vf_operator = P.EnumProperty(name="Operator", items=[
+        ("RESHAPE", "Reshape", "Grows or shrinks the volume above, or closes gaps and opens thin joins")])
+    O.b4d_vf_operator = _enum("b4d_vf_operator", "Operator", [
         ("MEAN", "Mean", "Each voxel takes the average of its neighbours (Mean in Blender)"),
-        ("MEDIAN", "Median", "Each voxel takes the middle value of its neighbours: keeps edges better (Median in Blender)")],
-        default="MEAN", **rb)
-    O.b4d_vf_width = P.IntProperty(name="Voxel Distance", default=1, min=1, soft_max=8, **live,
+        ("MEDIAN", "Median", "Each voxel takes the middle value of its neighbours: keeps edges better (Median in Blender)")])
+    O.b4d_vf_width = P.IntProperty(name="Voxel Distance", min=1, soft_max=8, **_proxy("b4d_vf_width", 1),
                                    description="How many voxels away the neighbours reach: farther is softer and slower")
-    O.b4d_vf_iterations = P.IntProperty(name="Iterations", default=1, min=1, soft_max=20, **live,
+    O.b4d_vf_iterations = P.IntProperty(name="Iterations", min=1, soft_max=20, **_proxy("b4d_vf_iterations", 1),
                                         description="How many times the smoothing runs")
-    O.b4d_vf_reshape = P.EnumProperty(name="Mode", items=[
+    O.b4d_vf_reshape = _enum("b4d_vf_reshape", "Mode", [
         ("DILATE", "Dilate", "Grows the surface outwards by Offset"),
         ("ERODE", "Erode", "Shrinks the surface inwards by Offset"),
         ("CLOSE", "Close", "Grows then shrinks by Offset: fills gaps and dents narrower than twice Offset"),
-        ("OPEN", "Open", "Shrinks then grows by Offset: removes joins and bumps thinner than twice Offset")], default="DILATE", **rb)
-    O.b4d_vf_offset = P.FloatProperty(name="Offset", default=5.0, min=0.0, soft_max=100.0, **live, description="How far (cm)")
-    O.b4d_vf_strength = P.FloatProperty(name="Strength", default=100.0, min=0.0, max=100.0, subtype="PERCENTAGE", **live,
-                                        description="How much of the filter's change is used")
+        ("OPEN", "Open", "Shrinks then grows by Offset: removes joins and bumps thinner than twice Offset")])
+    O.b4d_vf_offset = P.FloatProperty(name="Offset", min=0.0, soft_max=100.0, description="How far (cm)", **_proxy("b4d_vf_offset", 5.0))
+    O.b4d_vf_strength = P.FloatProperty(name="Strength", min=0.0, max=100.0, subtype="PERCENTAGE",
+                                        description="How much of the filter's change is used", **_proxy("b4d_vf_strength", 100.0))
     # Skin
-    O.b4d_vm_threshold = P.FloatProperty(name="Voxel Range Threshold", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE", **live,
+    O.b4d_vm_threshold = P.FloatProperty(name="Voxel Range Threshold", min=0.0, max=100.0, subtype="PERCENTAGE",
+                                         **_proxy("b4d_vm_threshold", 50.0),
                                          description="Where the surface is made: SDF 0 % is the innermost voxels, 50 % the "
                                                      "surface, 100 % the outermost; Fog: the density the surface sits at")
-    O.b4d_vm_absolute = P.BoolProperty(name="Use Absolute Value", default=False, **rb,
+    O.b4d_vm_absolute = P.BoolProperty(name="Use Absolute Value", **_proxy("b4d_vm_absolute", False),
                                        description="Place the surface at Surface Threshold instead of the percentage")
-    O.b4d_vm_surface = P.FloatProperty(name="Surface Threshold", default=0.0, soft_min=-50.0, soft_max=50.0, **live,
+    O.b4d_vm_surface = P.FloatProperty(name="Surface Threshold", soft_min=-50.0, soft_max=50.0, **_proxy("b4d_vm_surface", 0.0),
                                        description="SDF: the distance (cm) from the surface where polygons are made, "
                                                    "negative inside. Fog: the density in percent")
-    O.b4d_vm_adaptive = P.FloatProperty(name="Adaptive", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE", **live,
+    O.b4d_vm_adaptive = P.FloatProperty(name="Adaptive", min=0.0, max=100.0, subtype="PERCENTAGE", **_proxy("b4d_vm_adaptive", 0.0),
                                         description="Fewer polygons where the surface is flat: 0 keeps every one")
-    O.b4d_vm_sharp = P.BoolProperty(name="Sharp Edges", default=False, **rb,
+    O.b4d_vm_sharp = P.BoolProperty(name="Sharp Edges", **_proxy("b4d_vm_sharp", False),
                                     description="Keeps corners and edges crisp, which the plain mesher rounds off by up to a "
                                                 "voxel. Slower: about 60 ms for a 2 m shape at 2 cm voxels")
-    O.b4d_vm_polys = P.EnumProperty(name="Polygons", items=[
+    O.b4d_vm_polys = _enum("b4d_vm_polys", "Polygons", [
         ("QUADS", "Quads", "Four-sided polygons: clean rows that are easy to edit, subdivide and select in loops"),
         ("TRIS", "Triangles", "Every polygon split into triangles (Triangulate): for exports, games and other apps that want them")],
-        default="QUADS", **rb, description="Which polygons the surface is made of")
-    O.b4d_vm_sharpness = P.FloatProperty(name="Edge Detection", default=95.0, min=0.0, max=100.0, subtype="PERCENTAGE", **rb,
+        "Which polygons the surface is made of")
+    O.b4d_vm_sharpness = P.FloatProperty(name="Edge Detection", min=0.0, max=100.0, subtype="PERCENTAGE",
+                                         **_proxy("b4d_vm_sharpness", 95.0),
                                          description="Sharp Edges: higher finds weaker edges, lower smooths noise")
 
 
 # --- keeping the nodes in step --------------------------------------------------------------------------------------
 
 def _signature(ob):
-    k = kind(ob)
-    if k == SHAPER:
+    """What the nodes are built from: which objects, in which order, and what kind. Settings are modifier inputs."""
+    if kind(ob) == SHAPER:
         sk = skin_of(ob)
-        sig = [f"type:{ob.b4d_vs_type}", f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}"]
+        sig = [f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}"]
         for o, ik in layers_of(ob):
-            if ik == "filter":
-                sig.append(f"filter:{o.name}:{o.b4d_vf_type}:{o.b4d_vf_operator}:{o.b4d_vf_reshape}")
-            else:
-                extra = f"{o.get('b4d_type')}:{vn.axis_of(o)}:{o.b4d_vc_use_psize}" if ik in ("formula", "points") else ""
-                sig.append(f"{ik}:{o.name}:{o.b4d_vc_mode}:{o.b4d_vc_shape}:{extra}")
+            extra = f"{o.get('b4d_type')}:{vn.axis_of(o)}" if ik == "formula" else ""
+            sig.append(f"{ik}:{o.name}:{extra}")
         return sig
     sh = shaper_of(ob)
-    return [f"shaper:{sh.name if sh else ''}:{sh.b4d_vs_type if sh else ''}", f"abs:{ob.b4d_vm_absolute}", f"sharp:{ob.b4d_vm_sharp}", f"polys:{ob.b4d_vm_polys}"]
+    return [f"shaper:{sh.name if sh else ''}"]
+
+
+def _values(mod):
+    """{(object of the panel or None, input name): value} of a modifier's inputs, to carry over a rebuild."""
+    tree = mod.node_group if mod is not None else None
+    if tree is None:
+        return {}
+    owners = {k[len(vn.PANEL_KEY):]: tree[k] for k in tree.keys() if k.startswith(vn.PANEL_KEY)}
+    out = {}
+    for it in tree.interface.items_tree:
+        if it.item_type == "SOCKET" and it.in_out == "INPUT" and it.socket_type != "NodeSocketGeometry":
+            slot = getattr(mod.properties.inputs, it.identifier, None)
+            if slot is not None:
+                out[(owners.get(it.parent.name) if it.parent.name else None, it.name)] = slot.value
+    return out
+
+
+def _default(tree, it):
+    """An input's own default; a menu's is its first choice (the menu's items live on the Menu Switch it feeds)."""
+    if it.socket_type != "NodeSocketMenu":
+        return it.default_value
+    for link in tree.links:
+        if link.from_node.bl_idname == "NodeGroupInput" and link.from_socket.identifier == it.identifier:
+            items = getattr(link.to_node, "enum_items", None)
+            if items:
+                return items[0].name
+    return None
+
+
+def _restore(mod, values):
+    """Values from before a rebuild back on their inputs; a new input (a new child's) gets its default, which Blender
+    does not set on a modifier whose node group gains it."""
+    tree = mod.node_group
+    owners = {k[len(vn.PANEL_KEY):]: tree[k] for k in tree.keys() if k.startswith(vn.PANEL_KEY)}
+    for it in tree.interface.items_tree:
+        if it.item_type != "SOCKET" or it.in_out != "INPUT" or it.socket_type == "NodeSocketGeometry":
+            continue
+        slot = getattr(mod.properties.inputs, it.identifier, None)
+        if slot is None:
+            continue
+        key = (owners.get(it.parent.name) if it.parent.name else None, it.name)
+        for v in ((values[key], _default(tree, it)) if key in values else (_default(tree, it),)):
+            try:
+                slot.value = v
+                break
+            except (TypeError, AttributeError, ValueError):
+                pass
 
 
 def rebuild(ob):
     mod = ob.modifiers.get(MOD)
     if mod is None:
         mod = ob.modifiers.new(MOD, "NODES")
+    values = _values(mod) if mod.node_group is not None and mod.node_group.get("b4d_owner") == ob.name else {}
     if kind(ob) == SHAPER:
         mod.node_group = vn.build_shaper(ob, layers_of(ob), skin_of(ob))
     else:
         mod.node_group = vn.build_skin(ob, shaper_of(ob))
+    _restore(mod, values)
     ob["b4d_vol_sig"] = _signature(ob)
     ob.update_tag()
 
@@ -267,7 +364,10 @@ def sharpen(scene, depsgraph=None, force=False):
         shaper = shaper_of(skin)
         if shaper is None or shaper.b4d_vs_type != "SDF":
             continue
-        geo = shaper.evaluated_get(dg).evaluated_geometry()
+        try:
+            geo = shaper.evaluated_get(dg).evaluated_geometry()
+        except TypeError:                                   # just rebuilt in this update: the next update brings it
+            continue
         band = vs.read_band(geo.pointcloud)
         if band is None:
             if len(skin.data.vertices):
@@ -309,31 +409,6 @@ def _new(context, k):
     context.collection.objects.link(ob)
     tidy_name(ob)
     return ob
-
-
-def _fog_material(ob):
-    """Fog renders as smoke: a volume material on the Shaper, made once."""
-    name = "Volume Fog"
-    mat = bpy.data.materials.get(name)
-    if mat is None:
-        mat = bpy.data.materials.new(name)
-        mat.use_nodes = True
-        nt = mat.node_tree
-        for n in list(nt.nodes):
-            if n.type != "OUTPUT_MATERIAL":
-                nt.nodes.remove(n)
-        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
-        pv = nt.nodes.new("ShaderNodeVolumePrincipled")
-        nt.links.new(pv.outputs[0], out.inputs["Volume"])
-    if not ob.material_slots or ob.material_slots[0].material is None:
-        ob.data.materials.clear()
-        ob.data.materials.append(mat)
-
-
-def _with_fog(self, context):
-    if self.b4d_vs_type == "FOG" and self.type == "MESH":
-        _fog_material(self)
-    sync(context.scene)
 
 
 def create(context, k):
@@ -404,11 +479,11 @@ class BLENDA4D_OT_vol_filter(bpy.types.Operator):
             return {"CANCELLED"}
         from . import managers
         ob = _new(context, FILTER)
-        ob.b4d_vf_type = self.type
         ob.name = "Smooth" if self.type == "SMOOTH" else "Reshape"
         managers.place([ob], shaper, scene=context.scene)
         shaper.b4d_vs_pick = ob.name
         sync(context.scene)
+        ob.b4d_vf_type = self.type                          # its settings are on the Shaper's modifier now
         return {"FINISHED"}
 
 
