@@ -166,7 +166,9 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "laser_beam": ((2.4, 4.6, 2.0), (0.0, 7.0, 1.5), 72, (0.02, 0.02, 0.03), 1.0, True),
          "gunfire_impacts": ((1.3, 13.0, 1.8), (0.0, 14.9, 1.45), 60, (0.04, 0.045, 0.05), 1.0, True),
          "grinder_sparks": ((3.2, 0.2, 1.1), (0.0, 1.8, 0.5), 30, (0.015, 0.015, 0.02), 1.0, False),
-         "welding_sparks": ((1.5, -1.5, 1.3), (0.0, 0.0, 0.75), 40, (0.015, 0.015, 0.02), 1.0, False)}
+         "welding_sparks": ((1.5, -1.5, 1.3), (0.0, 0.0, 0.75), 40, (0.015, 0.015, 0.02), 1.0, False),
+         "sorcerer_portal": ((1.2, -6.0, 0.3), (0.0, 0.0, -0.4), 60, (0.01, 0.01, 0.015), 1.0, False),
+         "cosmic_portal": ((0.8, -4.6, 0.2), (0.0, 0.0, 0.0), 60, (0.005, 0.005, 0.012), 1.0, False)}
 
 
 def shots():
@@ -228,6 +230,45 @@ def shots():
         sc.render.filepath = os.path.join(os.environ.get("B4D_SHOT_DIR", presets.PREVIEWS), pid + ".png")
         bpy.ops.render.render(write_still=True)
         print("shot", sc.render.filepath, flush=True)
+
+
+def portals():
+    """The two portals: each opens from a point on its Open Frame, stands upright, and its particles do what the
+    effect is: the Sorcerer's Portal flings sparks that fall; the Cosmic Portal's energy spirals into its middle and
+    its vortex turns only its own particles; Close Frame shrinks it shut."""
+    from mathutils import Vector
+    sc = bpy.context.scene
+    for pid in ("sorcerer_portal", "cosmic_portal"):
+        name = presets.PRESETS[pid]["name"]
+        root = presets.build(bpy.context, pid, location=(60, 0, 2))
+        grp, ring = presets.part(root, "group"), presets.part(root, "ring")
+        check(root.name == name and grp is not None and ring is not None and presets.part(root, "window") is not None,
+              f"{name}: its parts")
+        for row in presets.PRESETS[pid]["controls"]:
+            if row is not None:
+                owner = presets.part(root, row[0])
+                check(owner is not None and hasattr(owner, row[1]), f"{name}: control {row[2]} has its setting")
+        sc.frame_set(1)
+        check(ring.scale[0] < 0.01, f"{name}: closed before it opens ({ring.scale[0]:.3f})")
+        play_to(60)
+        check(abs(ring.scale[0] - 1.0) < 1e-3, f"{name}: open after Open Frame ({ring.scale[0]:.3f})")
+        normal = ring.matrix_world.to_3x3() @ Vector((0, 0, 1))
+        check(abs(normal.z) < 0.01, f"{name}: stands upright")
+        pos, vel = points(grp)
+        check(len(pos) > 500, f"{name}: makes particles ({len(pos)})")
+        c = Vector((60, 0, 2))
+        if pid == "sorcerer_portal":
+            check(sum(p.z for p in pos) / len(pos) < 2.0, f"{name}: sparks fall")
+        else:
+            d = sorted((p - c).length for p in pos)
+            check(d[len(d) // 2] < 1.0, f"{name}: energy spirals inward (half within {d[len(d) // 2]:.2f} m of a 1.2 m rim)")
+            vx = presets.part(root, "vortex")
+            check(particles._owner_group(vx) == grp, f"{name}: its vortex turns only its own particles")
+        presets.part(root, "source").b4d_pe_stop = 70
+        play_to(95)
+        check(ring.scale[0] < 0.01, f"{name}: shut after Close Frame ({ring.scale[0]:.3f})")
+        for o in [root] + list(root.children_recursive):
+            bpy.data.objects.remove(o)
 
 
 def others():
@@ -327,6 +368,7 @@ def main():
     tracer(cube)
     smoke(rocket)
     others()
+    portals()
     impacts()
     check(any(r["name"] == "Tracer Fire" for r in presets.rows()), "the presets list")
     path = os.path.join(OUT, "presets.blend")

@@ -480,14 +480,17 @@ def make_portal(context, group, radius=1.0):
     return top
 
 
-def _window_material(group):
-    """The window's light: warm, brightest at its rim (the sparks' heat), see-through toward its middle; Window Glow
+WARM = ((1.0, 0.42, 0.08), (1.0, 0.55, 0.18), (0.1, 0.045, 0.012))       # rim, just inside it, the haze across the middle
+
+
+def _window_material(group, colors=WARM, name="Portal Window"):
+    """The window's light: brightest at its rim (the sparks' heat), see-through toward its middle; Window Glow
     sets how bright (0: no window)."""
     from .particles_nodes import _mdriven
-    mat = bpy.data.materials.new("Portal Window")
+    mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     mat.surface_render_method = "BLENDED"
-    mat.diffuse_color = (1.0, 0.45, 0.12, 1.0)                        # warm in the viewport too
+    mat.diffuse_color = (*colors[0], 1.0)                             # its colour in the viewport too
     nt = mat.node_tree
     for n in list(nt.nodes):
         nt.nodes.remove(n)
@@ -497,9 +500,9 @@ def _window_material(group):
     nt.links.new(tc.outputs["Object"], grad.inputs["Vector"])
     ramp = nt.nodes.new("ShaderNodeValToRGB")                         # 0 at the rim, 1 in the middle
     els = ramp.color_ramp.elements
-    els[0].color = (1.0, 0.42, 0.08, 1.0)                             # hottest at the rim
-    els[1].position, els[1].color = 0.45, (0.55, 0.32, 0.12, 1.0)     # a soft warm haze across the middle
-    e = els.new(0.12); e.color = (1.0, 0.62, 0.25, 1.0)
+    els[0].color = (*colors[0], 1.0)                                  # hottest at the rim
+    els[1].position, els[1].color = 0.45, (*colors[2], 1.0)           # a soft haze across the middle
+    e = els.new(0.12); e.color = (*colors[1], 1.0)
     nt.links.new(grad.outputs["Fac"], ramp.inputs["Fac"])
     em = nt.nodes.new("ShaderNodeEmission")                           # light added on top: nothing behind it greys
     nt.links.new(_mdriven(nt, group, "b4d_pg_window", "var / 20"), em.inputs["Strength"])

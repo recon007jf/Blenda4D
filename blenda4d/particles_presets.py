@@ -311,6 +311,32 @@ PRESETS = {
                      ("debris_source", "b4d_pe_rate", "Debris"), ("debris_source", "b4d_pe_pradius", "Debris Size"),
                      ("group", "b4d_pg_vol_view", "Show in Viewport")],
     },
+    "sorcerer_portal": {
+        "name": "Sorcerer's Portal",
+        "description": "A spinning ring of white-hot sparks that opens from a point, flings sparks off its rim that "
+                       "fall and cool, and glows across its window. It opens on Open Frame and, if Close Frame is set, "
+                       "shrinks shut there. Scale it for a bigger portal",
+        "tags": ("portal", "magic", "sorcerer", "ring", "sparks", "spell", "gateway", "teleport"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_start", "Open Frame"), ("source", "b4d_pe_stop", "Close Frame"), None,
+                     ("source", "b4d_pe_rate", "Sparks"), ("source", "b4d_pe_speed", "Spin Speed"),
+                     ("source", "b4d_pe_life", "Spark Life"), ("fall", "b4d_pf_accel", "Gravity"), None,
+                     ("group", "b4d_pg_glow", "Brightness"), ("group", "b4d_pg_length", "Streak Length"),
+                     ("group", "b4d_pg_cool", "Colour over Life"), ("group", "b4d_pg_window", "Window Glow")],
+    },
+    "cosmic_portal": {
+        "name": "Cosmic Portal",
+        "description": "A swirling vortex of blue-white energy: streaks born on its rim spiral into its middle, where "
+                       "a deep violet window opens onto wherever it leads. It opens on Open Frame and, if Close Frame "
+                       "is set, shrinks shut there. Scale it for a bigger portal",
+        "tags": ("portal", "vortex", "space", "cosmic", "energy", "wormhole", "teleport", "swirl", "gateway"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_start", "Open Frame"), ("source", "b4d_pe_stop", "Close Frame"), None,
+                     ("source", "b4d_pe_rate", "Energy"), ("vortex", "b4d_vx_speed", "Swirl Speed"),
+                     ("pull", "b4d_pf_strength", "Pull Inward"), ("swirl", "b4d_pf_strength", "Turbulence"), None,
+                     ("group", "b4d_pg_glow", "Brightness"), ("group", "b4d_pg_length", "Streak Length"),
+                     ("group", "b4d_pg_cool", "Colour over Life"), ("group", "b4d_pg_window", "Window Glow")],
+    },
 }
 
 
@@ -1818,13 +1844,116 @@ def _floor_plane(context, root, color, size=6.0):
     return floor
 
 
+# --- portals ------------------------------------------------------------------------------------------------------
+
+OPEN = 18                                             # frames a portal takes to open, and to shrink shut
+
+
+def _portal(context, root, look, group_name, radius, window_colors):
+    """A portal's parts, standing up: a frame (turned upright), the ring (a circle spline) and its window, which open
+    from a point on the source's Start Frame and shrink shut on its Stop Frame (none if 0), and a Spline Emitter on
+    the ring. Returns (group, source, frame)."""
+    from . import particles, particles_lookbook as lb
+    grp, src = _start(context, root, group_name, "Portal Rim", k=particles.SPLINE_EMITTER)
+    frame = bpy.data.objects.new("Portal Frame", None)
+    frame.empty_display_type, frame.empty_display_size = "CIRCLE", radius
+    frame["b4d_fx_role"] = "frame"
+    context.collection.objects.link(frame)
+    frame.parent = root
+    frame.rotation_euler = (math.pi / 2, 0.0, 0.0)    # standing up, facing -Y (towards a front camera)
+    cu = bpy.data.curves.new("Portal Ring", "CURVE"); cu.dimensions = "3D"
+    sp = cu.splines.new("NURBS"); n = 32
+    sp.points.add(n - 1)
+    for i, pt in enumerate(sp.points):
+        a = 2.0 * math.pi * i / n
+        pt.co = (radius * math.cos(a), radius * math.sin(a), 0.0, 1.0)
+    sp.use_cyclic_u, sp.order_u = True, 3
+    ring = bpy.data.objects.new("Portal Ring", cu); context.collection.objects.link(ring)
+    ring["b4d_fx_role"] = "ring"
+    me = bpy.data.meshes.new("Portal Window")
+    verts = [(0.0, 0.0, 0.0)] + [(0.97 * radius * math.cos(2 * math.pi * i / 64),
+                                  0.97 * radius * math.sin(2 * math.pi * i / 64), 0.0) for i in range(64)]
+    me.from_pydata(verts, [], [(0, 1 + i, 1 + (i + 1) % 64) for i in range(64)])
+    window = bpy.data.objects.new("Portal Window", me); context.collection.objects.link(window)
+    window["b4d_fx_role"] = "window"
+    grp.b4d_pg_look = look                             # the look first: the window's glow is the group's
+    window.data.materials.append(lb._window_material(grp, window_colors, name=f"Portal Window [{root.name}]"))
+    window.visible_shadow = False
+    for ob in (ring, window):
+        ob.parent = frame
+        for i in range(3):                             # open from a point, shrink shut
+            fc = ob.driver_add("scale", i)
+            d = fc.driver
+            d.type = "SCRIPTED"
+            for vn, path in (("s", "b4d_pe_start"), ("e", "b4d_pe_stop")):
+                v = d.variables.new(); v.name = vn
+                v.targets[0].id = src; v.targets[0].data_path = path
+            d.expression = (f"max(min(max((frame - s) / {OPEN}, 0), 1) * "
+                            f"(1 if e <= 0 else min(max((e + {OPEN} - frame) / {OPEN}, 0), 1)), 0.001)")
+    src.parent = frame
+    src.b4d_pe_spline = ring
+    src.b4d_pe_per = "SECOND"
+    src.b4d_pe_start = 1
+    return grp, src, frame
+
+
+def _sorcerer_portal(context, root):
+    """Based on the sorcerers' portals in the films: a ring spun so fast its sparks fly off along it, white-hot at
+    the rim, falling and cooling to orange; a warm haze across the window."""
+    from . import particles_lookbook as lb
+    grp, src, frame = _portal(context, root, "PORTAL", "Portal Sparks", 1.0, lb.WARM)
+    src.b4d_pe_sdir = "TANGENT"
+    src.b4d_pe_rate = 2200.0
+    src.b4d_pe_speed, src.b4d_pe_speed_var, src.b4d_pe_spread = 380.0, 200.0, 0.35
+    src.b4d_pe_life, src.b4d_pe_life_var = 22.0, 14.0
+    src.b4d_pe_pradius, src.b4d_pe_pradius_var = 0.7, 0.5
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_window = 15.0                          # the window mostly clear: what lies beyond shows through
+    _gravity(context, grp, 981.0)
+    return [grp]
+
+
+def _cosmic_portal(context, root):
+    """A swirl of energy pulled into its middle: streaks born along the rim, carried round by a vortex whose axis
+    goes through the portal, drawn inward as they turn, blue-white fading to violet; a deep violet window."""
+    from . import particles
+    grp, src, frame = _portal(context, root, "PLASMA", "Portal Energy", 1.2,
+                              ((0.2, 0.35, 0.9), (0.1, 0.08, 0.4), (0.03, 0.01, 0.1)))
+    src.b4d_pe_sdir = "TANGENT"
+    src.b4d_pe_rate = 1800.0
+    src.b4d_pe_speed, src.b4d_pe_speed_var, src.b4d_pe_spread = 150.0, 60.0, 0.2
+    src.b4d_pe_life, src.b4d_pe_life_var = 45.0, 15.0
+    src.b4d_pe_pradius, src.b4d_pe_pradius_var = 0.6, 0.4
+    vx = _part(context, "pt_vortex", "vortex", grp, "Vortex")   # under the group: it turns only this portal's energy
+    vx.rotation_euler = frame.rotation_euler          # its axis through the portal, as the frame's
+    vx.location = (0.0, 0.5, 0.0)                     # its foot just behind, so the portal is inside its height
+    vx.b4d_vx_speed = 350.0
+    vx.b4d_vx_core = 20.0
+    vx.b4d_vx_top = 20.0
+    vx.b4d_vx_height = 100.0
+    vx.b4d_vx_inflow = 60.0
+    vx.b4d_vx_updraft = 0.0
+    pull = _part(context, "pt_attractor", "pull", grp, "Pull Inward")    # at the portal's middle
+    pull.b4d_pf_strength = 500.0
+    pull.b4d_pf_limit = 260.0
+    drag = _part(context, "pt_friction", "drag", grp, "Drag")         # so they spiral in, not orbit
+    drag.b4d_pf_friction = 40.0
+    _swirl(context, grp, 80.0, 40.0)
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_length = 3.0
+    grp.b4d_pg_glow = 1.2                             # thousands of streaks overlap: dimmer each keeps the blue
+    grp.b4d_pg_window = 10.0
+    return [grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
             "explosion_air": _explosion_air, "explosion_nuclear": _explosion_nuclear,
             "tornado": _tornado, "tire_smoke": _tire_smoke, "rain_objects": _rain_objects,
             "laser_bolts": _laser_bolts, "laser_beam": _laser_beam, "gunfire_impacts": _gunfire_impacts,
-            "grinder_sparks": _grinder_sparks, "welding_sparks": _welding_sparks}
+            "grinder_sparks": _grinder_sparks, "welding_sparks": _welding_sparks,
+            "sorcerer_portal": _sorcerer_portal, "cosmic_portal": _cosmic_portal}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------
