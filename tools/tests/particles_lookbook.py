@@ -85,4 +85,17 @@ g.b4d_pg_cine = False
 check(not sc.render.use_motion_blur and sc.compositing_node_group is None and not cam.data.dof.use_dof,
       "Cinematic Finish off takes it all back")
 
+# Make the Portal: a ring, an emitter flinging sparks along it, gravity under the group and a glowing window, under one null
+g.b4d_pg_look = "PORTAL"
+sc.cursor.location = (0, 0, 1.2)
+top = LB.make_portal(bpy.context, g)
+kids = {o.name: o for o in top.children}
+check(set(kids) == {"Portal Ring", "Portal Sparks", "Portal Window"}, "Make the Portal: ring, emitter and window under one null")
+check(kids["Portal Sparks"].b4d_pe_spline == kids["Portal Ring"] and kids["Portal Sparks"].b4d_pe_group == g,
+      "the portal's emitter flings this group's sparks off the ring")
+check(any(k == "pt_gravity" for k, _o in P.stages_of(g, sc)), "gravity pulls the portal's sparks down")
+win = kids["Portal Window"].data.materials[0]
+check(win.node_tree.animation_data is not None and any("b4d_pg_window" in v.targets[0].data_path
+      for d in win.node_tree.animation_data.drivers for v in d.driver.variables), "Window Glow drives the window's light")
+
 print("LOOKBOOK", "FAILED " + str(fails) if fails else "PASSED", flush=True)

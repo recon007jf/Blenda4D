@@ -18,20 +18,20 @@ LOOKS = {
     "SPARKS": dict(
         name="Sparks", group="Fire and Energy",
         ref="Terminator 2, the steel mill: white-hot sparks streaking off molten metal, cooling to orange as they fall",
-        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 0.96, 0.88), b4d_pg_glow_color=(1.0, 0.5, 0.12),
-                 b4d_pg_glow=2.5, b4d_pg_length=1.5, b4d_pg_size=60.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 0.9, 0.7), b4d_pg_glow_color=(1.0, 0.3, 0.04),
+                 b4d_pg_glow=2.0, b4d_pg_length=1.5, b4d_pg_size=60.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
                  b4d_pg_cool=100.0, b4d_pg_flicker=0.0),
-        ramp=((0.0, (1.0, 0.95, 0.8)), (0.12, (1.0, 0.62, 0.2)), (0.55, (1.0, 0.33, 0.04)), (1.0, (0.35, 0.04, 0.0))),
+        ramp=((0.0, (1.0, 0.85, 0.6)), (0.08, (1.0, 0.5, 0.1)), (0.45, (1.0, 0.24, 0.02)), (1.0, (0.3, 0.02, 0.0))),
         tint="MULTIPLY",
         controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"),
                   ("Size", "b4d_pg_size"))),
     "EMBERS": dict(
         name="Embers", group="Fire and Energy",
-        ref="Campfire embers rising at night: soft orange points that flicker and dim to red as they drift up",
-        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="SPARK", b4d_pg_shading="GLOW", b4d_pg_glow=3.0,
-                 b4d_pg_size=450.0, b4d_pg_falloff=2.0, b4d_pg_opacity=100.0, b4d_pg_turn=100.0, b4d_pg_spin=0.0,
+        ref="Campfire embers at night: tiny sharp red-orange points that flicker and dim to deep red as they drift up",
+        set=dict(b4d_pg_render="SHAPES", b4d_pg_shape="SPARK", b4d_pg_shading="GLOW", b4d_pg_glow=8.0,
+                 b4d_pg_size=260.0, b4d_pg_falloff=2.5, b4d_pg_opacity=100.0, b4d_pg_turn=100.0, b4d_pg_spin=0.0,
                  b4d_pg_cool=70.0, b4d_pg_flicker=60.0),
-        ramp=((0.0, (1.0, 0.62, 0.22)), (0.45, (1.0, 0.36, 0.05)), (1.0, (0.45, 0.05, 0.0))),
+        ramp=((0.0, (1.0, 0.45, 0.1)), (0.4, (1.0, 0.22, 0.02)), (1.0, (0.5, 0.03, 0.0))),
         tint="REPLACE",
         controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Flicker", "b4d_pg_flicker"),
                   ("Size", "b4d_pg_size"))),
@@ -39,13 +39,13 @@ LOOKS = {
         name="Sorcerer's Portal", group="Fire and Energy",
         ref="Doctor Strange (the Everest portal) and Avengers: Endgame (the portals): a spinning ring of white-hot "
             "orange sparks, flung off the rim and falling",
-        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 0.97, 0.86), b4d_pg_glow_color=(1.0, 0.56, 0.12),
-                 b4d_pg_glow=3.5, b4d_pg_length=2.5, b4d_pg_size=50.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
+        set=dict(b4d_pg_render="STREAKS", b4d_pg_core=(1.0, 0.92, 0.72), b4d_pg_glow_color=(1.0, 0.38, 0.05),
+                 b4d_pg_glow=3.0, b4d_pg_length=2.5, b4d_pg_size=50.0, b4d_pg_falloff=1.0, b4d_pg_opacity=100.0,
                  b4d_pg_cool=80.0, b4d_pg_flicker=0.0),
-        ramp=((0.0, (1.0, 0.92, 0.66)), (0.25, (1.0, 0.66, 0.22)), (0.7, (1.0, 0.38, 0.06)), (1.0, (0.45, 0.08, 0.0))),
+        ramp=((0.0, (1.0, 0.88, 0.6)), (0.15, (1.0, 0.55, 0.12)), (0.6, (1.0, 0.3, 0.03)), (1.0, (0.4, 0.05, 0.0))),
         tint="MULTIPLY",
         controls=(("Colour over Life", "b4d_pg_cool"), ("Brightness", "b4d_pg_glow"), ("Streak Length", "b4d_pg_length"),
-                  ("Size", "b4d_pg_size"))),
+                  ("Window Glow", "b4d_pg_window"))),
 }
 ORDER = ("SPARKS", "EMBERS", "PORTAL")
 GROUPS = ("Fire and Energy", "Light and Air", "Weather", "Water", "Solids", "Space", "Stylized")
@@ -310,6 +310,8 @@ def page(c, ob):
     c.label(text=lk["name"])
     for label, prop in lk["controls"]:
         c.prop(ob, prop, text=label)
+    if ob.b4d_pg_look == "PORTAL":
+        op = c.operator("blenda4d.pt_portal_ring", text="Make the Portal", icon="MESH_CIRCLE"); op.group = ob.name
     P._wrapped(c, "Based on: " + lk["ref"], icon="BLANK1")
     mat = bpy.data.materials.get(material_name(ob))
     if mat is not None and edited(mat):
@@ -321,6 +323,103 @@ def page(c, ob):
                emboss=False).group = ob.name
     if open_:
         P.page_render_settings(c.column(), ob)
+
+
+def make_portal(context, group, radius=1.0):
+    """A portal for this group, standing up at the 3D cursor: a ring (a circle spline), a Spline Emitter flinging
+    sparks off it along the ring, Gravity pulling them down, and a glowing window filling it; all under one null, so
+    they move, turn and scale together. Returns the null."""
+    import math
+    from . import particles as P
+    scene = context.scene
+    at = scene.cursor.location.copy()
+    top = bpy.data.objects.new("Sorcerer's Portal", None)
+    top.empty_display_type, top.empty_display_size = "PLAIN_AXES", radius * 0.25
+    top.location, top.rotation_euler = at, (math.radians(90.0), 0.0, 0.0)
+    context.collection.objects.link(top)
+    cu = bpy.data.curves.new("Portal Ring", "CURVE"); cu.dimensions = "3D"
+    sp = cu.splines.new("NURBS"); n = 32
+    sp.points.add(n - 1)
+    for i, pt in enumerate(sp.points):
+        a = 2.0 * math.pi * i / n
+        pt.co = (radius * math.cos(a), radius * math.sin(a), 0.0, 1.0)
+    sp.use_cyclic_u, sp.order_u = True, 3
+    ring = bpy.data.objects.new("Portal Ring", cu); context.collection.objects.link(ring)
+    me = bpy.data.meshes.new("Portal Window")
+    verts = [(0.0, 0.0, 0.0)] + [(0.97 * radius * math.cos(2 * math.pi * i / 64), 0.97 * radius * math.sin(2 * math.pi * i / 64), 0.0)
+                                 for i in range(64)]
+    me.from_pydata(verts, [], [(0, 1 + i, 1 + (i + 1) % 64) for i in range(64)])
+    window = bpy.data.objects.new("Portal Window", me); context.collection.objects.link(window)
+    window.data.materials.append(_window_material(group))
+    window.visible_shadow = False
+    for ob in (ring, window):
+        ob.parent = top
+    em = P.create(context, P.SPLINE_EMITTER)
+    em.name = "Portal Sparks"
+    em.location, em.rotation_euler = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    em.parent = top
+    em.b4d_pe_group, em.b4d_pe_spline = group, ring
+    em.b4d_pe_sdir, em.b4d_pe_rate, em.b4d_pe_per = "TANGENT", 2200.0, "SECOND"
+    em.b4d_pe_speed, em.b4d_pe_speed_var, em.b4d_pe_spread = 380.0, 200.0, 0.35
+    em.b4d_pe_life, em.b4d_pe_life_var, em.b4d_pe_pradius, em.b4d_pe_pradius_var = 22.0, 14.0, 0.7, 0.5
+    if not any(k == "pt_gravity" for k, _o in P.stages_of(group, scene)):
+        for o in context.view_layer.objects:
+            o.select_set(False)
+        group.select_set(True); context.view_layer.objects.active = group       # made under the group: pulls its sparks
+        P.create(context, "pt_gravity")
+    for o in context.view_layer.objects:
+        o.select_set(False)
+    top.select_set(True); context.view_layer.objects.active = top
+    P.sync(scene)
+    return top
+
+
+def _window_material(group):
+    """The window's light: warm, brightest at its rim (the sparks' heat), see-through toward its middle; Window Glow
+    sets how bright (0: no window)."""
+    from .particles_nodes import _mdriven
+    mat = bpy.data.materials.new("Portal Window")
+    mat.use_nodes = True
+    mat.surface_render_method = "BLENDED"
+    mat.diffuse_color = (1.0, 0.45, 0.12, 1.0)                        # warm in the viewport too
+    nt = mat.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    grad = nt.nodes.new("ShaderNodeTexGradient"); grad.gradient_type = "SPHERICAL"
+    nt.links.new(tc.outputs["Object"], grad.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")                         # 0 at the rim, 1 in the middle
+    els = ramp.color_ramp.elements
+    els[0].color = (1.0, 0.42, 0.08, 1.0)                             # hottest at the rim
+    els[1].position, els[1].color = 0.45, (0.55, 0.32, 0.12, 1.0)     # a soft warm haze across the middle
+    e = els.new(0.12); e.color = (1.0, 0.62, 0.25, 1.0)
+    nt.links.new(grad.outputs["Fac"], ramp.inputs["Fac"])
+    em = nt.nodes.new("ShaderNodeEmission")                           # light added on top: nothing behind it greys
+    nt.links.new(_mdriven(nt, group, "b4d_pg_window", "var / 20"), em.inputs["Strength"])
+    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    clear = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(clear.outputs[0], add.inputs[0]); nt.links.new(em.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs["Surface"])
+    for i, n in enumerate(nt.nodes):
+        n.location = (i * 220.0 - 800.0, 0.0)
+    return mat
+
+
+class BLENDA4D_OT_pt_portal_ring(bpy.types.Operator):
+    """Make a portal for this group at the 3D cursor: a ring flinging sparks, gravity, and a glowing window inside"""
+    bl_idname = "blenda4d.pt_portal_ring"
+    bl_label = "Make the Portal"
+    bl_options = {"REGISTER", "UNDO"}
+    group: bpy.props.StringProperty()
+
+    def execute(self, context):
+        ob = bpy.data.objects.get(self.group)
+        if ob is None:
+            return {"CANCELLED"}
+        make_portal(context, ob)
+        return {"FINISHED"}
 
 
 class BLENDA4D_OT_pt_look_fold(bpy.types.Operator):
@@ -378,6 +477,9 @@ def props():
                                                  "ages: 0 keeps the first colour all its life", update=P._live)
     O.b4d_pg_flicker = Pr.FloatProperty(name="Flicker", default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                         description="How much each particle's light wavers", update=P._live)
+    O.b4d_pg_window = Pr.FloatProperty(name="Window Glow", default=15.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
+                                       description="How bright the portal's window glows inside the ring (0: no window)",
+                                       update=P._live)
     O.b4d_pg_cine = Pr.BoolProperty(name="Cinematic Finish", default=False, update=_finish_changed,
                                     description="Motion blur, a glow around bright particles and out-of-focus blur, "
                                                 "set on the scene and its camera")
@@ -396,9 +498,9 @@ def props():
                                          description="How soft what is not in focus gets")
 
 
-PROPS = ("b4d_pg_look", "b4d_pg_material", "b4d_pg_cool", "b4d_pg_flicker", "b4d_pg_cine", "b4d_pg_cine_blur",
+PROPS = ("b4d_pg_look", "b4d_pg_material", "b4d_pg_cool", "b4d_pg_flicker", "b4d_pg_window", "b4d_pg_cine", "b4d_pg_cine_blur",
          "b4d_pg_cine_bloom", "b4d_pg_cine_focus", "b4d_pg_cine_focus_ob", "b4d_pg_cine_dof")
-classes = (BLENDA4D_OT_pt_look_fold, BLENDA4D_OT_pt_look_reset)
+classes = (BLENDA4D_OT_pt_look_fold, BLENDA4D_OT_pt_look_reset, BLENDA4D_OT_pt_portal_ring)
 
 
 def register():
