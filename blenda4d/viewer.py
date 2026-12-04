@@ -17,6 +17,7 @@ import bpy
 import numpy as np
 
 from . import build, roles
+from . import viewer_fx as FX
 
 TOP, SIDE, BOTTOM = "PV_TOP", "PV_SIDE", "PV_BOTTOM"
 PARTS = (TOP, SIDE, BOTTOM)
@@ -40,6 +41,7 @@ class Seq:
     def __init__(self, name, folder, fps):
         self.name, self.folder, self.fps, self.frames, self.open = name, folder, fps, [], True
         self.settings, self.kept = None, True              # kept: its files are the user's own, never deleted here
+        self.graded = False                                # a graded copy: its effects are in its files already
         self.rendered = False                              # made by a render here, not opened from a file (delete_files)
 
     @property
@@ -55,6 +57,7 @@ class State:
         self.tab_top, self.tab_side = "Navigator", "History"
         self.scroll, self.hits, self.rendering, self.side_on = 0, {}, False, True
         self.filter = dict(FILTER)
+        self.fx, self.fx_scroll, self.fx_note, self.fx_job = FX.fresh(), 0, "", None
         self.pixels, self.pixels_key, self.hist_mode = None, None, "RGB"
         self.queue, self.keep_display, self.restore_path = [], None, None
         self.resume, self.goal, self.span, self.layers, self.transform = None, 0, None, False, "EMBEDDED"
@@ -360,6 +363,8 @@ def show(seq, index):
         S.live = frame.state == "rendering" or not frame.path
     if not frame.path or (frame.state == "rendering" and S.rendering):
         sp.image = bpy.data.images.get("Render Result")
+    elif S.fx["on"] and not S.play and not seq.graded and FX.changed(S.fx) and _fx_preview(frame):
+        pass
     elif S.filter["on"]:
         px = pixels()
         if px is not None:
@@ -454,6 +459,167 @@ def to_screen(px, size):
 def refresh():
     if S.seq is not None and current() is not None:
         show(S.seq, S.index)
+
+
+# --- Effects: the look put on finished frames (viewer_fx.py) ------------------------------------------------------------
+_fx = {"key": None, "want": None, "path": ""}
+
+
+def _fx_key(frame):
+    return frame.path, frame.number, tuple(sorted(S.fx.items()))
+
+
+def _fx_preview(frame):
+    """The picture with the look on it. Making it takes a moment, so it is made from a timer: while a slider moves the
+    last one stays up, and only the newest settings are made."""
+    if not frame.path or frame.path.lower().endswith(MOVIES) or not os.path.exists(frame.path):
+        return False
+    key = _fx_key(frame)
+    if _fx["key"] == key:
+        _fx_put(False)
+        return True
+    if _fx["key"] is None or _fx["key"][0] != frame.path:     # another frame: the original until its look is ready
+        sp = _space()
+        if sp is not None:
+            sp.image = _image_of(frame)
+    _fx["want"] = (frame, key)
+    if not bpy.app.timers.is_registered(_fx_tick):
+        bpy.app.timers.register(_fx_tick, first_interval=0.06)
+    return True
+
+
+def _fx_tick():
+    want, _fx["want"] = _fx["want"], None
+    if want is None or S.rendering or not S.fx["on"]:
+        return None
+    frame, key = want
+    if current() is not frame:
+        return None
+    path = FX.preview_path(frame.path)
+    try:
+        FX.grade(dict(S.fx), [frame.path], [path], [frame.number])
+    except Exception as e:                               # the original stays up; the reason goes to the tab
+        S.fx_note = f"Could not show the effects: {e}"
+        print("Blenda 4D: Effects preview", e)
+        redraw()
+        return None
+    _fx["key"], _fx["path"] = key, path
+    _fx_put(True)
+    return 0.01 if _fx["want"] is not None else None
+
+
+def _fx_put(fresh):
+    path = _fx["path"]
+    if S.filter["on"]:                                   # the Filter is looked through, on top of the look
+        px, size = load_pixels(path)
+        to_screen(filtered(px, S.filter), size)
+        return redraw()
+    name = PREFIX + "look"
+    img = bpy.data.images.get(name)
+    if img is not None and (fresh or bpy.path.abspath(img.filepath) != path):
+        bpy.data.images.remove(img)
+        img = None
+    if img is None:
+        img = bpy.data.images.load(path, check_existing=False)
+        img.name = name
+    img.use_view_as_render = S.transform == "SCENE"
+    sp = _space()
+    if sp is not None:
+        sp.image = None
+        sp.image = img
+    redraw()
+
+
+def fx_changed():
+    """A setting moved: the picture follows, and the file keeps the look."""
+    S.fx_note = ""
+    if FX.changed(S.fx):
+        FX.build(S.fx)
+    refresh()
+
+
+def fx_reset():
+    S.fx.clear()
+    S.fx.update(FX.fresh())
+    ng = bpy.data.node_groups.get(FX.GROUP)
+    if ng is not None:
+        bpy.data.node_groups.remove(ng)
+    S.fx_note = ""
+    refresh()
+
+
+def fx_can_save():
+    q = S.seq
+    return (q is not None and not S.rendering and S.fx_job is None and FX.changed(S.fx) and not q.graded
+            and any(f.state == "done" and f.path and os.path.exists(f.path) and not f.path.lower().endswith(MOVIES)
+                    for f in q.frames))
+
+
+def fx_save():
+    """Every frame of the picked render, still or sequence, through the look into a new folder beside it, then into
+    History as a render of its own. The originals are not touched. One frame at a time, so Blender keeps answering."""
+    if not fx_can_save():
+        return
+    q = S.seq
+    frames = [f for f in q.frames if f.state == "done" and f.path and os.path.exists(f.path)
+              and not f.path.lower().endswith(MOVIES)]
+    folder = FX.graded_folder(q.folder or os.path.dirname(frames[0].path), q.name)
+    try:
+        os.makedirs(folder)
+    except OSError as e:
+        S.fx_note = f"Could not make the folder: {e}"
+        return redraw()
+    out = Seq(f"{q.name} graded", folder, q.fps)
+    out.graded, out.kept = True, True
+    S.fx_job = {"todo": frames, "done": 0, "seq": out, "fx": dict(S.fx), "folder": folder}
+    S.fx_note = f"Grading 0 of {len(frames)}"
+    bpy.app.timers.register(_fx_save_tick, first_interval=0.01)
+    redraw()
+
+
+def fx_cancel():
+    if S.fx_job is not None:
+        S.fx_job["cancel"] = True
+
+
+def _fx_save_tick():
+    job = S.fx_job
+    if job is None:
+        return None
+    if job.get("cancel") or not job["todo"]:
+        return _fx_save_end(job)
+    f = job["todo"].pop(0)
+    dst = FX.graded_name(f.path, job["folder"])
+    try:
+        FX.grade(job["fx"], [f.path], [dst], [f.number])
+    except Exception as e:
+        S.fx_note = f"Stopped at frame {f.number}: {e}"
+        job["todo"].clear()
+        return _fx_save_end(job, failed=True)
+    g = Frame(f.number)
+    g.path, g.state, g.saved, g.size, g.seconds = dst, "done", True, f.size, f.seconds
+    job["seq"].frames.append(g)
+    job["done"] += 1
+    total = job["done"] + len(job["todo"])
+    S.fx_note = f"Grading {job['done']} of {total}"
+    redraw()
+    return 0.001
+
+
+def _fx_save_end(job, failed=False):
+    S.fx_job = None
+    seq = job["seq"]
+    if seq.frames:
+        S.seqs.append(seq)
+        if not failed:
+            S.fx_note = f"Saved {len(seq.frames)} graded frame{'s' if len(seq.frames) > 1 else ''} to {job['folder']}"
+        S.lo, S.hi = seq.frames[0].number, seq.frames[-1].number
+        show(seq, 0)
+        bpy.app.timers.register(_thumbs, first_interval=0.1)
+    elif not failed:
+        S.fx_note = "Stopped: nothing was saved"
+    redraw()
+    return None
 
 
 def _forget_images():
@@ -994,6 +1160,9 @@ def _loaded(*_a):
     """Another file: History stays, its images are read again when they are shown."""
     S.play, S.four, S.pixels_key, S.ab = 0, False, None, False
     _ready.clear()
+    S.fx.clear()
+    S.fx.update(FX.load_settings())                    # the look kept in this file, or none
+    _fx["key"] = None
     bpy.app.timers.register(_own_end, first_interval=0.1)      # a file saved while the viewer painted the picture
 
 
@@ -1064,7 +1233,7 @@ def unregister():
         if fn in h:
             h.remove(fn)
     _own_end()
-    for t in (_playback, _drain, _thumbs, _own_tick):
+    for t in (_playback, _drain, _thumbs, _own_tick, _fx_tick, _fx_save_tick):
         if bpy.app.timers.is_registered(t):
             bpy.app.timers.unregister(t)
     if S.keep_display:
