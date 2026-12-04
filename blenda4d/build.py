@@ -113,14 +113,27 @@ def curtain_off():
     _curtain[0] = 0.0
 
 
+_epoch = [0]                                             # raised when the add-on goes away: its layout steps stop
+
+
+def stop_all():
+    """The add-on is unregistered: every layout still being built stops (its next step would run on panels and
+    modules that are gone; in a background Blender it crashed Blender)."""
+    _epoch[0] += 1
+    _active[0] = 0
+
+
 def run_steps(gen, done=None):
     """Run a generator one step per redraw; a step that fails while the window is not ready is retried."""
     from . import magnify
     magnify.leave_all()                                    # areas are split and joined: plain views only
     state = {"retries": 20}
     _active[0] += 1
+    epoch = _epoch[0]
 
     def tick():
+        if _epoch[0] != epoch:
+            return None
         try:
             next(gen)
             return 0.0                                   # the next step as soon as Blender has laid out the last

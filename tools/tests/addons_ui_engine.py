@@ -64,3 +64,4 @@ check(bpy.types.BLENDA4D_MT_view_panel.draw._draw_funcs.count(addons_ui._panel_m
 switch.set_mode(False)
 blenda4d.unregister()
 print("B4D AO", "ALL OK" if not fails else "FAILS %d" % len(fails), flush=True)
+sys.exit(1 if fails else 0)                              # a background Blender waits on timers otherwise

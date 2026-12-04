@@ -50,6 +50,8 @@ def register():
 
 
 def unregister():
+    from . import build
+    build.stop_all()                                      # no layout step runs after the add-on has gone
     switch.splash(False)
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
