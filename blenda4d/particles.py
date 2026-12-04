@@ -1160,7 +1160,12 @@ def page_properties(col, ob):
 
 
 def page_render(col, ob):
-    c = col.column()
+    from . import particles_lookbook
+    particles_lookbook.page(col.column(), ob)
+
+
+def page_render_settings(c, ob):
+    """The render settings themselves: Custom shows them, a look keeps them under Advanced."""
     c.prop(ob, "b4d_pg_render")
     r = ob.b4d_pg_render
     if r in ("SPRITES", "SHAPES", "STREAKS", "BLOBS"):
@@ -1890,6 +1895,8 @@ def register():
     for c in classes:
         bpy.utils.register_class(c)
     _props()
+    from . import particles_lookbook
+    particles_lookbook.register()
     try:
         from . import variations as V
         V.BOOKKEEPING.update(BOOKKEEPING)
@@ -1969,6 +1976,8 @@ def unregister():
     from . import handles
     if outlines in handles.OUTLINES:
         handles.OUTLINES.remove(outlines)
+    from . import particles_lookbook
+    particles_lookbook.unregister()
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)

@@ -1463,11 +1463,16 @@ def _lit(nt, bsdf, a):
     nt.links.new(lum.outputs["Fac"], bsdf.inputs["Emission Strength"])
 
 
-def material(group_ob):
+def material(group_ob, name=None):
     """The group's own material, built for its Render mode. Each particle's colour is the Color attribute.
     Solid: plain spheres. Soft: opaque in the middle, fading to fully clear at the rim (Falloff shapes the fade,
     Opacity scales it). Glow: the same soft fade, lit by itself. Building it again keeps the simulation's cache."""
-    name = f"Blenda Particles [{group_ob.name}]"
+    if name is None:                                     # a look's, or one of their own (Custom), comes first
+        from . import particles_lookbook
+        got = particles_lookbook.material_for(group_ob)
+        if got is not None:
+            return got
+        name = f"Blenda Particles [{group_ob.name}]"
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
