@@ -14,7 +14,8 @@ latest dates, not targets. Publishing still needs his typed go. Owner of this li
 | Dynamics: Rigid / Soft / Collider / Ghost tags, presets | Built; "exactly as C4D 2027" check open | dynamics |
 | Volume Shaper / Skin / Filter | Built | volume-builder |
 | Layers, Variations | Built (Layers shipped in 0.1.58.7) | done |
-| Tags: Vertex painting, the 16 extra tags, Pose Morph | Built | tags-1-0 |
+| Tags: Vertex painting, the 16 extra tags, Pose Morph | Built | c4d-cleanroom (not started) | open .c4d files, read-only, clean-room (brief: ~/Documents/AI_Experiemnts/c4d_cleanroom/BRIEF.md): meshes, hierarchy, primitives, cameras, lights, basic materials, keyframes | target Dec 11; starts after the video script is done |
+| tags-1-0 |
 | Nothing hidden: plain Blender data shown in the Object Manager | Built | nothing-hidden |
 | Render Viewer Color tab: color correction, effects, movies | Built (1d5ec1e) | MAIN |
 
