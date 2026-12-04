@@ -79,12 +79,16 @@ def is_field(ob):
 LISTS = ("b4d_fx_list", "b4d_fx_list_all", "b4d_fx_list_lines", "b4d_fx_list_words")   # MoText: Letters, All, Lines, Words
 
 
+def _on(ob):
+    return bool(ob.get("_b4d_enabled", True))         # the red X in the Object Manager: it stops acting
+
+
 def effectors_of(gen, lst="b4d_fx_list"):
-    return [(i, e) for i, e in enumerate(getattr(gen, lst, [])) if is_effector(e.obj)]
+    return [(i, e) for i, e in enumerate(getattr(gen, lst, [])) if is_effector(e.obj) and _on(e.obj)]
 
 
 def fields_of(eff):
-    return [(i, f) for i, f in enumerate(getattr(eff, "b4d_field_list", [])) if is_field(f.obj)]
+    return [(i, f) for i, f in enumerate(getattr(eff, "b4d_field_list", [])) if is_field(f.obj) and _on(f.obj)]
 
 
 def signature(gen):
