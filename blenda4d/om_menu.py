@@ -72,7 +72,7 @@ def tags(ob):
 def tag_icon(key):
     """A tag's picture: Modern's own when it has one (icon_map.TAG), an int icon_value; else Blender's icon name."""
     from . import icon_map, style
-    return style.pic(icon_map.TAG.get(key)) or icon(TAGS[key][2])
+    return style.pic(icon_map.TAG.get(key) or icon_map.TAG.get(key.partition("|")[0])) or icon(TAGS[key][2])   # "KIND|name": one of several
 
 
 def _mesh_only(key):

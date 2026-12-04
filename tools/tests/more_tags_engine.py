@@ -16,7 +16,7 @@ import blenda4d  # noqa: E402
 
 blenda4d.register()
 blenda4d.switch.set_mode(True)
-from blenda4d import more_tags as mt, om_menu  # noqa: E402
+from blenda4d import more_tags as mt, om_menu, tag_pages  # noqa: E402
 
 FAIL = []
 C = bpy.context
@@ -116,7 +116,7 @@ s.modifiers.remove(sub)
 n0 = len(ev(s).data.vertices)
 tag(s, "BOOLEAN")
 s.modifiers[mt.BOOLEAN].object = b
-mt._bool_hide(s.b4d_xtag, C)
+s.b4d_xtag.bool_hide = True
 check(len(ev(s).data.vertices) != n0 and b.display_type == "WIRE", "Boolean: B cut out of A, B shown as a wire")
 tag(s, "BOOLEAN", False)
 check(len(ev(s).data.vertices) == n0 and b.display_type == "TEXTURED", "Boolean: removed")
@@ -348,6 +348,51 @@ check(om_menu.has(nb, "POSE_MORPH") and [k.name for k in mt.poses(nb)] == ["Basi
 check(nb.b4d_xtag.pm_mode == "ANIMATE", "plain Blender: unpinned shape keys read as Animate")
 nb.show_only_shape_key = True
 check(nb.b4d_xtag.pm_mode == "EDIT", "plain Blender: a pinned shape key reads as Edit")
+
+# Every Boolean, Corrective Smooth and Mesh Cache modifier is a tag of its own, not just the first of its kind
+mo = mesh("Multi", (0, 12, 0))
+b1, b2 = mesh("B1", (0.4, 12, 0.4)), mesh("B2", (-0.4, 12, -0.4))
+mb1, mb2 = mo.modifiers.new("Cut 1", "BOOLEAN"), mo.modifiers.new("Cut 2", "BOOLEAN")
+mb1.object, mb2.object = b1, b2
+ms1, ms2 = mo.modifiers.new("Smooth 1", "CORRECTIVE_SMOOTH"), mo.modifiers.new("Smooth 2", "CORRECTIVE_SMOOTH")
+mc1, mc2 = mo.modifiers.new("Cache 1", "MESH_CACHE"), mo.modifiers.new("Cache 2", "MESH_CACHE")
+C.view_layer.update()
+mt.sync_further(C.scene)
+keys = [k for _i, k in om_menu.tags(mo)]
+want = ["BOOLEAN", "BOOLEAN|Cut 2", "DELTA_MUSH", "DELTA_MUSH|Smooth 2", "POINT_CACHE", "POINT_CACHE|Cache 2"]
+check(all(k in keys for k in want), f"Several: each modifier is a tag ({keys})")
+check(mt.tag_mods(mo) == {mb1, mb2, ms1, ms2, mc1, mc2}, "Several: tag_mods lists all six")
+check(mt.mod(mo, "BOOLEAN") == mb1 and mt.mod(mo, "BOOLEAN|Cut 2") == mb2 and mt.mod(mo, "BOOLEAN|Cut 1") is None,
+      "Several: the first stays the kind's own tag, not twice")
+check(om_menu.TAGS["BOOLEAN|Cut 2"][0] not in om_menu.MENUS and om_menu.TAGS["BOOLEAN|Cut 2"][1] == "Boolean",
+      "Several: further tags are named for their kind and stay out of the Add menus")
+check("BOOLEAN|Cut 2" in tag_pages.EXTRA_PAGES and om_menu.tag_icon("BOOLEAN|Cut 2") == om_menu.tag_icon("BOOLEAN"),
+      "Several: each has a page and its kind's picture")
+check(not om_menu.add(C, mo, "BOOLEAN|Cut 2"), "Several: a further tag can't be added from a menu")
+wm = C.window_manager
+t = mo.b4d_xtag
+wm.b4d_am_subject = "OTAG:Multi:BOOLEAN|Cut 2"
+t.bool_quality = False
+check(mb2.solver == "FLOAT" and mb1.solver == "EXACT", "Several: High Quality on the second page sets the second modifier only")
+t.bool_hide = True
+check(b2.display_type == "WIRE" and b2.hide_render and b1.display_type != "WIRE", "Several: Hide Object B hides the second B only")
+check(t.bool_hide and not t.bool_quality, "Several: the page reads its own modifier")
+wm.b4d_am_subject = "OTAG:Multi:BOOLEAN"
+check(not t.bool_hide and t.bool_quality, "Several: the first page reads the first modifier")
+wm.b4d_am_subject = ""
+om_menu.remove(C, mo, "BOOLEAN|Cut 2")
+check(mo.modifiers.get("Cut 2") is None and mo.modifiers.get("Cut 1") is not None and b2.display_type == "TEXTURED" and not b2.hide_render,
+      "Several: removing the second tag takes off only its modifier and shows its B again")
+ms2.name = "Smooth Two"
+mt.sync_further(C.scene)
+check("DELTA_MUSH|Smooth Two" in om_menu.TAGS and "DELTA_MUSH|Smooth 2" not in om_menu.TAGS and "BOOLEAN|Cut 2" not in om_menu.TAGS,
+      "Several: keys follow renames and go with their modifiers")
+ot = mesh("Other", (0, 15, 0))
+ot.modifiers.new("Smooth Two", "CORRECTIVE_SMOOTH")
+check(om_menu.has(ot, "DELTA_MUSH") and not om_menu.has(ot, "DELTA_MUSH|Smooth Two"), "Several: a same-named first modifier elsewhere is not shown twice")
+om_menu.remove(C, mo, "DELTA_MUSH")
+mt.sync_further(C.scene)
+check(mt.mod(mo, "DELTA_MUSH") == ms2 and "DELTA_MUSH|Smooth Two" not in om_menu.TAGS, "Several: when the first goes, the next becomes the kind's own tag")
 
 # MoClone Cache on a Cloner
 c = mesh("Clonee", (0, -15, 0))

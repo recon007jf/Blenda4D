@@ -381,20 +381,58 @@ BOOL_MODES = [("DIFFERENCE", "A subtract B", "Cut the other object out of this o
 MOD_TYPES = {"DELTA_MUSH": "CORRECTIVE_SMOOTH", "POINT_CACHE": "MESH_CACHE", "BOOLEAN": "BOOLEAN", "MG_CACHE": None}
 
 
+def base(key):
+    """A tag's kind: "BOOLEAN" for "BOOLEAN" and for "BOOLEAN|Boolean.001", the tag of a further Boolean modifier."""
+    return key.partition("|")[0]
+
+
 def mod(ob, key):
-    """The tag's modifier: the one it made, or else the first of its kind made in plain Blender."""
-    m = ob.modifiers.get(MODS[key])
-    if m is None and MOD_TYPES[key] is not None:
-        m = next((m for m in ob.modifiers if m.type == MOD_TYPES[key]), None)
+    """The tag's modifier. The kind's own key stands for the one the tag made, or else the first of its kind made in
+    plain Blender; "<kind>|<modifier name>" stands for each further one, so every modifier of the kind is a tag."""
+    b, _sep, name = key.partition("|")
+    if name:
+        m = ob.modifiers.get(name)
+        return m if m is not None and m.type == MOD_TYPES.get(b) and m != mod(ob, b) else None
+    m = ob.modifiers.get(MODS[b])
+    if m is None and MOD_TYPES[b] is not None:
+        m = next((m for m in ob.modifiers if m.type == MOD_TYPES[b]), None)
     return m
 
 
-def _bool_mod(ob):
-    return mod(ob, "BOOLEAN")
+def further(ob):
+    """(modifier, key) for each Boolean, Corrective Smooth and Mesh Cache modifier after the first of its kind."""
+    out = []
+    for b, typ in MOD_TYPES.items():
+        if typ is not None:
+            first = mod(ob, b)
+            out += [(m, f"{b}|{m.name}") for m in ob.modifiers if m.type == typ and m != first]
+    return out
 
 
-def _page_boolean(col, ob):
-    m = _bool_mod(ob)
+def tag_mods(ob):
+    """Every modifier one of these tags shows, one tag each (nothing_hidden.py leaves these out)."""
+    out = {m for m, _k in further(ob)}
+    for b in MODS:
+        m = mod(ob, b)
+        if m is not None:
+            out.add(m)
+    return out
+
+
+def _shown_mod(t, b):
+    """The modifier of kind b whose page the Attribute Manager shows for this object; else the first of the kind."""
+    ob = t.id_data
+    s = getattr(bpy.context.window_manager, "b4d_am_subject", "")
+    pre = f"OTAG:{ob.name}:"
+    if s.startswith(pre) and base(s[len(pre):]) == b:
+        m = mod(ob, s[len(pre):])
+        if m is not None:
+            return m
+    return mod(ob, b)
+
+
+def _page_boolean(col, ob, key="BOOLEAN"):
+    m = mod(ob, key)
     if m is None:
         return
     col.prop(m, "operation", text="Mode")
@@ -405,18 +443,35 @@ def _page_boolean(col, ob):
         col.label(text="Drag an object from the Object Manager onto this page", icon="INFO")
 
 
-def _bool_hide(self, context):
-    ob = self.id_data
-    m = _bool_mod(ob)
+def _hide_b(m, on):
     if m is not None and m.object is not None:
-        m.object.display_type = "WIRE" if self.bool_hide else "TEXTURED"
-        m.object.hide_render = self.bool_hide
+        m.object.display_type = "WIRE" if on else "TEXTURED"
+        m.object.hide_render = on
 
 
-def _bool_quality(self, context):
-    m = _bool_mod(self.id_data)
+def _hide_get(self):
+    """Read off Object B itself, so a Boolean made in plain Blender shows what it really does."""
+    m = _shown_mod(self, "BOOLEAN")
+    if m is not None and m.object is not None:
+        return m.object.display_type == "WIRE" and m.object.hide_render
+    return bool(self.get("bool_hide", True))
+
+
+def _hide_set(self, on):
+    self["bool_hide"] = on
+    _hide_b(_shown_mod(self, "BOOLEAN"), on)
+
+
+def _quality_get(self):
+    m = _shown_mod(self, "BOOLEAN")
+    return m.solver == "EXACT" if m is not None else bool(self.get("bool_quality", True))
+
+
+def _quality_set(self, on):
+    self["bool_quality"] = on
+    m = _shown_mod(self, "BOOLEAN")
     if m is not None:
-        m.solver = "EXACT" if self.bool_quality else "FLOAT"
+        m.solver = "EXACT" if on else "FLOAT"
 
 
 # === Animation and camera: noise on the delta channels ===============================================================
@@ -746,8 +801,8 @@ class BLENDA4D_OT_xtag_user_data(bpy.types.Operator):
 
 
 # === Rigging and caches ==============================================================================================
-def _page_delta_mush(col, ob):
-    m = mod(ob, "DELTA_MUSH")
+def _page_delta_mush(col, ob, key="DELTA_MUSH"):
+    m = mod(ob, key)
     if m is None:
         return
     col.prop(m, "iterations", text="Iterations")
@@ -755,7 +810,7 @@ def _page_delta_mush(col, ob):
     col.prop(m, "scale", text="Scale")
     col.prop_search(m, "vertex_group", ob, "vertex_groups", text="Vertex Map")
     r = col.row()
-    r.operator("blenda4d.xtag_mush_bind", text="Unbind" if m.is_bind else "Bind", icon="UNLINKED" if m.is_bind else "LINKED")
+    r.operator("blenda4d.xtag_mush_bind", text="Unbind" if m.is_bind else "Bind", icon="UNLINKED" if m.is_bind else "LINKED").key = key
 
 
 class BLENDA4D_OT_xtag_mush_bind(bpy.types.Operator):
@@ -764,10 +819,11 @@ class BLENDA4D_OT_xtag_mush_bind(bpy.types.Operator):
     bl_description = ("Remember the shape now as the rest shape, so the smoothing keeps only what the deformers add; "
                       "unbound, the object's own shape is the rest")
     bl_options = {"REGISTER", "UNDO"}
+    key: bpy.props.StringProperty(default="DELTA_MUSH", options={"SKIP_SAVE", "HIDDEN"})
 
     def execute(self, context):
         ob = context.view_layer.objects.active
-        m = mod(ob, "DELTA_MUSH") if ob else None
+        m = mod(ob, self.key) if ob and base(self.key) == "DELTA_MUSH" else None
         if m is None:
             return {"CANCELLED"}
         m.rest_source = "BIND"
@@ -888,8 +944,9 @@ class BLENDA4D_OT_xtag_pose(bpy.types.Operator):
         return {"FINISHED"}
 
 
-def cache_path(ob):
-    return f"//cache/{bpy.path.clean_name(ob.name)}.pc2"
+def cache_path(ob, extra=""):
+    """The recording beside the saved scene; a further Point Cache tag's carries its modifier's name too."""
+    return f"//cache/{bpy.path.clean_name(ob.name + (' ' + extra if extra else ''))}.pc2"
 
 
 def write_pc2(path, frames):
@@ -902,11 +959,11 @@ def write_pc2(path, frames):
             f.write(struct.pack(f"<{3 * n}f", *[c for p in pts for c in p]))
 
 
-def _page_point_cache(col, ob):
-    m = mod(ob, "POINT_CACHE")
+def _page_point_cache(col, ob, key="POINT_CACHE"):
+    m = mod(ob, key)
     if m is None:
         return
-    col.operator("blenda4d.xtag_point_cache", text="Calculate", icon="REC")
+    col.operator("blenda4d.xtag_point_cache", text="Calculate", icon="REC").key = key
     col.prop(x(ob), "pc_play", text="Play")
     col.prop(m, "frame_start", text="Offset")
     col.prop(m, "frame_scale", text="Speed")
@@ -922,6 +979,7 @@ class BLENDA4D_OT_xtag_point_cache(bpy.types.Operator):
     bl_description = ("Record where every point of the object is on each frame of the scene, so it plays back from the "
                       "file without working anything out (a .pc2 file in a cache folder beside the saved scene)")
     bl_options = {"REGISTER", "UNDO"}
+    key: bpy.props.StringProperty(default="POINT_CACHE", options={"SKIP_SAVE", "HIDDEN"})
 
     @classmethod
     def poll(cls, context):
@@ -934,7 +992,9 @@ class BLENDA4D_OT_xtag_point_cache(bpy.types.Operator):
 
     def execute(self, context):
         ob = context.view_layer.objects.active
-        m = mod(ob, "POINT_CACHE")
+        m = mod(ob, self.key) if base(self.key) == "POINT_CACHE" else None
+        if m is None:
+            return {"CANCELLED"}
         sc = context.scene
         keep = sc.frame_current
         m.show_viewport = False                          # record what the object does without its own playback
@@ -946,7 +1006,7 @@ class BLENDA4D_OT_xtag_point_cache(bpy.types.Operator):
                 frames.append([tuple(v.co) for v in me.vertices])
         finally:
             sc.frame_set(keep)
-        m.filepath = cache_path(ob)
+        m.filepath = cache_path(ob, m.name if "|" in self.key else "")
         write_pc2(bpy.path.abspath(m.filepath), frames)
         m.cache_format = "PC2"
         m.show_viewport = m.show_render = True
@@ -1055,7 +1115,7 @@ def has(ob, key):
         return _plain_mesh(ob) and len(ob.data.uv_layers) > 0
     if key == "SDS_WEIGHT":
         return ob.type == "MESH" and any(ob.data.attributes.get(n) is not None for n, _d in CREASES)
-    if key in MODS:
+    if base(key) in MODS:
         return mod(ob, key) is not None
     if key == "POSE_MORPH":
         return bool(poses(ob))
@@ -1063,7 +1123,7 @@ def has(ob, key):
 
 
 def add(context, ob, key):
-    if not fits(ob, key) or has(ob, key):
+    if "|" in key or not fits(ob, key) or has(ob, key):     # a further modifier's tag comes from the modifier, not a menu
         return False
     t = x(ob)
     if key in FLAG:
@@ -1078,7 +1138,7 @@ def add(context, ob, key):
     elif key == "BOOLEAN":
         m = ob.modifiers.new(BOOLEAN, "BOOLEAN")
         m.operation = "DIFFERENCE"
-        m.solver = "EXACT" if t.bool_quality else "FLOAT"
+        m.solver = "EXACT" if t.get("bool_quality", True) else "FLOAT"
     elif key == "DELTA_MUSH":
         m = ob.modifiers.new(DELTA_MUSH, "CORRECTIVE_SMOOTH")
         m.iterations = 10
@@ -1134,13 +1194,14 @@ def remove(context, ob, key):
             a = ob.data.attributes.get(n)
             if a is not None:
                 ob.data.attributes.remove(a)
-    elif key in MODS:
+    elif base(key) in MODS:
         m = mod(ob, key)
-        if key == "BOOLEAN" and m is not None and m.object is not None and t.bool_hide:
-            m.object.display_type, m.object.hide_render = "TEXTURED", False
+        if base(key) == "BOOLEAN" and m is not None and m.object is not None and m.object.display_type == "WIRE" and m.object.hide_render:
+            _hide_b(m, False)                            # Object B hidden by Hide Object B shows again
         if m is not None:
             ob.modifiers.remove(m)
-        ob.pop("b4d_mg_baked", None)
+        if key == "MG_CACHE":
+            ob.pop("b4d_mg_baked", None)
     elif key == "VIBRATE":
         _vibrate(ob)
     elif key == "MOTION_CAMERA":
@@ -1171,21 +1232,64 @@ def drop(context, objs, event):
     """An object let go over a Boolean tag's page becomes its Object B."""
     from . import roles
     s = context.window_manager.b4d_am_subject
-    if not s.startswith("OTAG:") or not s.endswith(":BOOLEAN"):
+    if not s.startswith("OTAG:"):
+        return False
+    name, _sep, key = s[5:].rpartition(":")
+    if base(key) != "BOOLEAN":
         return False
     over = next((a for a in context.window.screen.areas if roles.role(a) == "ATTRIBUTES"
                  and a.x <= event.mouse_x < a.x + a.width and a.y <= event.mouse_y < a.y + a.height), None)
-    ob = bpy.data.objects.get(s[5:].rpartition(":")[0])
-    m = _bool_mod(ob) if ob is not None else None
+    ob = bpy.data.objects.get(name)
+    m = mod(ob, key) if ob is not None else None
     if over is None or m is None:
         return False
     for o in objs:
         if o != ob and o.type == "MESH":
             m.object = o
-            _bool_hide(x(ob), context)
+            _hide_b(m, bool(x(ob).get("bool_hide", True)))
             over.tag_redraw()
             return True
     return False
+
+
+# --- a tag for each further modifier of a kind: keys made and dropped as the modifiers come and go ---------------------
+FURTHER = "Further"                  # not one of om_menu.MENUS: these tags come from the object's modifiers, never a menu
+_further = set()
+
+
+def _page_of(key):
+    return lambda col, ob: PAGES[base(key)](col, ob, key)
+
+
+@bpy.app.handlers.persistent
+def sync_further(scene=None, _depsgraph=None):
+    """Registers a tag key for each further Boolean, Corrective Smooth and Mesh Cache modifier in the scene."""
+    scene = scene if isinstance(scene, bpy.types.Scene) else bpy.context.scene
+    if scene is None:
+        return
+    used = set()
+    for ob in scene.objects:
+        if ob.type != "MESH" or len(ob.modifiers) < 2:
+            continue
+        for _m, key in further(ob):
+            used.add(key)
+            if key not in _further:
+                sp = SPECS[base(key)]
+                om_menu.TAGS[key] = (FURTHER,) + tuple(sp[1:])
+                om_menu.HOOKS[key] = (has, add, remove)
+                tag_pages.EXTRA_PAGES[key] = _page_of(key)
+                _further.add(key)
+    shown = getattr(bpy.context.window_manager, "b4d_am_subject", "")
+    for key in list(_further - used):
+        if not shown.endswith(":" + key):             # the page on show keeps its key until it moves on
+            _drop_further(key)
+
+
+def _drop_further(key):
+    om_menu.TAGS.pop(key, None)
+    om_menu.HOOKS.pop(key, None)
+    tag_pages.EXTRA_PAGES.pop(key, None)
+    _further.discard(key)
 
 
 # === properties ======================================================================================================
@@ -1199,14 +1303,14 @@ def _upd(fn):
 
 def _play_get(name):
     def f(self):
-        m = mod(self.id_data, {v: k for k, v in MODS.items()}[name])
+        m = _shown_mod(self, {v: k for k, v in MODS.items()}[name])
         return m is not None and m.show_viewport
     return f
 
 
 def _play_set(name):
     def f(self, on):
-        m = mod(self.id_data, {v: k for k, v in MODS.items()}[name])
+        m = _shown_mod(self, {v: k for k, v in MODS.items()}[name])
         if m is not None:
             m.show_viewport = m.show_render = on
     return f
@@ -1267,9 +1371,9 @@ class B4DXTag(bpy.types.PropertyGroup):
                              description="Generators above (Subdivision Surface and the like) leave this object, and what is under it, alone")
     sds_weight: P.FloatProperty(name="Weight", default=100.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                 description="How sharp the weighted edges and points stay under a Subdivision Surface")
-    bool_hide: P.BoolProperty(name="Hide Object B", default=True, update=lambda s, c: _bool_hide(s, c),
+    bool_hide: P.BoolProperty(name="Hide Object B", get=_hide_get, set=_hide_set,
                               description="Show the cutting object as a wire and leave it out of the render")
-    bool_quality: P.BoolProperty(name="High Quality", default=True, update=lambda s, c: _bool_quality(s, c),
+    bool_quality: P.BoolProperty(name="High Quality", get=_quality_get, set=_quality_set,
                                  description="Exact cuts, slower (Exact solver in Blender; off: Fast)")
 
     vib_on: P.BoolProperty()
@@ -1348,6 +1452,9 @@ def register():
         tag_pages.EXTRA_PAGES[key] = PAGES[key]
     if drop not in managers.OM_DROP:
         managers.OM_DROP.insert(0, drop)
+    for hs in (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.load_post):
+        if sync_further not in hs:
+            hs.append(sync_further)
     if _draw[0] is None and not bpy.app.background:
         _draw[0] = bpy.types.SpaceView3D.draw_handler_add(_draw_notes, (), "WINDOW", "POST_PIXEL")
 
@@ -1359,6 +1466,11 @@ def unregister():
         _draw[0] = None
     if drop in managers.OM_DROP:
         managers.OM_DROP.remove(drop)
+    for hs in (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.load_post):
+        if sync_further in hs:
+            hs.remove(sync_further)
+    for key in list(_further):
+        _drop_further(key)
     for key in SPECS:
         om_menu.TAGS.pop(key, None)
         om_menu.HOOKS.pop(key, None)
