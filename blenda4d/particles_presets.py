@@ -337,6 +337,106 @@ PRESETS = {
                      ("group", "b4d_pg_glow", "Brightness"), ("group", "b4d_pg_length", "Streak Length"),
                      ("group", "b4d_pg_cool", "Colour over Life"), ("group", "b4d_pg_window", "Window Glow")],
     },
+    "campfire_embers": {
+        "name": "Campfire Embers",
+        "description": "Tiny glowing embers lifting off a campfire on the hot air, drifting, flickering and dimming to "
+                       "deep red as they cool. Drop it on your fire to attach it there",
+        "tags": ("embers", "campfire", "fire", "bonfire", "sparks", "night", "glow"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_radius", "Fire Size"),
+                     ("source", "b4d_pe_life", "Lifetime"), ("rise", "b4d_pf_accel", "Updraft"),
+                     ("swirl", "b4d_pf_strength", "Drift"), None,
+                     ("group", "b4d_pg_glow", "Brightness"), ("group", "b4d_pg_flicker", "Flicker"),
+                     ("group", "b4d_pg_cool", "Colour over Life"), ("source", "b4d_pe_pradius", "Ember Size")],
+    },
+    "fountain": {
+        "name": "Fountain",
+        "description": "A jet of water thrown up in an arc that falls back into its basin. Drop it where the nozzle "
+                       "is; turn it to tilt the jet",
+        "tags": ("fountain", "water", "jet", "spray", "garden", "splash"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Jet Speed"),
+                     ("source", "b4d_pe_spread", "Spray"), ("fall", "b4d_pf_accel", "Gravity"), None,
+                     ("group", "b4d_pg_core", "Water Color"), ("group", "b4d_pg_length", "Streak Length"),
+                     ("group", "b4d_pg_opacity", "Opacity"), ("source", "b4d_pe_pradius", "Drop Size")],
+    },
+    "bubbles": {
+        "name": "Bubbles",
+        "description": "Bubbles rising and wobbling up through water, quicker the bigger they are, from a bed below "
+                       "where you drop it",
+        "tags": ("bubbles", "underwater", "water", "fizz", "aquarium", "soda", "air"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_radius", "Area"),
+                     ("lift", "b4d_pf_accel", "Lift"), ("drag", "b4d_pf_friction", "Water Drag"),
+                     ("swirl", "b4d_pf_strength", "Wobble"), ("source", "b4d_pe_life", "Lifetime"), None,
+                     ("source", "b4d_pe_pradius", "Bubble Size"), ("source", "b4d_pe_color", "Color"),
+                     ("group", "b4d_pg_opacity", "Opacity")],
+    },
+    "falling_leaves": {
+        "name": "Falling Leaves",
+        "description": "Autumn leaves fluttering and tumbling down from above where you drop it, red, orange and "
+                       "brown. Drop your own leaf model on it to fall your leaves instead",
+        "tags": ("leaves", "autumn", "fall", "tree", "foliage", "wind"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_size", "Area"),
+                     ("fall", "b4d_pf_accel", "Gravity"), ("drag", "b4d_pf_friction", "Air Drag"),
+                     ("swirl", "b4d_pf_strength", "Flutter"), ("tumble", "b4d_ps_time", "Tumble Time"), None,
+                     ("source", "b4d_pe_pradius", "Leaf Size"), ("source", "b4d_pe_life", "Lifetime")],
+    },
+    "fireflies": {
+        "name": "Fireflies",
+        "description": "Fireflies drifting slowly over a summer meadow at dusk, each one lighting up and going dark "
+                       "on its own",
+        "tags": ("fireflies", "lightning bugs", "night", "summer", "glow", "meadow", "magic"),
+        "attach": False,
+        "controls": [("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_size", "Area"),
+                     ("swirl", "b4d_pf_strength", "Wander"), ("source", "b4d_pe_life", "Lifetime"), None,
+                     ("source", "b4d_pe_color", "Glow Color"), ("group", "b4d_pg_glow", "Brightness"),
+                     ("source", "b4d_pe_pradius", "Size")],
+    },
+    "steam": {
+        "name": "Steam",
+        "description": "Soft white steam rising and curling off something hot (a cup, a kettle, a vent, a manhole) "
+                       "and fading as it spreads. Drop it on your model to attach it there",
+        "tags": ("steam", "vapor", "vapour", "coffee", "kettle", "hot", "manhole", "smoke"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_radius", "Source Size"),
+                     ("source", "b4d_pe_life", "Lifetime"), ("rise", "b4d_pf_accel", "Rise"),
+                     ("swirl", "b4d_pf_strength", "Curl"), None,
+                     ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Spread"),
+                     ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
+    "dust_impact": {
+        "name": "Dust Impact",
+        "description": "A puff of dust thrown out low and wide where something heavy lands or hits the ground, "
+                       "hanging in the air and settling. Drop it where it hits",
+        "tags": ("dust", "impact", "landing", "hit", "ground", "dirt", "debris", "superhero landing"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_start", "Impact Frame"), ("source", "b4d_pe_count", "Amount"),
+                     ("source", "b4d_pe_speed", "Blast Speed"), ("drag", "b4d_pf_friction", "Air Drag"),
+                     ("swirl", "b4d_pf_strength", "Billows"), ("source", "b4d_pe_life", "Linger"), None,
+                     ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Swell"),
+                     ("heat", "@ramp", "Dust Color"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
+    },
+    "explosion_smoke": {
+        "name": "Explosion Smoke",
+        "description": "The thick black smoke an explosion leaves: a brief orange flash at its heart, then a dark, "
+                       "rolling column that climbs and spreads",
+        "tags": ("explosion", "smoke", "black smoke", "aftermath", "blast", "fire", "war"),
+        "controls": _BLAST_CONTROLS,
+    },
+    "thruster_flame": {
+        "name": "Thruster Flame",
+        "description": "A hot blue-white engine flame: a tight bright core out of the nozzle, burning blue and then "
+                       "violet as it flares out and dies. Drop it on your ship or rocket where the nozzle is",
+        "tags": ("thruster", "engine", "flame", "jet", "rocket", "afterburner", "spaceship", "exhaust", "plasma"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Thrust"),
+                     ("source", "b4d_pe_radius", "Nozzle Size"), ("source", "b4d_pe_spread", "Flare"),
+                     ("source", "b4d_pe_life", "Flame Length"), None,
+                     ("group", "b4d_pg_glow", "Brightness"), ("heat", "@ramp", "Flame Color"),
+                     ("shrink", "b4d_pm_upper", "Core Size")],
+    },
 }
 
 
@@ -1946,6 +2046,273 @@ def _cosmic_portal(context, root):
     return [grp]
 
 
+# --- batch 2 -------------------------------------------------------------------------------------------------------
+
+def _ramp(m, colors):
+    """A Color mapper's colours over life: (position, rgb) pairs."""
+    from . import particles_nodes as pn
+    els = pn.ramp_group(m).nodes["Gradient"].color_ramp.elements
+    els[0].position, els[0].color = colors[0][0], (*colors[0][1], 1.0)
+    els[1].position, els[1].color = colors[-1][0], (*colors[-1][1], 1.0)
+    for pos, rgb in colors[1:-1]:
+        els.new(pos).color = (*rgb, 1.0)
+
+
+def _campfire_embers(context, root):
+    # campfire footage at night: embers are lifted on the plume (a metre or two a second), wander in its eddies, glow
+    # bright orange for a second or two and dim to deep red as they cool; only a few at a time
+    grp, src = _start(context, root, "Embers", "Fire")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)      # the flight axis up
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 30.0
+    src.b4d_pe_rate = 45.0
+    src.b4d_pe_speed = 120.0
+    src.b4d_pe_speed_var = 100.0
+    src.b4d_pe_spread = math.radians(25.0)
+    src.b4d_pe_life = 80.0
+    src.b4d_pe_life_var = 50.0
+    src.b4d_pe_pradius = 0.7
+    src.b4d_pe_pradius_var = 0.5
+    grp.b4d_pg_look = "EMBERS"
+    grp.b4d_pg_draw = "TICKS"
+    _part(context, "pt_gravity", "rise", grp, "Hot Air Rises").b4d_pf_accel = -90.0
+    _part(context, "pt_friction", "drag", grp, "Air").b4d_pf_friction = 30.0
+    _swirl(context, grp, 160.0, 70.0, "Drift")
+    _fade(context, grp, [(0.0, 0.0), (0.05, 1.0), (0.7, 0.8), (1.0, 0.0)])
+    return [grp]
+
+
+def _fountain(context, root):
+    # a garden fountain: a jet at about 5 m/s rises some 1.3 m (v*v / 2g) and falls back into the basin in about a
+    # second; it breaks into drops as it falls
+    grp, src = _start(context, root, "Water", "Nozzle")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)      # straight up
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 2.0
+    src.b4d_pe_rate = 900.0
+    src.b4d_pe_speed = 520.0
+    src.b4d_pe_speed_var = 40.0
+    src.b4d_pe_spread = math.radians(7.0)
+    src.b4d_pe_life = 0.0
+    src.b4d_pe_pradius = 0.6
+    src.b4d_pe_pradius_var = 0.3
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (0.85, 0.93, 1.0)
+    grp.b4d_pg_glow_color = (0.35, 0.55, 0.8)
+    grp.b4d_pg_glow = 0.8
+    grp.b4d_pg_length = 0.8
+    grp.b4d_pg_opacity = 75.0
+    _gravity(context, grp, 981.0)
+    basin = _floor_plane(context, root, (0.12, 0.16, 0.2), size=4.0)
+    basin.name = "Basin"
+    hit = _part(context, "pt_collide", "hit", grp, "Into the Basin")
+    hit.b4d_pc_mode = "KILL"                          # the water falls into the basin and is gone
+    return [grp]
+
+
+def _bubbles(context, root):
+    # bubbles in water: a few mm across, buoyancy against water drag gives a steady rise of some 20 to 30 cm/s, the
+    # bigger ones quicker; they wobble and zigzag as they go
+    grp, src = _start(context, root, "Bubbles", "Bed")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 40.0
+    src.b4d_pe_rate = 40.0
+    src.b4d_pe_speed = 20.0
+    src.b4d_pe_speed_var = 15.0
+    src.b4d_pe_spread = math.radians(10.0)
+    src.b4d_pe_life = 200.0
+    src.b4d_pe_life_var = 60.0
+    src.b4d_pe_pradius = 1.2
+    src.b4d_pe_pradius_var = 1.6
+    src.b4d_pe_color = (0.8, 0.92, 1.0)
+    grp.b4d_pg_render = "SHAPES"
+    grp.b4d_pg_shape = "RING"
+    grp.b4d_pg_shading = "UNLIT"
+    grp.b4d_pg_draw = "RADIUS"
+    grp.b4d_pg_opacity = 80.0
+    grp.b4d_pg_turn = 0.0
+    _part(context, "pt_gravity", "lift", grp, "Buoyancy").b4d_pf_accel = -60.0
+    _part(context, "pt_friction", "drag", grp, "Water").b4d_pf_friction = 90.0
+    _swirl(context, grp, 90.0, 15.0, "Wobble")
+    _fade(context, grp, [(0.0, 0.0), (0.06, 1.0), (0.94, 1.0), (1.0, 0.0)], "Appear and Pop")
+    return [grp]
+
+
+def _leaf_mesh(length=12.0, width=7.0):
+    """A flat leaf in cm, its tip along +Z (the way the particle flies), a pointed oval."""
+    w, l = width / 2.0, length
+    rim = [(0.0, 0.0, 0.0), (w * 0.6, 0.0, l * 0.12), (w, 0.0, l * 0.4), (w * 0.8, 0.0, l * 0.68), (0.0, 0.0, l),
+           (-w * 0.8, 0.0, l * 0.68), (-w, 0.0, l * 0.4), (-w * 0.6, 0.0, l * 0.12)]
+    verts = [(0.0, 0.0, l * 0.42)] + rim
+    faces = [(0, 1 + i, 1 + (i + 1) % len(rim)) for i in range(len(rim))]
+    return verts, faces
+
+
+def _falling_leaves(context, root):
+    # leaves falling (tree footage): drag holds them to under a metre a second; they flutter side to side and tumble
+    grp, src = _start(context, root, "Leaves", "Branches")
+    src.location = (0.0, 0.0, 6.0)
+    src.rotation_euler = (-math.pi / 2, 0.0, 0.0)    # pointing down
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (600.0, 600.0, 0.0)
+    src.b4d_pe_rate = 25.0
+    src.b4d_pe_speed = 40.0
+    src.b4d_pe_speed_var = 30.0
+    src.b4d_pe_spread = math.radians(40.0)
+    src.b4d_pe_life = 300.0
+    src.b4d_pe_pradius = 4.0
+    src.b4d_pe_pradius_var = 2.0
+    _gravity(context, grp, 250.0)
+    _part(context, "pt_friction", "drag", grp, "Air").b4d_pf_friction = 95.0
+    _swirl(context, grp, 220.0, 150.0, "Flutter")
+    tumble = _part(context, "pt_spin", "tumble", grp, "Tumble")
+    tumble.b4d_ps_axis = "RANDOM"
+    tumble.b4d_ps_time = 1.6
+    tumble.b4d_ps_var = 80.0
+    for name, tint in (("Stand-in Leaf Red", (0.55, 0.08, 0.03)), ("Stand-in Leaf Orange", (0.85, 0.32, 0.04)),
+                       ("Stand-in Leaf Gold", (0.8, 0.55, 0.08)), ("Stand-in Leaf Brown", (0.32, 0.16, 0.06))):
+        standin(context, root, name, *_leaf_mesh(), color=tint, roughness=0.6)
+    return [grp]
+
+
+def _fireflies(context, root):
+    # fireflies at dusk: they drift slowly at knee to head height and flash for a fraction of a second, dark between
+    grp, src = _start(context, root, "Fireflies", "Meadow")
+    src.location = (0.0, 0.0, 0.9)
+    src.b4d_pe_shape = "CUBE"
+    src.b4d_pe_size = (600.0, 600.0, 120.0)
+    src.b4d_pe_direction = "RANDOM"
+    src.b4d_pe_rate = 6.0
+    src.b4d_pe_speed = 20.0
+    src.b4d_pe_speed_var = 15.0
+    src.b4d_pe_life = 240.0
+    src.b4d_pe_life_var = 80.0
+    src.b4d_pe_pradius = 1.5
+    src.b4d_pe_pradius_var = 0.5
+    src.b4d_pe_color = (0.7, 1.0, 0.2)
+    grp.b4d_pg_render = "SHAPES"
+    grp.b4d_pg_shape = "DOT"
+    grp.b4d_pg_shading = "GLOW"
+    grp.b4d_pg_glow = 8.0
+    grp.b4d_pg_size = 250.0
+    _swirl(context, grp, 40.0, 120.0, "Wander")
+    _fade(context, grp, [(0.0, 0.0), (0.08, 1.0), (0.16, 0.0), (0.33, 0.0), (0.4, 1.0), (0.46, 0.05), (0.62, 0.0),
+                         (0.7, 1.0), (0.78, 0.0), (1.0, 0.0)], "Blink")
+    return [grp]
+
+
+def _steam(context, root):
+    # steam off a hot drink or a vent: it leaves slowly, rises as it is warm and lighter than the air, curls in small
+    # eddies, spreads and thins away within a second or two
+    grp, src = _start(context, root, "Steam", "Hot Surface")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 15.0
+    src.b4d_pe_rate = 160.0
+    src.b4d_pe_speed = 40.0
+    src.b4d_pe_speed_var = 25.0
+    src.b4d_pe_spread = math.radians(20.0)
+    src.b4d_pe_life = 60.0
+    src.b4d_pe_life_var = 20.0
+    src.b4d_pe_pradius = 5.0
+    src.b4d_pe_pradius_var = 2.0
+    _cloud(context, grp, density=1.8, voxel=2.0, noise_scale=12.0, drag=50.0, rise=-150.0,
+           swirl=(60.0, 25.0, 1.0),
+           spread=(100.0, 350.0, [(0.0, 0.0), (0.5, 0.6), (1.0, 1.0)]),
+           colors=[(0.0, (0.95, 0.95, 0.97)), (1.0, (0.9, 0.91, 0.93))], fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 0.0), (0.12, 0.7), (0.5, 0.45), (1.0, 0.0)], size=150.0)
+    return [grp]
+
+
+def _dust_impact(context, root):
+    # a heavy landing on dry ground: dust is thrown out low and fast, mostly sideways; drag stops it within a few
+    # metres, then it hangs, billows, swells and settles slowly over seconds
+    grp, src = _start(context, root, "Dust", "Impact")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = 500
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 40.0
+    src.b4d_pe_direction = "RADIAL"                  # out sideways from where it hit, low along the ground
+    src.location = (0.0, 0.0, 0.1)
+    src.b4d_pe_speed = 900.0
+    src.b4d_pe_speed_var = 600.0
+    src.b4d_pe_life = 150.0
+    src.b4d_pe_life_var = 60.0
+    src.b4d_pe_pradius = 25.0
+    src.b4d_pe_pradius_var = 12.0
+    _cloud(context, grp, density=2.5, voxel=5.0, noise_scale=40.0, drag=93.0, rise=40.0,
+           swirl=(180.0, 150.0, 0.5),
+           spread=(100.0, 450.0, [(0.0, 0.0), (0.2, 0.55), (1.0, 1.0)]),
+           colors=[(0.0, (0.55, 0.45, 0.33)), (1.0, (0.62, 0.55, 0.45))], fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 1.0), (0.55, 0.75), (1.0, 0.0)], size=120.0)
+    _ground(context, root)                            # it settles on the ground, not through it
+    return [grp]
+
+
+def _explosion_smoke(context, root):
+    # the smoke after an explosion (burning fuel footage): a short orange flash, then a column of thick black soot
+    # that climbs on its own heat, rolls and spreads, greying as it thins
+    grp, src = _start(context, root, "Smoke", "Blast")
+    src.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_count = 700
+    src.b4d_pe_start = 1
+    src.b4d_pe_shape = "SPHERE"
+    src.b4d_pe_radius = 120.0
+    src.b4d_pe_spread = math.radians(60.0)
+    src.b4d_pe_speed = 1200.0
+    src.b4d_pe_speed_var = 900.0
+    src.b4d_pe_life = 220.0
+    src.b4d_pe_life_var = 80.0
+    src.b4d_pe_pradius = 80.0
+    src.b4d_pe_pradius_var = 40.0
+    _cloud(context, grp, density=6.0, voxel=12.0, noise_scale=90.0, drag=90.0, rise=-450.0,
+           swirl=(400.0, 500.0, 0.5),
+           spread=(100.0, 400.0, [(0.0, 0.0), (0.1, 0.4), (1.0, 1.0)]),
+           colors=[(0.0, (0.35, 0.14, 0.03)), (0.04, (0.05, 0.045, 0.04)), (0.5, (0.07, 0.068, 0.065)),
+                   (1.0, (0.24, 0.235, 0.23))],
+           fire=(1.5, [(0.0, 1.0), (0.03, 0.4), (0.06, 0.0), (1.0, 0.0)]),
+           fade=[(0.0, 1.0), (0.7, 0.8), (1.0, 0.0)], size=130.0)
+    return [grp]
+
+
+def _thruster_flame(context, root):
+    # an engine flame (rocket engine test footage, sci-fi thrusters): a tight, very bright white-blue core at the
+    # nozzle, burning blue then violet as it widens, gone within a metre or two
+    from . import particles_nodes as pn
+    grp, src = _start(context, root, "Flame", "Nozzle")
+    src.rotation_euler = (-math.pi / 2, 0.0, 0.0)    # out of the nozzle, down (as a rocket's)
+    src.b4d_pe_shape = "CIRCLE"
+    src.b4d_pe_radius = 10.0
+    src.b4d_pe_rate = 3000.0
+    src.b4d_pe_speed = 1600.0
+    src.b4d_pe_speed_var = 200.0
+    src.b4d_pe_spread = math.radians(4.0)
+    src.b4d_pe_life = 6.0
+    src.b4d_pe_life_var = 2.0
+    src.b4d_pe_pradius = 2.5
+    src.b4d_pe_pradius_var = 1.0
+    src.b4d_pe_color = (0.6, 0.75, 1.0)
+    grp.b4d_pg_render = "STREAKS"
+    grp.b4d_pg_draw = "ARROWS"
+    grp.b4d_pg_core = (0.85, 0.92, 1.0)
+    grp.b4d_pg_glow_color = (0.25, 0.4, 1.0)
+    grp.b4d_pg_glow = 14.0
+    grp.b4d_pg_length = 1.4                           # longer than a frame's flight: the streaks join into one jet
+    heat = _part(context, "pt_colormapper", "heat", grp, "Flame Color")
+    _ramp(heat, [(0.0, (0.9, 0.95, 1.0)), (0.2, (0.3, 0.55, 1.0)), (0.6, (0.25, 0.15, 0.9)), (1.0, (0.08, 0.02, 0.2))])
+    shrink = _part(context, "pt_datamapper", "shrink", grp, "Flare Out")
+    shrink.b4d_pm_target = "RADIUS"                   # a tight core at the nozzle, widening as it goes
+    shrink.b4d_pm_lower, shrink.b4d_pm_upper = 40.0, 220.0
+    _curve(shrink, [(0.0, 0.0), (1.0, 1.0)])
+    _fade(context, grp, [(0.0, 1.0), (0.5, 0.7), (1.0, 0.0)])
+    return [grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
@@ -1953,7 +2320,10 @@ BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "
             "tornado": _tornado, "tire_smoke": _tire_smoke, "rain_objects": _rain_objects,
             "laser_bolts": _laser_bolts, "laser_beam": _laser_beam, "gunfire_impacts": _gunfire_impacts,
             "grinder_sparks": _grinder_sparks, "welding_sparks": _welding_sparks,
-            "sorcerer_portal": _sorcerer_portal, "cosmic_portal": _cosmic_portal}
+            "sorcerer_portal": _sorcerer_portal, "cosmic_portal": _cosmic_portal,
+            "campfire_embers": _campfire_embers, "fountain": _fountain, "bubbles": _bubbles,
+            "falling_leaves": _falling_leaves, "fireflies": _fireflies, "steam": _steam, "dust_impact": _dust_impact,
+            "explosion_smoke": _explosion_smoke, "thruster_flame": _thruster_flame}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

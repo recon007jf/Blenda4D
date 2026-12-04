@@ -1010,6 +1010,11 @@ def collide(b, geo, c, dt):
         b.put(rc.inputs["Attribute"], b.attr("_kbf", "FLOAT_VECTOR"))
         kbf = b.new("ShaderNodeSeparateXYZ"); b.put(kbf.inputs[0], rc.outputs["Attribute"])
     hit = b.math("MULTIPLY", rc.outputs["Is Hit"], b.math("GREATER_THAN", speed, 1e-6))
+    # a particle born on the surface (an emitter sitting on a Collider floor) and leaving it by its front (the way its
+    # normal faces) goes: its ray starts on the face and would hit it at once, pushing it back under the surface
+    on = b.math("LESS_THAN", rc.outputs["Hit Distance"], 1e-4)
+    leaving = b.math("GREATER_THAN", b.vmath("DOT_PRODUCT", v, rc.outputs["Hit Normal"]), 0.0)
+    hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.math("MULTIPLY", on, leaving)))
     hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_dying", "FLOAT")))   # (one hit each)
     if not tagged and c.b4d_pc_spawned == "PASS":                    # spawned particles (splash droplets) pass through: a Surface
         hit = b.math("MULTIPLY", hit, b.math("SUBTRACT", 1.0, b.attr("b4d_spawned", "FLOAT")))   # Flow takes them

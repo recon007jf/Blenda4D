@@ -168,7 +168,16 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "grinder_sparks": ((3.2, 0.2, 1.1), (0.0, 1.8, 0.5), 30, (0.015, 0.015, 0.02), 1.0, False),
          "welding_sparks": ((1.5, -1.5, 1.3), (0.0, 0.0, 0.75), 40, (0.015, 0.015, 0.02), 1.0, False),
          "sorcerer_portal": ((1.2, -6.0, 0.3), (0.0, 0.0, -0.4), 60, (0.01, 0.01, 0.015), 1.0, False),
-         "cosmic_portal": ((0.8, -4.6, 0.2), (0.0, 0.0, 0.0), 60, (0.005, 0.005, 0.012), 1.0, False)}
+         "cosmic_portal": ((0.8, -4.6, 0.2), (0.0, 0.0, 0.0), 60, (0.005, 0.005, 0.012), 1.0, False),
+         "campfire_embers": ((2.2, -2.2, 1.0), (0.0, 0.0, 1.0), 90, (0.01, 0.008, 0.012), 1.0, False),
+         "fountain": ((2.6, -2.6, 1.0), (0.0, 0.0, 0.7), 60, (0.25, 0.32, 0.45), 0.8, True),
+         "bubbles": ((1.6, -1.6, 0.9), (0.0, 0.0, 0.9), 150, (0.01, 0.06, 0.1), 1.0, True),
+         "falling_leaves": ((3.0, -3.0, 2.6), (0.0, 0.0, 2.3), 150, (0.55, 0.6, 0.66), 0.9, True),
+         "fireflies": ((3.5, -3.5, 1.2), (0.0, 0.0, 0.9), 150, (0.01, 0.015, 0.03), 1.0, False),
+         "steam": ((1.5, -1.5, 0.8), (0.0, 0.0, 0.65), 60, (0.04, 0.045, 0.05), 1.0, True),
+         "dust_impact": ((7, -7, 2.5), (0, 0, 1.0), 40, (0.45, 0.5, 0.58), 0.8, True),
+         "explosion_smoke": ((0, -40, 8), (0, 0, 10), 90, (0.45, 0.52, 0.62), 0.7, True),
+         "thruster_flame": ((2.2, -2.2, -0.6), (0.0, 0.0, -0.9), 20, (0.005, 0.005, 0.01), 1.0, False)}
 
 
 def shots():
@@ -351,6 +360,62 @@ def impacts():
             bpy.data.objects.remove(o)
 
 
+def batch2():
+    """Batch 2: each comes in whole, its controls resolve, and its particles do what the effect is."""
+    from mathutils import Vector
+    sc = bpy.context.scene
+    frames = {"campfire_embers": 60, "fountain": 60, "bubbles": 120, "falling_leaves": 120, "fireflies": 120,
+              "steam": 50, "dust_impact": 60, "explosion_smoke": 90, "thruster_flame": 20}
+    for i, (pid, frame) in enumerate(frames.items()):
+        at = Vector((300 + 60 * i, 0, 0))
+        root = presets.build(bpy.context, pid, location=at)
+        name = presets.PRESETS[pid]["name"]
+        grp = presets.part(root, "group")
+        check(root.name == name and grp is not None and presets.part(root, "source") is not None, f"{name}: its parts")
+        for row in presets.PRESETS[pid]["controls"]:
+            if row is not None:
+                owner = presets.part(root, row[0])
+                ok = owner is not None and (row[1] == "@ramp" or hasattr(owner, row[1]))
+                check(ok, f"{name}: control {row[2]} has its setting")
+        check(os.path.exists(os.path.join(presets.PREVIEWS, pid + ".png")), f"{name}: has its Asset Browser picture")
+        play_to(frame)
+        pos, vel = points(grp)
+        n = len(pos)
+        check(n > 5, f"{name}: makes particles ({n})")
+        if not n:
+            continue
+        mz = sum(p.z for p in pos) / n - at.z
+        vz = sum(v.z for v in vel) / n if vel else 0.0
+        spread = max(max(abs(p.x - at.x), abs(p.y - at.y)) for p in pos)
+        print(f"     {name}: n {n}, mean height {mz:.2f} m, mean vz {vz:.2f} m/s, reach {spread:.2f} m", flush=True)
+        if pid == "campfire_embers":
+            check(vz > 0.1 and mz > 0.3, f"{name}: embers drift up ({mz:.2f} m, {vz:.2f} m/s)")
+        if pid == "fountain":
+            top = max(p.z for p in pos) - at.z
+            check(0.9 < top < 1.8, f"{name}: the jet rises about 1.3 m ({top:.2f} m)")
+            check(min(p.z for p in pos) > at.z - 0.02, f"{name}: the water falls into the basin, not through it")
+            check(any(v.z < -1.0 for v in vel), f"{name}: and falls back")
+        if pid == "bubbles":
+            check(vz > 0.1 and vz < 1.0, f"{name}: bubbles rise steadily ({vz:.2f} m/s)")
+        if pid == "falling_leaves":
+            check(-1.5 < vz < -0.1, f"{name}: leaves fall slowly ({vz:.2f} m/s)")
+            check(len(particles.carried(presets.part(root, "source"))) == 4, f"{name}: they show four stand-in leaves")
+        if pid == "fireflies":
+            check(abs(vz) < 0.3 and 0.0 < mz < 2.5, f"{name}: fireflies hover at meadow height ({mz:.2f} m)")
+        if pid == "steam":
+            check(vz > 0.1, f"{name}: steam rises ({vz:.2f} m/s)")
+        if pid == "dust_impact":
+            check(spread > 2.0 and mz < 1.5, f"{name}: dust spreads low and wide ({spread:.1f} m out, {mz:.2f} m up)")
+            check(min(p.z for p in pos) > at.z - 0.05, f"{name}: it stays above the ground")
+        if pid == "explosion_smoke":
+            check(mz > 2.0, f"{name}: the smoke climbs ({mz:.1f} m)")
+        if pid == "thruster_flame":
+            check(vz < -5.0, f"{name}: the flame leaves the nozzle fast ({vz:.1f} m/s)")
+            check(mz > -3.0, f"{name}: and dies within a few metres ({mz:.2f} m)")
+        for o in [root] + list(root.children_recursive):
+            bpy.data.objects.remove(o)
+
+
 def main():
     menus.register(); bars.register(); managers.register()
     bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
@@ -370,6 +435,7 @@ def main():
     others()
     portals()
     impacts()
+    batch2()
     check(any(r["name"] == "Tracer Fire" for r in presets.rows()), "the presets list")
     path = os.path.join(OUT, "presets.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
