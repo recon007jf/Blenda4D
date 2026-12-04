@@ -17,15 +17,17 @@ import bpy
 from . import kinds
 from . import volumes_nodes as vn
 
-SHAPER, SKIN, FILTER = vn.SHAPER, vn.SKIN, vn.FILTER
-KINDS = (SHAPER, SKIN, FILTER)
+SHAPER, SKIN, FILTER, FOLDER = vn.SHAPER, vn.SKIN, vn.FILTER, vn.FOLDER
+KINDS = (SHAPER, SKIN, FILTER, FOLDER)
 MOD = "Blenda Volume"
-LABELS = {SHAPER: "Volume Shaper", SKIN: "Volume Skin", FILTER: "Volume Filter"}
-ICONS = {SHAPER: "VOLUME_DATA", SKIN: "MOD_REMESH", FILTER: "MOD_SMOOTH"}
+LABELS = {SHAPER: "Volume Shaper", SKIN: "Volume Skin", FILTER: "Volume Filter", FOLDER: "Volume Folder"}
+ICONS = {SHAPER: "VOLUME_DATA", SKIN: "MOD_REMESH", FILTER: "MOD_SMOOTH", FOLDER: "FILE_FOLDER"}
 TIPS = {SHAPER: "Melts the objects under it into one volume: each one adds to, cuts from or intersects what is above "
                 "it, with rounded or chamfered blends (selected objects go under it)",
         SKIN: "Turns the Volume Shaper under it into polygons that render (selected objects go under a new Volume Shaper in it)",
-        FILTER: "Smooths, grows or shrinks everything above it in its Volume Shaper (made under the selected Volume Shaper)"}
+        FILTER: "Smooths, grows or shrinks everything above it in its Volume Shaper (made under the selected Volume Shaper)",
+        FOLDER: "Joins the objects in it to each other first, then joins the result to the volume above it by its own "
+                "Mode; a filter in it acts on its objects only"}
 
 
 def kind(ob):
@@ -37,17 +39,31 @@ def enabled(ob):
     return bool(ob.get("_b4d_enabled", True))
 
 
-def layers_of(shaper):
-    """[(object, input kind)] under the Shaper, top to bottom (its On switch is an input of its own: it stays)."""
+def tree_of(parent):
+    """[(object, input kind, tree in it for a folder else None)] under a Shaper or a folder, top to bottom (an On
+    switch is an input of its own: the object stays)."""
     from .generators import kids_of
     out = []
-    for o in kids_of(shaper):
+    for o in kids_of(parent):
         if not enabled(o):
             continue
         k = vn.input_kind(o)
         if k is not None:
-            out.append((o, k))
+            out.append((o, k, tree_of(o) if k == "folder" else None))
     return out
+
+
+def layers_of(shaper):
+    """[(object, input kind)] under the Shaper and in its folders, depth first."""
+    return vn._flat(tree_of(shaper))
+
+
+def shaper_above(ob):
+    """The Volume Shaper an object is in, through any folders; None outside one."""
+    p = ob.parent if ob is not None else None
+    while p is not None and kind(p) == FOLDER:
+        p = p.parent
+    return p if kind(p) == SHAPER else None
 
 
 def skin_of(shaper):
@@ -87,7 +103,7 @@ def _slot(ob, prop):
         sh = shaper_of(ob)
         if sh is not None and sh.b4d_vs_type == "FOG":
             name, scale = "Surface Density", None
-    holder = ob if where == "own" else ob.parent
+    holder = ob if where == "own" else shaper_above(ob)
     mod = holder.modifiers.get(MOD) if holder is not None else None
     tree = mod.node_group if mod is not None else None
     if tree is None:
@@ -220,7 +236,7 @@ def _signature(ob):
         sig = [f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}"]
         for o, ik in layers_of(ob):
             extra = f"{o.get('b4d_type')}:{vn.axis_of(o)}" if ik == "formula" else ""
-            sig.append(f"{ik}:{o.name}:{extra}")
+            sig.append(f"{ik}:{o.name}:{o.parent.name}:{extra}")
         return sig
     sh = shaper_of(ob)
     return [f"shaper:{sh.name if sh else ''}"]
@@ -306,7 +322,7 @@ def rebuild(ob):
     legacy = _legacy(old)
     values = _values(mod) if old is not None else {}
     if kind(ob) == SHAPER:
-        mod.node_group = vn.build_shaper(ob, layers_of(ob), skin_of(ob))
+        mod.node_group = vn.build_shaper(ob, tree_of(ob), skin_of(ob))
     else:
         mod.node_group = vn.build_skin(ob, shaper_of(ob))
     _restore(mod, values)
@@ -368,7 +384,7 @@ def sync(scene):
                 vl = getattr(bpy.context, "view_layer", None)
                 act = vl.objects.active if vl else None     # a hidden object can't stay selected, but it can be active
                 for o, ik in layers_of(ob):
-                    if ik != "filter":                  # what it is made of: out of renders, a wire when shown or selected
+                    if ik not in ("filter", "folder"):  # what it is made of: out of renders, a wire when shown or selected
                         keep[o.name] = ("WIRE", not (show or o == act or o.select_get()))
                 if skin_of(ob) is not None:
                     keep[ob.name] = ("BOUNDS", not (show or ob == act or ob.select_get()))   # in a Skin: the Skin shows it
@@ -428,10 +444,10 @@ def _on_frame(scene, depsgraph=None):
 
 def _new(context, k):
     from .primitives import tidy_name
-    if k == FILTER:
+    if k in (FILTER, FOLDER):
         ob = bpy.data.objects.new(LABELS[k], None)
         ob.empty_display_type = "PLAIN_AXES"
-        ob.empty_display_size = 0.0001                      # a filter has no place: it draws nothing
+        ob.empty_display_size = 0.0001                      # a filter or a folder has no place: it draws nothing
     else:
         ob = bpy.data.objects.new(LABELS[k], bpy.data.meshes.new(LABELS[k]))
     ob["b4d_type"] = k
@@ -509,10 +525,40 @@ class BLENDA4D_OT_vol_filter(bpy.types.Operator):
         from . import managers
         ob = _new(context, FILTER)
         ob.name = "Smooth" if self.type == "SMOOTH" else "Reshape"
-        managers.place([ob], shaper, scene=context.scene)
+        picked = bpy.data.objects.get(shaper.b4d_vs_pick)       # a picked folder gets it: it acts on the folder only
+        into = picked if kind(picked) == FOLDER and shaper_above(picked) == shaper else shaper
+        managers.place([ob], into, scene=context.scene)
         shaper.b4d_vs_pick = ob.name
         sync(context.scene)
         ob.b4d_vf_type = self.type                          # its settings are on the Shaper's modifier now
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_vol_folder(bpy.types.Operator):
+    """Add a folder at the bottom of this Volume Shaper, with the picked object in it: the objects in a folder are
+    joined to each other first, then the folder joins the volume above it by its own Mode"""
+    bl_idname = "blenda4d.vol_folder"
+    bl_label = "Add Folder"
+    bl_options = {"REGISTER", "UNDO"}
+    owner: bpy.props.StringProperty()
+
+    def execute(self, context):
+        shaper = bpy.data.objects.get(self.owner)
+        if shaper is None:
+            return {"CANCELLED"}
+        from . import managers
+        picked = bpy.data.objects.get(shaper.b4d_vs_pick)
+        ob = _new(context, FOLDER)
+        ob.name = "Folder"
+        if picked is not None and shaper_above(picked) == shaper:
+            managers.place([ob], picked.parent, before=picked, scene=context.scene)
+            mw = picked.matrix_world.copy()
+            managers.place([picked], ob, scene=context.scene)
+            picked.matrix_world = mw
+        else:
+            managers.place([ob], shaper, scene=context.scene)
+        shaper.b4d_vs_pick = ob.name
+        sync(context.scene)
         return {"FINISHED"}
 
 
@@ -541,30 +587,40 @@ def page_shaper(col, ob):
     lst = col.column(align=True)
     lst.use_property_split = False      # list rows use the full width, not the label column
     lst.use_property_decorate = False
-    for o in kids:
-        ik = vn.input_kind(o)
-        r = lst.row(align=True)
-        if kind(o) == FILTER:
-            r.prop(o, "b4d_vf_on", text="")
-            sp = r.split(factor=0.5, align=True)
-            op = sp.operator("blenda4d.vol_pick", text=o.name, icon=ICONS[FILTER], emboss=ob.b4d_vs_pick == o.name)
+
+    def rows(parent, depth):
+        for o in kids_of(parent):
+            ik = vn.input_kind(o)
+            r = lst.row(align=True)
+            if depth:
+                r.separator(factor=2.0 * depth)         # inside a folder: indented under it
+            if kind(o) == FILTER:
+                r.prop(o, "b4d_vf_on", text="")
+                sp = r.split(factor=0.5, align=True)
+                op = sp.operator("blenda4d.vol_pick", text=o.name, icon=ICONS[FILTER], emboss=ob.b4d_vs_pick == o.name)
+                op.owner, op.name = ob.name, o.name
+                sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
+                continue
+            r.prop(o, "b4d_vc_on", text="")
+            sp = r.split(factor=0.45, align=True)    # the name gets half the row so it is readable
+            icon = ICONS[FOLDER] if ik == "folder" else "OBJECT_DATA" if ik else "ERROR"
+            op = sp.operator("blenda4d.vol_pick", text=o.name, icon=icon, emboss=ob.b4d_vs_pick == o.name)
             op.owner, op.name = ob.name, o.name
-            sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
-            continue
-        r.prop(o, "b4d_vc_on", text="")
-        sp = r.split(factor=0.45, align=True)    # the name gets half the row so it is readable
-        op = sp.operator("blenda4d.vol_pick", text=o.name, icon="OBJECT_DATA" if ik else "ERROR", emboss=ob.b4d_vs_pick == o.name)
-        op.owner, op.name = ob.name, o.name
-        rest = sp.row(align=True)
-        rest.prop(o, "b4d_vc_mode", text="")
-        if not fog:
-            rest.prop(o, "b4d_vc_radius", text="")
+            rest = sp.row(align=True)
+            rest.prop(o, "b4d_vc_mode", text="")
+            if not fog:
+                rest.prop(o, "b4d_vc_radius", text="")
+            if ik == "folder":
+                rows(o, depth + 1)
+
+    rows(ob, 0)
     row = col.row(align=True)
     for t, label in (("SMOOTH", "Smooth"), ("RESHAPE", "Reshape")):
         op = row.operator("blenda4d.vol_filter", text=f"Add {label} Filter", icon="ADD")
         op.owner, op.type = ob.name, t
+    col.operator("blenda4d.vol_folder", text="Add Folder", icon="NEWFOLDER").owner = ob.name
     picked = bpy.data.objects.get(ob.b4d_vs_pick)
-    if picked is None or picked.parent != ob:
+    if picked is None or shaper_above(picked) != ob:
         return
     col.separator()
     col.label(text=picked.name)
@@ -573,6 +629,13 @@ def page_shaper(col, ob):
         page_filter(c, picked)
         return
     ik = vn.input_kind(picked)
+    if ik == "folder":
+        c.prop(picked, "b4d_vc_mode")
+        if not fog:
+            c.prop(picked, "b4d_vc_shape")
+            c.prop(picked, "b4d_vc_radius")
+        c.label(text="Its objects join each other first; a filter in it acts on them only", icon="INFO")
+        return
     c.prop(picked, "b4d_vc_mode")
     if not fog:
         c.prop(picked, "b4d_vc_shape")
@@ -600,8 +663,22 @@ def page_filter(col, ob):
     else:
         c.prop(ob, "b4d_vf_reshape")
         c.prop(ob, "b4d_vf_offset")
-    if kind(ob.parent) != SHAPER:
+    if shaper_above(ob) is None:
         col.label(text="Put the filter under a Volume Shaper: it acts on what is above it", icon="INFO")
+
+
+def page_folder(col, ob):
+    c = col.column()
+    sh = shaper_above(ob)
+    if sh is None:
+        col.label(text="Put the folder under a Volume Shaper", icon="INFO")
+        return
+    c.prop(ob, "b4d_vc_on")
+    c.prop(ob, "b4d_vc_mode")
+    if sh.b4d_vs_type != "FOG":
+        c.prop(ob, "b4d_vc_shape")
+        c.prop(ob, "b4d_vc_radius")
+    col.label(text="Its objects join each other first; a filter in it acts on them only", icon="INFO")
 
 
 def page_skin(col, ob):
@@ -688,7 +765,7 @@ def make_editable(context, ob):
 
 
 def register():
-    for c in (BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter):
+    for c in (BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder):
         bpy.utils.register_class(c)
     _props()
     from . import bars, menus
@@ -698,11 +775,15 @@ def register():
         menus.MAIN["Volume"][:] = []                         # the placeholders before this module existed
     pages = {SHAPER: ([("OBJECT", "Object")], {"OBJECT": page_shaper}),
              SKIN: ([("OBJECT", "Object")], {"OBJECT": page_skin}),
-             FILTER: ([("FILTER", "Filter")], {"FILTER": page_filter})}
+             FILTER: ([("FILTER", "Filter")], {"FILTER": page_filter}),
+             FOLDER: ([("FOLDER", "Folder")], {"FOLDER": page_folder})}
     for k in KINDS:
         tabs, pg = pages[k]
-        kinds.add(k, LABELS[k], ICONS[k], create=(lambda k: lambda context: create(context, k))(k), tabs=tabs, pages=pg,
-                  titles={t: LABELS[k] for t, _n in tabs}, describe=TIPS[k], own_tabs_only=(k == FILTER))
+        kinds.add(k, LABELS[k], ICONS[k], create=(lambda k: lambda context: create(context, k))(k) if k != FOLDER else None,
+                  tabs=tabs, pages=pg, titles={t: LABELS[k] for t, _n in tabs}, describe=TIPS[k],
+                  own_tabs_only=(k in (FILTER, FOLDER)))
+        if k == FOLDER:                                     # made from the Shaper's page, not from the menus
+            continue
         kinds.menu_item("Volume", LABELS[k], k)
         kinds.create_button("volume", LABELS[k], k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
@@ -719,6 +800,6 @@ def unregister():
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
-    for c in (BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_pick):
+    for c in (BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_pick):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)

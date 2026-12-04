@@ -100,8 +100,20 @@ def skin_mesh():
     ob.to_mesh_clear()
 
 
+def add_folder():
+    from blenda4d import volumes
+    sh = _k["shaper"]
+    bpy.ops.blenda4d.vol_pick(owner=sh.name, name=_k["cyl"].name)
+    bpy.ops.blenda4d.vol_folder(owner=sh.name)
+    f = bpy.data.objects.get(sh.b4d_vs_pick)
+    check("Add Folder puts the picked cylinder in a new folder under the Shaper",
+          f is not None and volumes.kind(f) == volumes.FOLDER and _k["cyl"].parent == f and f.parent == sh)
+    bpy.ops.blenda4d.vol_pick(owner=sh.name, name=_k["cyl"].name)
+
+
 W = [lambda: None] * 5
 PLAN += [setup] + W + [frame] + W + [lambda: shot("vol_shaper_page"), pick_and_set] + W + [lambda: shot("vol_shaper_picked"), add_filter] + W
+PLAN += [add_folder] + W + [lambda: shot("vol_folder_rows")]
 PLAN += [lambda: (only([_k["filter"]]), setattr(bpy.context.window_manager, "b4d_am_tab", "FILTER"))] + W + [lambda: shot("vol_filter_page"), shaper_mesh, make_skin] + W * 2 + [frame] + W
 def inputs_hidden():
     kids = [_k["cyl"], _k["sph"]]
@@ -130,7 +142,7 @@ def made_editable():
     ob = bpy.context.view_layer.objects.active
     check("C turns the Skin into a plain polygon object",
           ob is not None and ob.type == "MESH" and "b4d_type" not in ob and len(ob.data.polygons) > 100 and not ob.children)
-    check("its inputs are gone", len(bpy.data.objects) == _k["n"] - 5)
+    check("its inputs and folder are gone", len(bpy.data.objects) == _k["n"] - 6)
 
 
 PLAN += [skin_mesh, inputs_hidden, lambda: shot("vol_skin_page"), pick_sphere] + W + [sphere_shown, lambda: shot("vol_input_selected"),

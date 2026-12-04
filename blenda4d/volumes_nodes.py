@@ -33,7 +33,7 @@ MIN_BAND = 6            # sampled bands thinner than this mesh to nothing (Blend
 MAX_RES = 400           # voxels along the longest side at most: past it the voxels grow
 FAR = 1.0e3             # the value of voxels outside the box: far outside
 FORMULA_KINDS = ("sphere", "cube", "cylinder", "capsule", "torus")
-SHAPER, SKIN, FILTER = "volshaper", "volskin", "volfilter"
+SHAPER, SKIN, FILTER, FOLDER = "volshaper", "volskin", "volfilter", "volfolder"
 
 
 def _dv(b, owner, path, expr="var", extra=()):
@@ -104,10 +104,12 @@ def is_formula(ob):
 
 
 def input_kind(ob):
-    """How a child enters the volume: formula, mesh, spline, points (a Particle Group), filter or None."""
+    """How a child enters the volume: formula, mesh, spline, points (a Particle Group), filter, folder or None."""
     k = ob.get("b4d_type")
     if k == FILTER:
         return "filter"
+    if k == FOLDER:
+        return "folder"
     if k == "pt_group":
         return "points"
     if is_formula(ob):
@@ -370,7 +372,7 @@ def from_spline(b, ob, pos, voxel, s):
 # --- joining a child to the result so far: one node group, used once per child ------------------------------------
 
 JOIN = "Blenda Volume Join"
-JOIN_VERSION = 1
+JOIN_VERSION = 2
 
 
 def join_group():
@@ -385,11 +387,12 @@ def join_group():
     t.interface.clear()
     t["b4d_version"] = JOIN_VERSION
     t.description = ("Joins one object to the volume above it. SDF: distances (metres), Add takes the nearer, Subtract "
-                     "and Intersect the farther, blended over Blend Radius. Fog: densities from 0 to 1")
+                     "and Intersect the farther, blended over Blend Radius. Fog: densities from 0 to 1 (a folder hands in its own as Density)")
     sock = {}
     for name, typ, sub in (("SDF", "NodeSocketFloat", "DISTANCE"), ("Fog", "NodeSocketFloat", "FACTOR"),
                            ("Distance", "NodeSocketFloat", "DISTANCE"), ("Falloff", "NodeSocketFloat", "DISTANCE"),
-                           ("Blend Radius", "NodeSocketFloat", "DISTANCE"), ("On", "NodeSocketBool", None),
+                           ("Blend Radius", "NodeSocketFloat", "DISTANCE"), ("Density", "NodeSocketFloat", "FACTOR"),
+                           ("Use Density", "NodeSocketBool", None), ("On", "NodeSocketBool", None),
                            ("Subtract", "NodeSocketBool", None), ("Intersect", "NodeSocketBool", None),
                            ("Chamfer", "NodeSocketBool", None)):
         it = t.interface.new_socket(name, in_out="INPUT", socket_type=typ)
@@ -417,6 +420,7 @@ def join_group():
     # Fog: the distance becomes a density that rises over Falloff inside the surface
     acc = g["Fog"]
     f = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("MULTIPLY", d, -1.0), g["Falloff"]), 0.0), 1.0)
+    f = _sw(b, g["Use Density"], g["Density"], f)          # a folder: its own result, already a density
     res = _sw(b, inter, b.math("MINIMUM", acc, f),
               _sw(b, sub, b.math("MAXIMUM", b.math("SUBTRACT", acc, f), 0.0), b.math("MINIMUM", b.math("ADD", acc, f), 1.0)))
     b.put(go.inputs["Fog"], _sw(b, on, res, acc))
@@ -443,6 +447,26 @@ def _read(b, grid, pos):
     b.put(sg.inputs["Grid"], grid)
     b.put(sg.inputs["Position"], pos)
     return sg.outputs[0]
+
+
+def _folder_panel(ins, o):
+    ins.open(o)
+    s = {"on": ins.flag("On", True, "The folder and everything in it take part in the volume"),
+         "mode": ins.menu("Mode", MODES, "How the folder's result joins the volume above it"),
+         "blend": ins.menu("Blend", BLENDS, "The shape of the blend where it meets the volume above (SDF)"),
+         "radius": ins.num("Blend Radius", 0.0, "DISTANCE", 0.0, desc="How far the blend reaches: 0 is a hard edge (SDF)")}
+    ins.close()
+    return s
+
+
+def _flat(tree):
+    """[(object, kind)] of a Shaper's tree, depth first: a folder before what is in it."""
+    out = []
+    for o, k, sub in tree:
+        out.append((o, k))
+        if sub:
+            out += _flat(sub)
+    return out
 
 
 def _child_panel(ins, o, k):
@@ -543,8 +567,10 @@ def _new_tree(name, owner):
     return tree
 
 
-def build_shaper(shaper, layers, skin):
-    """layers: [(object, input kind)] in Object Manager order; skin: the Volume Skin above it or None."""
+def build_shaper(shaper, items, skin):
+    """items: [(object, input kind, tree under a folder or None)] in Object Manager order; skin: the Volume Skin above
+    it or None. A folder's contents are joined to each other first (its filters act on them only), then the folder's
+    result is joined to what is above it by the folder's own Mode."""
     tree = _new_tree(f"Blenda Volume [{shaper.name}]", shaper)
     tree.description = ("Volume Shaper: melts the objects in its panels into one volume, each joined to those above it. "
                         "Distances in metres")
@@ -557,10 +583,12 @@ def build_shaper(shaper, layers, skin):
                                                "along the longest side the voxels grow, so nothing can hang"), 0.0005)
     falloff_set = ins.num("Falloff", 0.1, "DISTANCE", 0.0, desc="Fog: how far in from the surface the density rises from 0 to 1")
     panels = []
-    for o, k in layers:
+    for o, k in _flat(items):
         if k is not None:
-            panels.append((o, k, _filter_panel(ins, o) if k == "filter" else _child_panel(ins, o, k)))
-    objs = [(o, s) for o, k, s in panels if k != "filter"]
+            s = _filter_panel(ins, o) if k == "filter" else _folder_panel(ins, o) if k == "folder" else _child_panel(ins, o, k)
+            panels.append((o, k, s))
+    settings = {o: s for o, _k, s in panels}
+    objs = [(o, s) for o, k, s in panels if k not in ("filter", "folder")]
     if not objs:
         b.put(go.inputs[0], _empty(b))
         from .node_arrange import arrange
@@ -602,22 +630,37 @@ def build_shaper(shaper, layers, skin):
     pos = b.new("GeometryNodeInputPosition").outputs[0]
     falloff = b.math("MAXIMUM", falloff_set, voxel)
     jg = join_group()
-    sdf, dens = FAR, 0.0                                    # nothing yet: far outside, no density
-    for o, k, s in panels:
-        if k == "filter":
-            sdf = _filter(b, s, sdf, False, pos, voxel, topology)
-            dens = _filter(b, s, dens, True, pos, voxel, topology)
-            continue
-        d = {"formula": lambda: formula(b, o, pos), "mesh": lambda: from_mesh(b, o, pos, voxel, s),
-             "points": lambda: from_points(b, o, pos, voxel, s), "spline": lambda: from_spline(b, o, pos, voxel, s)}[k]()
-        node = b.new("GeometryNodeGroup")
-        node.node_tree = jg
-        node.label = o.name
-        for name, v in (("SDF", sdf), ("Fog", dens), ("Distance", d), ("Falloff", falloff), ("Blend Radius", s["radius"]),
-                        ("On", s["on"]), ("Subtract", s["mode"]["Subtract"]), ("Intersect", s["mode"]["Intersect"]),
-                        ("Chamfer", s["blend"]["Chamfer"])):
-            b.put(node.inputs[name], v)
-        sdf, dens = node.outputs["SDF"], node.outputs["Fog"]
+
+    def chain(items):
+        sdf, dens = FAR, 0.0                                # nothing yet: far outside, no density
+        for o, k, sub in items:
+            if k is None:
+                continue
+            s = settings[o]
+            if k == "filter":
+                sdf = _filter(b, s, sdf, False, pos, voxel, topology)
+                dens = _filter(b, s, dens, True, pos, voxel, topology)
+                continue
+            if k == "folder":
+                d, fd = chain(sub or [])
+            else:
+                d = {"formula": lambda: formula(b, o, pos), "mesh": lambda: from_mesh(b, o, pos, voxel, s),
+                     "points": lambda: from_points(b, o, pos, voxel, s), "spline": lambda: from_spline(b, o, pos, voxel, s)}[k]()
+                fd = None
+            node = b.new("GeometryNodeGroup")
+            node.node_tree = jg
+            node.label = o.name
+            for name, v in (("SDF", sdf), ("Fog", dens), ("Distance", d), ("Falloff", falloff), ("Blend Radius", s["radius"]),
+                            ("On", s["on"]), ("Subtract", s["mode"]["Subtract"]), ("Intersect", s["mode"]["Intersect"]),
+                            ("Chamfer", s["blend"]["Chamfer"])):
+                b.put(node.inputs[name], v)
+            if fd is not None:
+                b.put(node.inputs["Density"], fd)
+                node.inputs["Use Density"].default_value = True
+            sdf, dens = node.outputs["SDF"], node.outputs["Fog"]
+        return sdf, dens
+
+    sdf, dens = chain(items)
     grid = _to_grid(b, topology, _sw(b, fog, dens, sdf), _sw(b, fog, 0.0, FAR))
     vol = b.new("GeometryNodeStoreNamedGrid", data_type="FLOAT")
     b.put(vol.inputs["Name"], _sw(b, fog, "density", "sdf", "STRING"))

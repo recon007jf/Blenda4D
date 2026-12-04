@@ -532,8 +532,46 @@ def test_old_files():
     check(sh.b4d_vs_voxel == 4.0, "and they are only carried over once: a later change holds")
 
 
+def test_folders():
+    """A folder's objects join each other first, then its result joins what is above by the folder's Mode; a filter in
+    it acts on them only."""
+    clear()
+    c = prim("cube", {"cube.size": (200.0, 200.0, 200.0)})
+    sp = prim("sphere", {"sphere.radius": 50.0}, loc=(1.0, 0, 0))
+    k = prim("cube", {"cube.size": (50.0, 50.0, 50.0)}, loc=(1.0, 0, 0))
+    sh = shaper_with([c, sp, k], voxel=2.0)
+    deselect()
+    sh.b4d_vs_pick = sp.name
+    bpy.ops.blenda4d.vol_folder(owner=sh.name)
+    f = bpy.data.objects[sh.b4d_vs_pick]
+    check(volumes.kind(f) == volumes.FOLDER and sp.parent == f and f.parent == sh,
+          "Add Folder makes a folder with the picked object in it")
+    managers.place([k], f)
+    refresh()
+    check(volumes.shaper_above(k) == sh and [x for x, _k in volumes.layers_of(sh)] == [c, f, sp, k],
+          "objects in a folder belong to the Shaper above it")
+    f.b4d_vc_mode, k.b4d_vc_mode = "SUBTRACT", "INTERSECT"
+    _v, vol, _f = mesh_of(sh)
+    # the folder is the small cube (it lies inside the ball), half inside the big cube: 8 - 0.0625
+    check(abs(vol - 7.9375) < 0.03, f"a folder (ball Intersect small cube) cuts only its own result: {vol:.3f} m³ against 7.938")
+    v, _vol, _f = mesh_of(sh)
+    f.b4d_vc_on = False
+    _v, off, _f = mesh_of(sh)
+    check(abs(off - 8.0) < 0.03, f"switching the folder off leaves the big cube: {off:.3f} m³")
+    f.b4d_vc_on = True
+    sh.b4d_vs_pick = f.name
+    bpy.ops.blenda4d.vol_filter(owner=sh.name, type="RESHAPE")
+    flt = bpy.data.objects[sh.b4d_vs_pick]
+    check(flt.parent == f, "with a folder picked, Add Filter puts the filter in the folder")
+    flt.b4d_vf_offset = 5.0                                  # Dilate the folder's result by 5 cm
+    v, grown, _f = mesh_of(sh)
+    check(grown < vol - 0.02 and abs(v[:, 1].max() - 1.0) < 0.02,
+          f"a filter in the folder grows the cut ({vol:.3f} -> {grown:.3f} m³) and leaves the big cube alone "
+          f"(top {v[:, 1].max():.3f} m)")
+
+
 setup()
-for fn in (test_registered, test_old_files, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
+for fn in (test_registered, test_old_files, test_folders, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:
