@@ -484,6 +484,96 @@ def _child_panel(ins, o, k):
     return s
 
 
+# A field in a filter's Fields list: each setting its kind shows becomes an input in the filter's panel, named
+# "<field>: <setting>" (path on the field object: label, unit, input -> the value on the field (cm, %, degrees)).
+FIELD_INPUTS = {"b4d_fd_radius": ("Radius", "DISTANCE", 100.0), "b4d_fd_height": ("Height", "DISTANCE", 100.0),
+                "b4d_fd_tube": ("Ring Radius", "DISTANCE", 100.0), "b4d_fd_length": ("Length", "DISTANCE", 100.0),
+                "b4d_fd_size[0]": ("Size X", "DISTANCE", 100.0), "b4d_fd_size[1]": ("Size Y", "DISTANCE", 100.0),
+                "b4d_fd_size[2]": ("Size Z", "DISTANCE", 100.0), "b4d_fd_angle": ("End Angle", "ANGLE", None),
+                "b4d_fd_noise": ("Noise", "BOOL", None), "b4d_fd_seed": ("Seed", "INT", None),
+                "b4d_fd_scale": ("Scale", "DISTANCE", 100.0), "b4d_fd_speed": ("Animation Speed", "NONE", 1.0),
+                "b4d_fd_inner": ("Inner Offset", "PERCENTAGE", 1.0), "b4d_fd_invert": ("Invert", "BOOL", None),
+                "b4d_fd_strength": ("Strength", "PERCENTAGE", 1.0)}
+_SHAPE = ("b4d_fd_inner", "b4d_fd_invert", "b4d_fd_strength")
+FIELD_SHOWN = {"fd_sphere": ("b4d_fd_radius",) + _SHAPE,
+               "fd_box": ("b4d_fd_size[0]", "b4d_fd_size[1]", "b4d_fd_size[2]") + _SHAPE,
+               "fd_cylinder": ("b4d_fd_radius", "b4d_fd_height") + _SHAPE, "fd_cone": ("b4d_fd_radius", "b4d_fd_height") + _SHAPE,
+               "fd_capsule": ("b4d_fd_radius", "b4d_fd_height") + _SHAPE, "fd_torus": ("b4d_fd_radius", "b4d_fd_tube") + _SHAPE,
+               "fd_linear": ("b4d_fd_length", "b4d_fd_invert", "b4d_fd_strength"),
+               "fd_radial": ("b4d_fd_angle", "b4d_fd_invert", "b4d_fd_strength"),
+               "fd_random": ("b4d_fd_noise", "b4d_fd_seed", "b4d_fd_scale", "b4d_fd_speed", "b4d_fd_invert", "b4d_fd_strength")}
+FIELD_ENTRY = {"On": "on", "Opacity": "opacity"}       # the list row's own settings
+
+
+def field_raw(f, path):
+    """A field's setting as the field shows it (cm, %, degrees, True/False)."""
+    name, _s, idx = path.partition("[")
+    v = getattr(f, name)
+    return v[int(idx[:-1])] if idx else v
+
+
+def field_input_value(f, path):
+    """-> what the modifier input holds for this setting (metres, radians)."""
+    _label, unit, k = FIELD_INPUTS[path]
+    raw = field_raw(f, path)
+    if unit == "BOOL":
+        return bool(raw)
+    if unit == "INT":
+        return int(raw)
+    if unit == "ANGLE":
+        return math.radians(raw)
+    return raw / k
+
+
+def fields_in(flt):
+    """The fields in a filter's Fields list that act: [(row, field)]."""
+    from . import moclone_fx as fx
+    return [(e, e.obj) for e in getattr(flt, "b4d_field_list", []) if fx.is_field(e.obj) and fx._on(e.obj)]
+
+
+def _field_mask(b, ins, flt):
+    """Where the filter works, 0 to 1: the strongest of its fields (each as the same field shapes a Cloner, from
+    moclone_fx), or 1 with no fields. Every setting is a modifier input; the field's place comes from Object Info."""
+    rows = fields_in(flt)
+    if not rows:
+        return 1.0
+    from . import moclone_fx as fx
+    made = {}
+
+    def driven(nodes, owner, path, expr="var"):
+        mul = float(expr[4:]) if expr.startswith("var*") else 1.0
+        if path not in FIELD_SHOWN.get(owner.get("b4d_type"), ()):   # a setting this kind doesn't use: as it is
+            return b.math("MULTIPLY", float(field_raw(owner, path)), mul)
+        if (owner.name, path) not in made:
+            label, unit, k = FIELD_INPUTS[path]
+            name, val, desc = f"{owner.name}: {label}", field_input_value(owner, path), f"{owner.name}'s {label}"
+            if unit == "BOOL":
+                sock = ins.flag(name, val, desc)
+            elif unit == "INT":
+                sock = ins.num(name, val, lo=0, desc=desc, integer=True)
+            elif unit == "ANGLE":
+                sock = b.math("DEGREES", ins.num(name, val, "ANGLE", 0.0, 2.0 * math.pi, desc))
+            else:
+                sock = b.math("MULTIPLY", ins.num(name, val, unit, 0.0, desc=desc), k)
+            made[owner.name, path] = sock
+        sock = made[owner.name, path]
+        return sock if mul == 1.0 else b.math("MULTIPLY", sock, mul)
+
+    old = fx._driven
+    fx._driven = driven
+    try:
+        v, any_on = 0.0, 0.0
+        for row, f in rows:
+            fv = fx.field_value(b.n, b.l, f)
+            on = ins.flag(f"{f.name}: On", row.on, f"Use {f.name}")
+            op = ins.num(f"{f.name}: Opacity", row.opacity, "PERCENTAGE", 0.0, 100.0, f"How much {f.name} counts")
+            v = b.math("MAXIMUM", v, b.math("MULTIPLY", fv, b.math("MULTIPLY", on, b.math("MULTIPLY", op, 0.01))))
+            any_on = b.math("MAXIMUM", any_on, on)
+    finally:
+        fx._driven = old
+    return _sw(b, b.math("GREATER_THAN", any_on, 0.5), v, 1.0)     # every field off: as with none, everywhere
+
+
 def _filter_panel(ins, o):
     ins.open(o)
     s = {"on": ins.flag("On", True, "The filter acts"),
@@ -494,6 +584,7 @@ def _filter_panel(ins, o):
          "iterations": ins.num("Iterations", 1, lo=1, desc="Smooth: how many times it runs", integer=True),
          "reshape": ins.menu("Mode", RESHAPES, "Reshape: how the surface moves"),
          "offset": ins.num("Offset", 0.05, "DISTANCE", 0.0, desc="Reshape: how far the surface moves")}
+    s["mask"] = _field_mask(ins.b, ins, o)
     ins.close()
     return s
 
@@ -533,7 +624,8 @@ def _filter(b, s, acc, fog, pos, voxel, topo):
         twice = _sw(b, rs["Close"], b.math("ADD", again, off), b.math("SUBTRACT", again, off))
         reshaped = _sw(b, _or(b, rs["Close"], rs["Open"]), twice, out_in)
         after = _sw(b, s["type"]["Reshape"], reshaped, after)
-    mixed = b.math("ADD", before, b.math("MULTIPLY", b.math("SUBTRACT", after, before), b.math("MULTIPLY", s["strength"], 0.01)))
+    weight = b.math("MULTIPLY", b.math("MULTIPLY", s["strength"], 0.01), s["mask"])   # the fields: where it works
+    mixed = b.math("ADD", before, b.math("MULTIPLY", b.math("SUBTRACT", after, before), weight))
     return _sw(b, s["on"], mixed, acc)
 
 

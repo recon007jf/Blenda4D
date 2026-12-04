@@ -28,6 +28,12 @@ def make():
     bpy.ops.blenda4d.add_kind(kind="volshaper")
     sh = bpy.context.view_layer.objects.active
     bpy.ops.blenda4d.vol_filter(owner=sh.name, type="SMOOTH")
+    from blenda4d import moclone_fx_ui
+    moclone_fx_ui.register()
+    flt = bpy.data.objects[sh.b4d_vs_pick]
+    bpy.ops.blenda4d.vol_field(owner=flt.name, kind="fd_sphere")     # the filter works only near the monkey
+    fld = flt.b4d_field_list[0].obj
+    fld.location, fld.b4d_fd_radius = (0.6, 0, 0.3), 50.0
     for o in bpy.context.scene.objects:
         o.select_set(o == sh)
     bpy.context.view_layer.objects.active = sh
@@ -74,19 +80,26 @@ def plain():
         return out
 
     si, ki = inputs(sh), inputs(skin)
-    check(abs(si[("", "Voxel Size")].value - 0.04) < 1e-6 and abs(si[("Suzanne", "Blend Radius")].value - 0.1) < 1e-6,
-          "settings made in Blenda are on the modifier, in metres, a child's in its own panel")
+    check(abs(si[("", "Voxel Size")].value - 0.04) < 1e-6 and abs(si[("Suzanne", "Blend Radius")].value - 0.1) < 1e-6
+          and abs(si[("Smooth", "Spherical Field: Radius")].value - 0.5) < 1e-6,
+          "settings made in Blenda are on the modifier, in metres, a child's (and a filter field's) in its own panel")
     for what, slot, val, ob in (("Voxel Size", si[("", "Voxel Size")], 0.02, sh),
                                 ("a child's Mode", si[("Suzanne", "Mode")], "Subtract", sh),
                                 ("a child's Blend Radius", si[("Suzanne", "Blend Radius")], 0.0, sh),
                                 ("a filter's Iterations", si[("Smooth", "Iterations")], 4, sh),
+                                ("a filter field's Radius", si[("Smooth", "Spherical Field: Radius")], 1.5, sh),
+                                ("a filter field's Invert", si[("Smooth", "Spherical Field: Invert")], True, sh),
+                                ("moving a filter's field", bpy.data.objects["Spherical Field"], (-0.6, 0, 0), sh),
                                 ("a filter's On", si[("Smooth", "On")], False, sh),
                                 ("Polygons", ki[("", "Polygons")], "Triangles", skin),
                                 ("Adaptive", ki[("", "Adaptive")], 50.0, skin),
                                 ("Volume Type", si[("", "Volume Type")], "Fog", sh),
                                 ("Voxel Range Threshold", ki[("", "Voxel Range Threshold")], 20.0, skin)):
         before = faces()
-        slot.value = val
+        if isinstance(slot, bpy.types.Object):
+            slot.location = val
+        else:
+            slot.value = val
         ob.update_tag()
         after = faces()
         check(before != after, f"plain Blender: {what} changes the result live ({before[0]} -> {after[0]} faces)")

@@ -114,7 +114,19 @@ def add_folder():
 W = [lambda: None] * 5
 PLAN += [setup] + W + [frame] + W + [lambda: shot("vol_shaper_page"), pick_and_set] + W + [lambda: shot("vol_shaper_picked"), add_filter] + W
 PLAN += [add_folder] + W + [lambda: shot("vol_folder_rows")]
-PLAN += [lambda: (only([_k["filter"]]), setattr(bpy.context.window_manager, "b4d_am_tab", "FILTER"))] + W + [lambda: shot("vol_filter_page"), shaper_mesh, make_skin] + W * 2 + [frame] + W
+def add_field():
+    flt = _k["filter"]
+    bpy.ops.blenda4d.vol_field(owner=flt.name, kind="fd_sphere")
+    f = flt.b4d_field_list[0].obj if len(flt.b4d_field_list) else None
+    check("Add Field on the filter's Fields tab puts a field in its list", f is not None and f.get("b4d_type") == "fd_sphere")
+    if f is not None:
+        f.location = (1.0, 0, 1.5)
+    only([flt])
+    bpy.context.window_manager.b4d_am_tab = "FIELDS"
+
+
+PLAN += [lambda: (only([_k["filter"]]), setattr(bpy.context.window_manager, "b4d_am_tab", "FILTER"))] + W + [lambda: shot("vol_filter_page"), add_field] + W + [
+         lambda: shot("vol_filter_fields"), shaper_mesh, make_skin] + W * 2 + [frame] + W
 def inputs_hidden():
     kids = [_k["cyl"], _k["sph"]]
     check("inputs hidden by default", all(o.hide_get() for o in kids))

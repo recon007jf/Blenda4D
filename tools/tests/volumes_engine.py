@@ -570,8 +570,52 @@ def test_folders():
           f"(top {v[:, 1].max():.3f} m)")
 
 
+def test_field_masks():
+    """A filter with fields works only where they reach; the field's settings are inputs on the Shaper."""
+    from blenda4d import moclone_fx_ui
+    if not hasattr(bpy.types.Object, "b4d_field_list"):
+        moclone_fx_ui.register()
+    clear()
+    c = prim("cube", {"cube.size": (200.0, 200.0, 200.0)})
+    sh = shaper_with([c], voxel=4.0)
+    bpy.ops.blenda4d.vol_filter(owner=sh.name, type="RESHAPE")
+    flt = bpy.data.objects[sh.b4d_vs_pick]
+    flt.b4d_vf_offset = 10.0
+    deselect()
+    bpy.ops.blenda4d.vol_field(owner=flt.name, kind="fd_sphere")
+    fld = flt.b4d_field_list[0].obj if len(flt.b4d_field_list) else None
+    check(fld is not None and fld.get("b4d_type") == "fd_sphere", "Add Field on a filter puts a Spherical Field in its list")
+    fld.location = (1.0, 0.0, 0.0)
+    fld.b4d_fd_radius = 60.0
+    v, _vol, _f = mesh_of(sh)
+    check(abs(v[:, 0].max() - 1.1) < 0.02 and abs(v[:, 0].min() + 1.0) < 0.02 and abs(v[:, 1].max() - 1.0) < 0.02,
+          f"Dilate grows the cube only where the field is: +X {v[:, 0].max():.3f}, -X {v[:, 0].min():.3f}, top {v[:, 1].max():.3f}")
+    slot, _s = None, None
+    mod = sh.modifiers[volumes.MOD]
+    for it in mod.node_group.interface.items_tree:
+        if it.item_type == "SOCKET" and it.parent.name == flt.name and it.name == f"{fld.name}: Radius":
+            slot = getattr(mod.properties.inputs, it.identifier)
+    check(slot is not None and abs(slot.value - 0.6) < 1e-6,
+          f"the field's Radius is an input on the Shaper in metres: {slot.value if slot else None}")
+    fld.location = (-1.0, 0.0, 0.0)
+    v, _vol, _f = mesh_of(sh)
+    check(abs(v[:, 0].min() + 1.1) < 0.02 and abs(v[:, 0].max() - 1.0) < 0.02,
+          f"moving the field moves where it works: -X {v[:, 0].min():.3f}, +X {v[:, 0].max():.3f}")
+    fld.b4d_fd_invert = True
+    v, _vol, _f = mesh_of(sh)
+    mid = v[(np.abs(v[:, 1]) < 0.05) & (np.abs(v[:, 2]) < 0.05)]     # the line through the faces' centres
+    check(abs(mid[:, 0].min() + 1.0) < 0.02 and abs(mid[:, 0].max() - 1.1) < 0.02 and abs(v[:, 1].max() - 1.1) < 0.02,
+          f"Invert on the field object reaches the result: -X centre {mid[:, 0].min():.3f}, +X {mid[:, 0].max():.3f}, "
+          f"top {v[:, 1].max():.3f}")
+    fld.b4d_fd_invert = False
+    flt.b4d_field_list[0].on = False
+    v, _vol, _f = mesh_of(sh)
+    check(abs(v[:, 0].min() + 1.1) < 0.02 and abs(v[:, 0].max() - 1.1) < 0.02,
+          f"the field's row Off: the filter works everywhere again ({v[:, 0].min():.3f} .. {v[:, 0].max():.3f})")
+
+
 setup()
-for fn in (test_registered, test_old_files, test_folders, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
+for fn in (test_registered, test_old_files, test_folders, test_field_masks, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:

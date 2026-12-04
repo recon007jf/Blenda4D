@@ -14,7 +14,7 @@ named after it), so plain Blender shows and changes them too; the properties her
 sync() builds the nodes again only when the objects or their order change."""
 import bpy
 
-from . import kinds
+from . import icon_map as _icon_map, kinds, style as _style
 from . import volumes_nodes as vn
 
 SHAPER, SKIN, FILTER, FOLDER = vn.SHAPER, vn.SKIN, vn.FILTER, vn.FOLDER
@@ -236,6 +236,8 @@ def _signature(ob):
         sig = [f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}"]
         for o, ik in layers_of(ob):
             extra = f"{o.get('b4d_type')}:{vn.axis_of(o)}" if ik == "formula" else ""
+            if ik == "filter":                              # its fields: each gets inputs of its own
+                extra = ",".join(f"{f.get('b4d_type')}={f.name}" for _r, f in vn.fields_in(o))
             sig.append(f"{ik}:{o.name}:{o.parent.name}:{extra}")
         return sig
     sh = shaper_of(ob)
@@ -365,6 +367,39 @@ def _release(ob):
 _busy = [False]
 
 
+def _sync_fields(sh):
+    """A filter's fields keep their settings on the field objects: copy them to the Shaper's inputs when they change
+    (the inputs drive the result, with or without Blenda)."""
+    mod = sh.modifiers.get(MOD)
+    tree = mod.node_group if mod is not None else None
+    if tree is None:
+        return
+    want = {}
+    for o, ik in layers_of(sh):
+        if ik != "filter":
+            continue
+        for row, f in vn.fields_in(o):
+            for path in vn.FIELD_SHOWN.get(f.get("b4d_type"), ()):
+                want[o.name, f"{f.name}: {vn.FIELD_INPUTS[path][0]}"] = vn.field_input_value(f, path)
+            for label, attr in vn.FIELD_ENTRY.items():
+                want[o.name, f"{f.name}: {label}"] = getattr(row, attr)
+    if not want:
+        return
+    changed = False
+    for it in tree.interface.items_tree:
+        if it.item_type != "SOCKET" or it.in_out != "INPUT" or not it.parent.name:
+            continue
+        v = want.get((it.parent.name, it.name))
+        slot = getattr(mod.properties.inputs, it.identifier, None) if v is not None else None
+        if slot is None:
+            continue
+        if (abs(slot.value - v) > 1e-6) if isinstance(v, float) else (slot.value != v):
+            slot.value = v
+            changed = True
+    if changed:
+        sh.update_tag()
+
+
 def sync(scene):
     if _busy[0] or scene is None:
         return
@@ -379,6 +414,8 @@ def sync(scene):
             if (mod is None or mod.node_group is None or mod.node_group.get("b4d_owner") != ob.name
                     or list(ob.get("b4d_vol_sig", [])) != _signature(ob)):
                 rebuild(ob)
+            if k == SHAPER:
+                _sync_fields(ob)
             if k == SHAPER and enabled(ob):
                 show = ob.b4d_vs_show_inputs
                 vl = getattr(bpy.context, "view_layer", None)
@@ -667,6 +704,86 @@ def page_filter(col, ob):
         col.label(text="Put the filter under a Volume Shaper: it acts on what is above it", icon="INFO")
 
 
+def page_filter_fields(col, ob):
+    """The filter's Fields list: where it works (the strongest field wins). Drag fields here from the Object Manager."""
+    from . import icons, moclone_fx as fx
+    box = col.column(align=True)
+    box.use_property_split = False
+    lst = ob.b4d_field_list
+    if not len(lst):
+        box.label(text="Drag fields here from the Object Manager: the filter then works only where they reach", icon="INFO")
+    for i, it in enumerate(lst):
+        line = box.row(align=True)
+        split = line.split(factor=0.62, align=True)
+        left, row = split.row(align=True), split.row(align=True)
+        left.alignment = "LEFT"
+        if it.obj is None:
+            left.label(text="(gone)", icon="ERROR")
+        else:
+            left.prop(it, "on", text="")
+            k = it.obj.get("b4d_type")
+            op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False,
+                               **_style.pic_kw(_icon_map.KIND.get(k), **icons.kw(fx.ICONS.get(k, "DOT"), "fields")))
+            op.name = it.obj.name
+            row.prop(it, "opacity", text="")
+        for icon, step in (("TRIA_UP", -1), ("TRIA_DOWN", 1)):
+            m = row.operator("blenda4d.fx_move", text="", icon=icon, emboss=False)
+            m.owner, m.which, m.index, m.step = ob.name, "field", i, step
+        r = row.operator("blenda4d.fx_remove", text="", icon="X", emboss=False)
+        r.owner, r.which, r.index = ob.name, "field", i
+    col.separator()
+    col.menu("BLENDA4D_MT_vol_field_add", text="Add Field", icon="ADD")
+
+
+class BLENDA4D_OT_vol_field(bpy.types.Operator):
+    """Make a field that limits where this filter works"""
+    bl_idname = "blenda4d.vol_field"
+    bl_label = "Add Field"
+    bl_options = {"REGISTER", "UNDO"}
+    owner: bpy.props.StringProperty()
+    kind: bpy.props.StringProperty()
+
+    def execute(self, context):
+        from . import moclone_fx_ui
+        flt = bpy.data.objects.get(self.owner)
+        if flt is None or kind(flt) != FILTER:
+            return {"CANCELLED"}
+        f = moclone_fx_ui.create(context, self.kind)
+        moclone_fx_ui.add_field(flt, f)
+        sync(context.scene)
+        return {"FINISHED"}
+
+
+class BLENDA4D_MT_vol_field_add(bpy.types.Menu):
+    bl_label = "Add Field"
+    bl_idname = "BLENDA4D_MT_vol_field_add"
+
+    def draw(self, context):
+        from . import moclone_fx as fx
+        ob = context.view_layer.objects.active
+        for k, (label, _tip) in fx.FIELDS.items():
+            op = self.layout.operator("blenda4d.vol_field", text=label, icon=fx.ICONS[k])
+            op.owner, op.kind = (ob.name if ob else ""), k
+
+
+def _om_drop(context, objs, event):
+    """Fields let go over a Volume Filter's Fields page join its list."""
+    from . import moclone_fx as fx, moclone_fx_ui, roles
+    ob = context.view_layer.objects.active
+    if kind(ob) != FILTER or getattr(context.window_manager, "b4d_am_tab", "") != "FIELDS":
+        return False
+    over = next((a for a in context.window.screen.areas if roles.role(a) == "ATTRIBUTES"
+                 and a.x <= event.mouse_x < a.x + a.width and a.y <= event.mouse_y < a.y + a.height), None)
+    fields = [o for o in objs if fx.is_field(o)]
+    if over is None or not fields:
+        return False
+    for f in fields:
+        moclone_fx_ui.add_field(ob, f)
+    sync(context.scene)
+    over.tag_redraw()
+    return True
+
+
 def page_folder(col, ob):
     c = col.column()
     sh = shaper_above(ob)
@@ -765,8 +882,12 @@ def make_editable(context, ob):
 
 
 def register():
-    for c in (BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder):
+    for c in (BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
+              BLENDA4D_MT_vol_field_add):
         bpy.utils.register_class(c)
+    from . import managers
+    if _om_drop not in managers.OM_DROP:
+        managers.OM_DROP.insert(0, _om_drop)
     _props()
     from . import bars, menus
     if "volume" in bars.GROUPS:
@@ -775,12 +896,12 @@ def register():
         menus.MAIN["Volume"][:] = []                         # the placeholders before this module existed
     pages = {SHAPER: ([("OBJECT", "Object")], {"OBJECT": page_shaper}),
              SKIN: ([("OBJECT", "Object")], {"OBJECT": page_skin}),
-             FILTER: ([("FILTER", "Filter")], {"FILTER": page_filter}),
+             FILTER: ([("FILTER", "Filter"), ("FIELDS", "Fields")], {"FILTER": page_filter, "FIELDS": page_filter_fields}),
              FOLDER: ([("FOLDER", "Folder")], {"FOLDER": page_folder})}
     for k in KINDS:
         tabs, pg = pages[k]
         kinds.add(k, LABELS[k], ICONS[k], create=(lambda k: lambda context: create(context, k))(k) if k != FOLDER else None,
-                  tabs=tabs, pages=pg, titles={t: LABELS[k] for t, _n in tabs}, describe=TIPS[k],
+                  tabs=tabs, pages=pg, titles={t: (n if t == "FIELDS" else LABELS[k]) for t, n in tabs}, describe=TIPS[k],
                   own_tabs_only=(k in (FILTER, FOLDER)))
         if k == FOLDER:                                     # made from the Shaper's page, not from the menus
             continue
@@ -800,6 +921,10 @@ def unregister():
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
-    for c in (BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_pick):
+    from . import managers
+    if _om_drop in managers.OM_DROP:
+        managers.OM_DROP.remove(_om_drop)
+    for c in (BLENDA4D_MT_vol_field_add, BLENDA4D_OT_vol_field, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter,
+              BLENDA4D_OT_vol_pick):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)
