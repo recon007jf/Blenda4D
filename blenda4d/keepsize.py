@@ -609,6 +609,42 @@ def _catch():
         pass
 
 
+EDGE_LINE = (0.27, 0.27, 0.27, 1.0)    # #454545: a subtle grey line, a shade above the panels' #252525
+_edge_handles = []           # (handle, region type)
+
+
+def _add_edge_line():
+    if not _edge_handles:
+        for rt in ("WINDOW", "HEADER"):
+            _edge_handles.append((bpy.types.SpaceProperties.draw_handler_add(_edge_line, (), rt, "POST_PIXEL"), rt))
+    return None
+
+
+def _edge_line():
+    """Modern: a subtle grey line down the managers' left edge, the edge between them and the create column, which
+    can be dragged (Joseph: it should show that it can be moved). Modern draws no other lines between panels."""
+    ctx = bpy.context
+    area, win, region = ctx.area, ctx.window, ctx.region
+    if area is None or win is None or region is None or win.screen is None or area.x < 8:
+        return
+    from . import style
+    if not style.is_modern():
+        return
+    om = _one(win.screen, "OBJECTS")
+    if om is None or area.x != om.x or region.x != area.x:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    x0 = 1                                                 # Blender's area border covers the first pixel
+    x1 = x0 + max(1, round(ctx.preferences.system.ui_scale))
+    h = region.height
+    sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    batch = batch_for_shader(sh, "TRIS", {"pos": [(x0, 0), (x1, 0), (x1, h), (x0, 0), (x1, h), (x0, h)]})
+    sh.bind()
+    sh.uniform_float("color", EDGE_LINE)
+    batch.draw(sh)
+
+
 @bpy.app.handlers.persistent
 def _loaded(*_args):
     _seen.clear()
@@ -624,6 +660,7 @@ def register():
         km = kc.keymaps.new(name="Screen Editing", space_type="EMPTY", region_type="WINDOW")
         _keymaps.append((km, km.keymap_items.new(BLENDA4D_OT_strip_edge.bl_idname, "LEFTMOUSE", "PRESS", head=True)))
     _handles.append(bpy.types.SpaceProperties.draw_handler_add(_draw, (), "WINDOW", "POST_PIXEL"))
+    bpy.app.timers.register(_add_edge_line, first_interval=0.0)   # after every module's handlers: over the title strips
     bpy.app.handlers.load_post.append(_loaded)
     if not bpy.app.background:
         bpy.app.handlers.depsgraph_update_post.append(_before)
@@ -644,6 +681,11 @@ def unregister():
         pass
     while _handles:
         bpy.types.SpaceProperties.draw_handler_remove(_handles.pop(), "WINDOW")
+    if bpy.app.timers.is_registered(_add_edge_line):
+        bpy.app.timers.unregister(_add_edge_line)
+    while _edge_handles:
+        h, rt = _edge_handles.pop()
+        bpy.types.SpaceProperties.draw_handler_remove(h, rt)
     if _loaded in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_loaded)
     if _before in bpy.app.handlers.depsgraph_update_post:

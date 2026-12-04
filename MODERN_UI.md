@@ -231,6 +231,9 @@ Built (`grip.py`):
 - Fixed Width: a column keeps its width when the window changes size. This is on by default, as Blenda always did.
   Fixed Height: one of the Object and Attribute Managers, which share a column, keeps its height and the other takes the
   difference. Both are stored on the workspace (`b4d_fixed`) and kept by `keepsize.py`.
+- A subtle grey line (#454545) runs down the managers' left edge, the one edge between the create column and the
+  managers that is dragged most (Joseph: it should show that it can be moved). Modern draws no other line between
+  panels. `keepsize._edge_line`, added after every other handler so the title strips don't cover it.
 - Undock and Make Tab are greyed out, with the reason in their tooltip.
 - Drag the grip of the Material Manager or the Asset Browser (`dock.py`): near the viewport's left, right or bottom
   edge a light band shows where it would go; let go there and it docks there: a column on that side, or at the bottom
