@@ -142,13 +142,13 @@ def _draw_side(region):
         y -= 112 * s
     strip._rect(m, y, w - m, y + 1, LINE)
     y -= 5 * s
-    names = ("History", "Info", "Layer", "Filter", "Effects")
+    names = ("History", "Info", "Layer", "Filter", "Color")
     fifth = (w - 2 * m - 3 * s * (len(names) - 1)) / len(names)
     for i, name in enumerate(names):
         x0 = m + i * (fifth + 3 * s)
         _tab(V.SIDE, x0, y - 22 * s, x0 + fifth, y, name, S.tab_side == name, ("tab_side", name), 11)
     y -= 29 * s
-    {"History": _history, "Info": _info, "Filter": _filter, "Layer": _layer, "Effects": _effects}[S.tab_side](region, y, m)
+    {"History": _history, "Info": _info, "Filter": _filter, "Layer": _layer, "Color": _effects}[S.tab_side](region, y, m)
 
 
 def _navigator(region, y, m):
@@ -336,7 +336,7 @@ def _filter(region, y, m):
 
 
 def _fx_rows():
-    """The Effects tab, top to bottom: (kind, height, what). The rows of an effect show once it is on."""
+    """The Color tab, top to bottom: (kind, height, what). The rows of an effect show once it is on."""
     rows = [("on", 22, None), ("head", 20, "Color")]
     rows += [("slider", 20, r) for r in FX.COLOR]
     rows.append(("head", 22, "Effects"))
@@ -349,7 +349,7 @@ def _fx_rows():
 
 
 def _effects(region, y, m):
-    """Color correction and lens effects on the render shown. The picture shows them; Save Graded Copy writes them into
+    """The Color tab: color correction, and a few lens effects, on the render shown. The picture shows them; Save Graded Copy writes them into
     new files beside the originals (viewer_fx.py)."""
     s, w = _s(), region.width
     top, rows = y, _fx_rows()
@@ -364,7 +364,7 @@ def _effects(region, y, m):
             y -= h
             continue
         if kind == "on":
-            _check(m + 4 * s, mid, "Enable Effects", on, ("fxflag", "on"))
+            _check(m + 4 * s, mid, "Enable Color Correction", on, ("fxflag", "on"))
             _field(V.SIDE, w - m - 52 * s, mid - 9 * s, w - m - 4 * s, mid + 9 * s, "Reset", ("cmd", "FX_RESET"))
         elif kind == "head":
             _label(m + 4 * s, mid - 4 * s, what, DIM, 11)
@@ -394,7 +394,8 @@ def _effects(region, y, m):
                 _hit(V.SIDE, (m + 4 * s, mid - 10 * s, w - m - 4 * s, mid + 10 * s), ("cmd", "FX_SAVE"))
         elif kind == "note":
             note = ("This is a graded copy: its look is in its files." if graded else S.fx_note
-                    or ("Saves every frame of this render into a new folder beside it." if S.seq is not None else ""))
+                    or ("Saves a graded copy beside the original: a movie as a new movie, frames in a new folder."
+                        if S.seq is not None else ""))
             words, line, n = note.split(), "", 0
             for word in words:                             # wrapped to the column
                 if line and _width(line + " " + word, 10) > w - 2 * m - 8 * s:
@@ -414,7 +415,7 @@ def _effects(region, y, m):
 def _fx_flag(key):
     S.fx[key] = not S.fx[key]
     if key != "on" and S.fx[key]:
-        S.fx["on"] = True                                  # picking an effect turns Effects on
+        S.fx["on"] = True                                  # picking an effect turns the tab on
     V.fx_changed()
 
 
@@ -1068,7 +1069,7 @@ class BLENDA4D_OT_viewer_wheel(bpy.types.Operator):
             S.scroll += whole
         else:
             S.scroll += -3 if event.type == "WHEELUPMOUSE" else 3
-        if S.tab_side == "Effects":                        # the Effects tab scrolls itself, by rows of 20
+        if S.tab_side == "Color":                          # the Color tab scrolls itself, by rows of 20
             S.fx_scroll = max(0, S.fx_scroll + (S.scroll - before) * 20)
             S.scroll = before
         V.redraw()

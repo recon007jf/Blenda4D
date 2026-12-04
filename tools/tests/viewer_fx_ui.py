@@ -1,4 +1,4 @@
-# UI run of the Render Viewer's Effects tab: a three-frame sequence is opened, color and effects are set through the
+# UI run of the Render Viewer's Color tab: a three-frame sequence is opened, color and effects are set through the
 # tab's own rows (clicks and a slider drag), the picture shows them, and Save Graded Copy writes a new folder beside the
 # originals and adds it to History. The originals must not change.
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> Blender --factory-startup --enable-event-simulate \
@@ -34,26 +34,24 @@ def md5(p):
 
 
 def make_frames():
-    """Three frames of the default scene with a bright ball, made with Workbench (quick), then opened in the viewer."""
-    sc = bpy.context.scene
-    sc.render.engine = "BLENDER_EEVEE"
-    sc.render.resolution_x, sc.render.resolution_y, sc.eevee.taa_render_samples = 960, 540, 4
-    bpy.ops.mesh.primitive_uv_sphere_add(location=(2, 0, 1), radius=0.4)
-    m = bpy.data.materials.new("glow")
-    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    b.inputs["Emission Color"].default_value, b.inputs["Emission Strength"].default_value = (1, .6, .2, 1), 20
-    bpy.context.object.data.materials.append(m)
-    sc.camera = next(o for o in sc.objects if o.type == "CAMERA")
+    """Three frames of a test card (gray steps, a grid, a bright spot that moves), saved as PNGs and opened."""
+    import numpy as np
     os.makedirs(SRC, exist_ok=True)
-    held = {n: list(getattr(bpy.app.handlers, n)) for n in viewer_fx.RENDER_HANDLERS}
-    for n in held:                                         # made as files on disk, not as renders the viewer follows
-        getattr(bpy.app.handlers, n).clear()
+    w, h = 960, 540
+    y, x = np.mgrid[0:h, 0:w]
     for f in (1, 2, 3):
-        sc.frame_set(f)
-        sc.render.filepath = os.path.join(SRC, f"shot_{f:04d}.png")
-        bpy.ops.render.render(write_still=True)
-    for n, fns in held.items():
-        getattr(bpy.app.handlers, n).extend(fns)
+        a = np.zeros((h, w, 4), np.float32)
+        a[..., :3] = (np.floor(x / (w / 8)) / 7.0)[..., None] * 0.8          # eight gray steps
+        a[..., 0] *= 0.9
+        a[(y % 60 < 2) | (x % 60 < 2), :3] = 1.0                            # a grid of hard white lines
+        cx, cy = 300 + 150 * f, 300
+        a[(x - cx) ** 2 + (y - cy) ** 2 < 40 ** 2, :3] = (1.0, 0.85, 0.6)  # the bright spot (blooms)
+        a[..., 3] = 1.0
+        img = bpy.data.images.new(".card", w, h, alpha=True)
+        img.pixels.foreach_set(a.ravel())
+        img.filepath_raw, img.file_format = os.path.join(SRC, f"shot_{f:04d}.png"), "PNG"
+        img.save()
+        bpy.data.images.remove(img)
     sums.update({p: md5(os.path.join(SRC, p)) for p in os.listdir(SRC)})
     with bpy.context.temp_override(window=win()):
         bpy.ops.blenda4d.render_viewer()
@@ -140,8 +138,8 @@ def saved_check():
 
 W = [lambda: None] * 3
 PLAN.pop()
-PLAN += [make_frames] + W + [open_seq] + W + [lambda: setattr(S, "tab_side", "Effects"), lambda: viewer.redraw()] + W
-PLAN += [lambda: shot("fx_tab"), lambda: click(lambda a: a == ("fxflag", "on"), "Enable Effects"),
+PLAN += [make_frames] + W + [open_seq] + W + [lambda: setattr(S, "tab_side", "Color"), lambda: viewer.redraw()] + W
+PLAN += [lambda: shot("fx_tab"), lambda: click(lambda a: a == ("fxflag", "on"), "Enable Color Correction"),
          lambda: drag("temp", 0.8), lambda: drag("contrast", 0.65), lambda: drag("sat", 0.6)] + W
 PLAN += [lambda: click(lambda a: a == ("fxflag", "vignette"), "Vignette"), lambda: click(lambda a: a == ("fxflag", "bloom"), "Bloom")] + W
 PLAN += [lambda: (print("B4D FX settings", {k: v for k, v in S.fx.items() if v != viewer_fx.DEFAULTS[k]}, flush=True),
@@ -152,4 +150,37 @@ PLAN += [lambda: scroll(6)] + W + [lambda: (check(S.fx_scroll > 0, "the tab scro
          lambda: click(lambda a: a == ("cmd", "FX_SAVE"), "Save Graded Copy")] + W * 3
 PLAN += [saved_check, lambda: shot("fx_saved"), lambda: viewer.show(S.seqs[0], 1)] + W + [
     lambda: (check(look_shown(), "back on the original, the look is shown again"), shot("fx_original"))]
+MOVIE = os.path.join(OUT, "movie", "clip.mp4")
+
+
+def make_movie():
+    """A 24-frame movie from the three frames, opened in the viewer."""
+    os.makedirs(os.path.dirname(MOVIE), exist_ok=True)
+    frames = [os.path.join(SRC, f"shot_{f:04d}.png") for f in (1, 2, 3) for _ in range(8)]
+    tmp = os.path.join(OUT, "movie_src")
+    os.makedirs(tmp, exist_ok=True)
+    import shutil
+    for i, f in enumerate(frames):
+        shutil.copy(f, os.path.join(tmp, f"m_{i + 1:04d}.png"))
+    viewer_fx.encode([os.path.join(tmp, f"m_{i + 1:04d}.png") for i in range(24)], 24.0, (960, 540), None, MOVIE)
+    sums["movie"] = md5(MOVIE)
+    viewer.add_file(MOVIE)
+    check(len(S.seq.frames) == 24 and viewer_fx.is_movie(S.seq.frames[0].path), "the movie is in History")
+    viewer.show(S.seq, 12)
+
+
+def movie_saved():
+    q = S.seq
+    out = os.path.join(os.path.dirname(MOVIE), "clip graded.mp4")
+    print("B4D FX movie:", S.fx_note, flush=True)
+    check(os.path.exists(out) and q.graded and q.frames[0].path == out and len(q.frames) == 24, "the graded movie is beside it and in History")
+    check(md5(MOVIE) == sums["movie"], "the original movie is untouched")
+    img = bpy.data.images.load(out)
+    check(img.source == "MOVIE" and img.frame_duration == 24 and tuple(img.size) == (960, 540), "it has every frame at full size")
+    bpy.data.images.remove(img)
+    check(not [d for d in os.listdir(os.path.dirname(MOVIE)) if d not in ("clip.mp4", "clip graded.mp4")], "nothing else is left beside it")
+
+
+PLAN += [make_movie] + W * 2 + [lambda: (check(look_shown(), "a movie frame shows the look"), shot("fx_movie"))]
+PLAN += [lambda: click(lambda a: a == ("cmd", "FX_SAVE"), "Save Graded Copy for the movie")] + W * 6 + [movie_saved, lambda: shot("fx_movie_saved")]
 PLAN += [lambda: open(os.path.join(OUT, "done.txt"), "w").write("ok"), lambda: bpy.ops.wm.quit_blender()]

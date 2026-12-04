@@ -461,7 +461,7 @@ def refresh():
         show(S.seq, S.index)
 
 
-# --- Effects: the look put on finished frames (viewer_fx.py) ------------------------------------------------------------
+# --- the Color tab: the look put on finished frames (viewer_fx.py) ------------------------------------------------------------
 _fx = {"key": None, "want": None, "path": ""}
 
 
@@ -472,14 +472,14 @@ def _fx_key(frame):
 def _fx_preview(frame):
     """The picture with the look on it. Making it takes a moment, so it is made from a timer: while a slider moves the
     last one stays up, and only the newest settings are made."""
-    if not frame.path or frame.path.lower().endswith(MOVIES) or not os.path.exists(frame.path):
+    if not frame.path or not os.path.exists(frame.path):
         return False
     key = _fx_key(frame)
     if _fx["key"] == key:
         _fx_put(False)
         return True
-    if _fx["key"] is None or _fx["key"][0] != frame.path:     # another frame: the original until its look is ready
-        sp = _space()
+    if (_fx["key"] is None or _fx["key"][0] != frame.path) and not FX.is_movie(frame.path):
+        sp = _space()                                    # another file: the original until its look is ready
         if sp is not None:
             sp.image = _image_of(frame)
     _fx["want"] = (frame, key)
@@ -496,10 +496,10 @@ def _fx_tick():
     if current() is not frame:
         return None
     path = FX.preview_path(frame.path)
-    try:
-        FX.grade(dict(S.fx), [frame.path], [path], [frame.number])
+    try:                                                 # a movie's frame: its place in the movie
+        FX.grade(dict(S.fx), [frame.path], [path], [frame.number], [S.seq.frames.index(frame) + 1])
     except Exception as e:                               # the original stays up; the reason goes to the tab
-        S.fx_note = f"Could not show the effects: {e}"
+        S.fx_note = f"Could not show the color correction: {e}"
         print("Blenda 4D: Effects preview", e)
         redraw()
         return None
@@ -551,27 +551,33 @@ def fx_reset():
 def fx_can_save():
     q = S.seq
     return (q is not None and not S.rendering and S.fx_job is None and FX.changed(S.fx) and not q.graded
-            and any(f.state == "done" and f.path and os.path.exists(f.path) and not f.path.lower().endswith(MOVIES)
-                    for f in q.frames))
+            and any(f.state == "done" and f.path and os.path.exists(f.path) for f in q.frames))
 
 
 def fx_save():
-    """Every frame of the picked render, still or sequence, through the look into a new folder beside it, then into
-    History as a render of its own. The originals are not touched. One frame at a time, so Blender keeps answering."""
+    """Every frame of the picked render through the look, then into History as a render of its own. A still or a
+    sequence goes into a new folder beside it; a movie becomes '<name> graded.mp4' beside it, with its sound. The
+    originals are not touched. A few frames at a time, so Blender keeps answering."""
     if not fx_can_save():
         return
     q = S.seq
-    frames = [f for f in q.frames if f.state == "done" and f.path and os.path.exists(f.path)
-              and not f.path.lower().endswith(MOVIES)]
-    folder = FX.graded_folder(q.folder or os.path.dirname(frames[0].path), q.name)
-    try:
-        os.makedirs(folder)
-    except OSError as e:
-        S.fx_note = f"Could not make the folder: {e}"
-        return redraw()
-    out = Seq(f"{q.name} graded", folder, q.fps)
+    frames = [f for f in q.frames if f.state == "done" and f.path and os.path.exists(f.path)]
+    movie = FX.is_movie(frames[0].path)
+    if movie:                                            # its frames are graded into a folder of our own first
+        folder = tempfile.mkdtemp(prefix="blenda_look_")
+        todo = [(f, i + 1, os.path.join(folder, f"frame_{i + 1:06d}.png")) for i, f in enumerate(q.frames) if f in frames]
+    else:
+        folder = FX.graded_folder(q.folder or os.path.dirname(frames[0].path), q.name)
+        try:
+            os.makedirs(folder)
+        except OSError as e:
+            S.fx_note = f"Could not make the folder: {e}"
+            return redraw()
+        todo = [(f, None, FX.graded_name(f.path, folder)) for f in frames]
+    out = Seq(f"{q.name} graded", os.path.dirname(frames[0].path) if movie else folder, q.fps)
     out.graded, out.kept = True, True
-    S.fx_job = {"todo": frames, "done": 0, "seq": out, "fx": dict(S.fx), "folder": folder}
+    S.fx_job = {"todo": todo, "done": 0, "seq": out, "fx": dict(S.fx), "folder": folder,
+                "movie": frames[0].path if movie else None, "made": []}
     S.fx_note = f"Grading 0 of {len(frames)}"
     bpy.app.timers.register(_fx_save_tick, first_interval=0.01)
     redraw()
@@ -588,31 +594,73 @@ def _fx_save_tick():
         return None
     if job.get("cancel") or not job["todo"]:
         return _fx_save_end(job)
-    f = job["todo"].pop(0)
-    dst = FX.graded_name(f.path, job["folder"])
-    try:
-        FX.grade(job["fx"], [f.path], [dst], [f.number])
+    chunk, job["todo"] = job["todo"][:6 if job["movie"] else 1], job["todo"][6 if job["movie"] else 1:]
+    try:                                                 # a movie is read once for a few of its frames
+        FX.grade(job["fx"], [f.path for f, _p, _d in chunk], [d for _f, _p, d in chunk], [f.number for f, _p, _d in chunk],
+                 [p for _f, p, _d in chunk] if job["movie"] else None)
     except Exception as e:
-        S.fx_note = f"Stopped at frame {f.number}: {e}"
+        S.fx_note = f"Stopped at frame {chunk[0][0].number}: {e}"
         job["todo"].clear()
         return _fx_save_end(job, failed=True)
-    g = Frame(f.number)
-    g.path, g.state, g.saved, g.size, g.seconds = dst, "done", True, f.size, f.seconds
-    job["seq"].frames.append(g)
-    job["done"] += 1
+    for f, _p, dst in chunk:
+        g = Frame(f.number)
+        g.path, g.state, g.saved, g.size, g.seconds = dst, "done", True, f.size, f.seconds
+        job["seq"].frames.append(g)
+        job["made"].append(dst)
+    job["done"] += len(chunk)
     total = job["done"] + len(job["todo"])
-    S.fx_note = f"Grading {job['done']} of {total}"
+    S.fx_note = f"Grading {job['done']} of {total}" + (" (then the movie is made)" if job["movie"] else "")
     redraw()
     return 0.001
+
+
+def _movie_rate(path, fallback):
+    """A movie's own frame rate (a movie clip knows it; an image does not)."""
+    try:
+        clip = bpy.data.movieclips.load(path, check_existing=False)
+    except RuntimeError:
+        return fallback
+    try:
+        return clip.fps or fallback
+    finally:
+        bpy.data.movieclips.remove(clip)
 
 
 def _fx_save_end(job, failed=False):
     S.fx_job = None
     seq = job["seq"]
+    if job["movie"]:                                     # the graded frames become one movie, with the sound
+        whole = not failed and not job.get("cancel") and seq.frames
+        if whole:
+            S.fx_note = "Making the movie..."
+            redraw()
+            try:
+                size = bpy.data.images.load(job["made"][0], check_existing=False)
+                w_h = tuple(size.size)
+                bpy.data.images.remove(size)
+                out = FX.encode(job["made"], _movie_rate(job["movie"], seq.fps), w_h, job["movie"], FX.graded_movie(job["movie"]))
+                for f in seq.frames:
+                    f.path = out
+                job["folder"] = out
+            except Exception as e:
+                S.fx_note, whole = f"Could not make the movie: {e}", False
+        for path in job["made"]:                         # the frames were only on the way to the movie
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        try:
+            os.rmdir(job["folder"] if not whole else os.path.dirname(job["made"][0]))
+        except OSError:
+            pass
+        if not whole:
+            seq.frames.clear()
+            failed = failed or bool(S.fx_note.startswith("Could not"))
     if seq.frames:
         S.seqs.append(seq)
         if not failed:
-            S.fx_note = f"Saved {len(seq.frames)} graded frame{'s' if len(seq.frames) > 1 else ''} to {job['folder']}"
+            S.fx_note = (f"Saved the graded movie as {job['folder']}" if job["movie"] else
+                         f"Saved {len(seq.frames)} graded frame{'s' if len(seq.frames) > 1 else ''} to {job['folder']}")
         S.lo, S.hi = seq.frames[0].number, seq.frames[-1].number
         show(seq, 0)
         bpy.app.timers.register(_thumbs, first_interval=0.1)

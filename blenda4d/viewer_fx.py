@@ -1,4 +1,5 @@
-"""The Render Viewer's Effects: color correction and lens effects on finished renders, a still or a whole sequence.
+"""The Render Viewer's Color tab: color correction on finished renders, a still or a whole sequence, and a few lens
+effects on top.
 
 Everything is Blender's own compositor. The settings build a compositor node group, "Blenda Look", kept in the file,
 so plain Blender opens and edits it like any other. Frames are put through it by a small scene that only composites:
@@ -248,42 +249,62 @@ def _format(post, path, deep):
     return {"OPEN_EXR": ".exr", "JPEG": ".jpg", "TIFF": ".tif"}.get(r.file_format, ".png")
 
 
-def grade(fx, sources, outputs, numbers, progress=None):
-    """Put each source frame through the look and write it where outputs says. Render handlers (the viewer's own, the
-    sky's, the render settings') are held back meanwhile, so this is never mistaken for a real render."""
+MOVIES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".ogv", ".mpg", ".mpeg", ".m4v")
+
+
+def is_movie(path):
+    return path.lower().endswith(MOVIES)
+
+
+class _Held:
+    """Render handlers (the viewer's own, the sky's, the render settings') held back while a pass runs, so it is never
+    mistaken for a real render."""
+    def __enter__(self):
+        self.held = {name: list(getattr(bpy.app.handlers, name)) for name in RENDER_HANDLERS}
+        for name in RENDER_HANDLERS:
+            getattr(bpy.app.handlers, name).clear()
+
+    def __exit__(self, *_a):
+        for name, fns in self.held.items():
+            h = getattr(bpy.app.handlers, name)
+            h.clear()
+            h.extend(fns)
+
+
+def grade(fx, sources, outputs, numbers, positions=None):
+    """Put each source frame through the look and write it where outputs says. A movie's frame is picked by its
+    position in the movie (positions, from 1); a source used again is read once."""
     scene = bpy.context.scene
     display_referred = not sources[0].lower().endswith(".exr")
     ng = build(fx)
     post = _scene(display_referred, scene)
-    held = {name: list(getattr(bpy.app.handlers, name)) for name in RENDER_HANDLERS}
-    for name in RENDER_HANDLERS:
-        getattr(bpy.app.handlers, name).clear()
-    made = []
+    images, made = {}, []
     try:
-        for i, (src, dst, number) in enumerate(zip(sources, outputs, numbers)):
-            img = bpy.data.images.load(src, check_existing=False)
-            img.name = ".viewer look source"
-            deep = img.is_float                          # a 16-bit PNG or TIFF stays 16-bit
-            try:
+        with _Held():
+            for i, (src, dst, number) in enumerate(zip(sources, outputs, numbers)):
+                img = images.get(src)
+                if img is None:
+                    img = images[src] = bpy.data.images.load(src, check_existing=False)
+                    img.name = ".viewer look source"
+                movie = img.source == "MOVIE"
                 if fx["grain"]:
                     ng = build(fx, number)
-                post.compositing_node_group = _wrapper(ng, img)
-                post.frame_current = number
+                top = _wrapper(ng, img)
+                post.frame_current = now = scene.frame_current
+                if movie:                                # the movie starts at the frame the scene is on, offset to
+                    node = next(n for n in top.nodes if n.bl_idname == "CompositorNodeImage")   # the one wanted
+                    node.frame_duration, node.frame_start = max(1, img.frame_duration), now
+                    node.frame_offset, node.use_auto_refresh = (positions[i] if positions else number) - 1, True
+                post.compositing_node_group = top
                 post.render.resolution_x, post.render.resolution_y = img.size
-                _format(post, dst, deep)
+                _format(post, dst, img.is_float)         # a 16-bit PNG or TIFF stays 16-bit
                 post.render.filepath = dst
                 post.render.use_file_extension = False
                 bpy.ops.render.render(write_still=True, scene=post.name)
                 made.append(dst)
-            finally:
-                bpy.data.images.remove(img)
-            if progress is not None and progress(i + 1, len(sources)) is False:
-                break
     finally:
-        for name, fns in held.items():
-            h = getattr(bpy.app.handlers, name)
-            h.clear()
-            h.extend(fns)
+        for img in images.values():
+            bpy.data.images.remove(img)
         top = bpy.data.node_groups.get(".Blenda Look Pass")
         if top is not None:
             bpy.data.node_groups.remove(top)
@@ -293,8 +314,55 @@ def grade(fx, sources, outputs, numbers, progress=None):
     return made
 
 
+def encode(frames, fps, size, sound, out):
+    """Graded frames back into a movie (H.264 MP4), with the original movie's sound when it has one."""
+    enc = bpy.data.scenes.new(".Blenda Look Movie")
+    try:
+        r = enc.render
+        r.resolution_x, r.resolution_y, r.resolution_percentage = size[0], size[1], 100
+        whole = round(fps)
+        r.fps, r.fps_base = (whole, 1.0) if abs(fps - whole) < 1e-3 else (round(fps * 1.001), 1.001)
+        r.use_compositing, r.use_sequencer = False, True
+        enc.view_settings.view_transform, enc.view_settings.look = "Standard", "None"
+        enc.frame_start, enc.frame_end = 1, len(frames)
+        se = enc.sequence_editor_create()
+        strip = se.strips.new_image("graded", frames[0], 1, 1)
+        for f in frames[1:]:
+            strip.elements.append(os.path.basename(f))
+        audio = False
+        if sound:
+            try:
+                se.strips.new_sound("sound", sound, 2, 1)
+                audio = True
+            except (RuntimeError, TypeError):           # a movie without sound
+                pass
+        im = r.image_settings
+        im.media_type = "VIDEO"
+        ff = r.ffmpeg
+        ff.format, ff.codec, ff.constant_rate_factor, ff.ffmpeg_preset = "MPEG4", "H264", "HIGH", "GOOD"
+        ff.audio_codec = "AAC" if audio else "NONE"
+        if audio:
+            ff.audio_bitrate = 256
+        r.filepath, r.use_file_extension = out, False
+        with _Held():
+            bpy.ops.render.render(animation=True, scene=enc.name)
+    finally:
+        bpy.data.scenes.remove(enc)
+    return out
+
+
+def graded_movie(src):
+    """'<name> graded.mp4' beside the movie, never a file that is there already."""
+    folder, name = os.path.split(src)
+    base = os.path.join(folder, f"{os.path.splitext(name)[0]} graded")
+    path, n = base + ".mp4", 2
+    while os.path.exists(path):
+        path, n = f"{base} {n}.mp4", n + 1
+    return path
+
+
 def preview_path(src):
-    ext = ".exr" if src.lower().endswith(".exr") else ".png"
+    ext = ".exr" if src.lower().endswith(".exr") else ".png"            # a movie's frame is shown as a PNG
     return os.path.join(tempfile.gettempdir(), f"blenda_look_preview{ext}")
 
 
