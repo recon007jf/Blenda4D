@@ -102,6 +102,7 @@ CAMERA_TITLES = {}
 AM_SUBJECTS = {}             # "TAG" -> fn(layout, context, ob) -> True when it drew the page (wm.b4d_am_subject "TAG:...")
 OM_TAG_PICK = []             # [fn(layout, ob, tag key, icon)]: a menu-made tag as a button that shows its page
 OM_DROP = []                 # [fn(context, objects, event) -> True]: a drag out of the Object Manager let go elsewhere
+OM_OVER = []                 # [fn(context, event) -> True]: a drag out of the Object Manager is over a place that takes it
 OM_TAG_BUTTON = []           # [fn(layout, ob, slot_index, material)]: draws a material swatch as a clickable tag
 _clicks = ["", 0.0]          # last Object Manager click: row name, time (two on one row = rename)
 _renamed = [0.0]
@@ -725,11 +726,15 @@ class BLENDA4D_OT_om_drag(bpy.types.Operator):
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             t = self._gap(context, event) or self._target(context, event)
             _drag_mouse[:] = [event.mouse_x - self.region.x, event.mouse_y - self.region.y]
-            if t != wm.b4d_om_drop:
-                context.window.cursor_modal_set("STOP" if t in ("SELF", "") else "DEFAULT")
+            out = any(f(context, event) for f in OM_OVER)                      # outside, over a place that takes it
+            if out:
+                t = ""                                                         # no row lights up meanwhile
+            if t != wm.b4d_om_drop or out != getattr(self, "_out", False):
+                self._out = out
+                context.window.cursor_modal_set("DEFAULT" if out or t not in ("SELF", "") else "STOP")
                 wm.b4d_om_drop = t
             self.region.tag_redraw()
-            return {"RUNNING_MODAL"}
+            return {"PASS_THROUGH"} if out else {"RUNNING_MODAL"}            # that place sees the pointer (its field lights up)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
             self._end(context)
             if any(f(context, self.objs, event) for f in OM_DROP):     # let go over a tag's page: fills its object field
