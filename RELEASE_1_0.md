@@ -60,3 +60,6 @@ The features have to be ready early so the video gets time. Joseph approves the 
 - About Dec 11-12: first full cut, sent to Joseph in OpenFilm for timed notes
 - Dec 13-15: notes fixed, final cut; YouTube listing, site and Discord copy staged
 - Publish with 1.0 on Dec 25, only on his typed go
+
+## Held for 1.0 (Joseph, Dec 4)
+- Tags menu icon fix for Blender 5.2: committed on modern-ui (1d24ee8) and main (7fad2d7); no 0.1.58.x patch release, it ships with 1.0.
