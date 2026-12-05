@@ -40,14 +40,14 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 |---|---|---|
 | nothing-hidden | 2nd modifier tags (Dec 4), Drivers tag (Dec 5), plain-Blender collections (Dec 6; look needs Joseph) | Sun Dec 6 |
 | volume-builder | ALL done Dec 4: core f428b0e, folders f4707b0, field masks bf2f74c | done Dec 4 |
-| particles | batch 2 done Dec 4 (b109269); 9 Looks + thumbnails Dec 4 ~7 PM; tuning Sat Dec 5; Pyro/Liquid versions 1 day after dynamics lands them | Sat Dec 5 (+Pyro/Liquid) |
-| dynamics | Connector done (a21f554); Pyro base 1729443; Pyro to docs/SMOKE_FIRE_PLAN.md Dec 5 late; Liquids C4D-style Dec 6; Rope Dec 8; Target Length Dec 9; cloth-rigid coupling Dec 10 | Thu Dec 10 |
+| particles | batch 2 done Dec 4 (b109269); 9 Looks + thumbnails Dec 4 ~7 PM; tuning Sat Dec 5; Smoke & Fire / Liquid versions 1 day after dynamics lands them | Sat Dec 5 (+Smoke & Fire / Liquid) |
+| dynamics | Connector done (a21f554); Smoke & Fire done (0eb212a, renamed 7a1ea10); Liquids C4D-style Dec 6; Rope Dec 8; Target Length Dec 9; cloth-rigid coupling Dec 10 | Thu Dec 10 |
 | modern-ui | customization done (palettes_ui 21/21, layout_arrange_ui 19/19); regression today, again after freeze | Fri Dec 4 |
 | tags-1-0 | nothing: approved list done and committed | done Dec 4 |
 
 Joseph (Dec 4): "no lets not leave any thing out". All extras are IN 1.0:
-- dynamics: Pyro (Mantaflow smoke/fire), Liquids (FLIP), best-possible two-way cloth-rigid coupling (measured, honest result)
-- particles: Pyro / Liquid versions of the smoke, steam, explosion and water presets and Looks (on dynamics' Pyro/Liquids)
+- dynamics: Smoke & Fire and Liquids (Blender's Fluid), best-possible two-way cloth-rigid coupling (measured, honest result)
+- particles: Smoke & Fire / Liquid versions of the smoke, steam, explosion and water presets and Looks (on dynamics' Fluid work)
 - volume-builder: folders in the Shaper's Objects list, field masks on filters
 - nothing-hidden: a second Boolean / Delta Mush / Point Cache as its own tag (agreed with tags-1-0), drivers, plain-Blender collections
 New dates: waiting for each owner's report.
