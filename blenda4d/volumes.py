@@ -58,6 +58,17 @@ def layers_of(shaper):
     return vn._flat(tree_of(shaper))
 
 
+def _picked_get(self):
+    sh = shaper_above(self)
+    return sh is not None and sh.b4d_vs_pick == self.name
+
+
+def _picked_set(self, value):
+    sh = shaper_above(self)
+    if sh is not None and value:
+        sh.b4d_vs_pick = self.name
+
+
 def shaper_above(ob):
     """The Volume Shaper an object is in, through any folders; None outside one."""
     p = ob.parent if ob is not None else None
@@ -146,7 +157,7 @@ def _enum(prop, name, items, desc=""):
                                   **_proxy(prop, 0, items))
 
 
-PROPS = tuple(SOCKETS) + ("b4d_vs_pick", "b4d_vs_show_inputs", "b4d_vc_color")
+PROPS = tuple(SOCKETS) + ("b4d_vs_pick", "b4d_vs_show_inputs", "b4d_vc_color", "b4d_vc_picked")
 
 
 def _props():
@@ -178,6 +189,8 @@ def _props():
     O.b4d_vc_color = P.FloatVectorProperty(name="Color", subtype="COLOR", size=3, get=lambda self: vn.color_of(self),
                                            description="The object's colour in the Skin: its material's Base Color, or its "
                                                        "Display Color without a material")
+    O.b4d_vc_picked = P.BoolProperty(name="Picked", get=_picked_get, set=_picked_set,
+                                     description="Show this object's volume settings below the list")
     O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", min=0.0, soft_max=200.0, precision=1, **_proxy("b4d_vc_radius", 0.0),
                                       description="How far (cm) the blend reaches where this object meets the volume above it: 0 is a hard edge")
     O.b4d_vc_point_radius = P.FloatProperty(name="Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_point_radius", 10.0),
@@ -607,13 +620,37 @@ MODE_TIPS = {"ADD": "Adds: joins the object to the shape (Mode Add)",
              "INTERSECT": "Overlap: keeps only where the object and the shape overlap (Mode Intersect)"}
 
 
+_MENU_FOR = [""]       # the object the Mode menu is open for: kept here, since a menu redraws without the row's context
+
+
+class BLENDA4D_OT_vol_mode_menu(bpy.types.Operator):
+    """What this object does to the shape: click to pick Adds, Cuts or Overlap"""
+    bl_idname = "blenda4d.vol_mode_menu"
+    bl_label = "Does"
+    bl_options = {"INTERNAL"}
+    name: bpy.props.StringProperty()
+
+    @classmethod
+    def description(cls, context, properties):
+        o = bpy.data.objects.get(properties.name)
+        return MODE_TIPS.get(o.b4d_vc_mode if o else "", "") + ". Click to pick Adds, Cuts or Overlap"
+
+    def invoke(self, context, event):
+        _MENU_FOR[0] = self.name
+        bpy.ops.wm.call_menu(name="BLENDA4D_MT_vol_mode")
+        return {"FINISHED"}
+
+    def execute(self, context):
+        return self.invoke(context, None)
+
+
 class BLENDA4D_MT_vol_mode(bpy.types.Menu):
     """Mode: what the object does to the shape"""
     bl_idname = "BLENDA4D_MT_vol_mode"
     bl_label = "Does"
 
     def draw(self, context):
-        o = getattr(context, "b4d_vol_obj", None)
+        o = bpy.data.objects.get(_MENU_FOR[0])
         if o is None:
             return
         for m in ("ADD", "SUBTRACT", "INTERSECT"):
@@ -754,6 +791,9 @@ def page_shaper(col, ob):
         if not fog:
             hr.label(text="Melts in by")
 
+    from . import style
+    plain = style.chosen() == "MODERN"
+
     def rows(parent, depth):
         for o in kids_of(parent):
             ik = vn.input_kind(o)
@@ -773,10 +813,7 @@ def page_shaper(col, ob):
                 nm.alignment = "LEFT"
                 for _d in range(depth):
                     nm.label(text="", icon="BLANK1")
-                if ob.b4d_vs_pick != o.name:            # a plain name in full-brightness text (grey means off)
-                    nm.emboss = "PULLDOWN_MENU"
-                op = nm.operator("blenda4d.vol_pick", text=short_name(o.name))
-                op.owner, op.name = ob.name, o.name
+                nm.prop(o, "b4d_vc_picked", text=short_name(o.name), toggle=True, emboss=plain or ob.b4d_vs_pick == o.name)
                 sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
                 continue
             eye = r.row(align=True)
@@ -795,19 +832,18 @@ def page_shaper(col, ob):
             nm.alignment = "LEFT"                       # names read from the left edge, like the Object Manager
             for _d in range(depth):                     # inside a folder: the name indented under it, the columns stay
                 nm.label(text="", icon="BLANK1")
-            if ob.b4d_vs_pick != o.name:            # a plain name in full-brightness text (grey means off)
-                nm.emboss = "PULLDOWN_MENU"
-            op = nm.operator("blenda4d.vol_pick", text=short_name(o.name))
-            op.owner, op.name = ob.name, o.name
+            # the name in full-brightness text (grey means off), a pill only on the picked one; a click picks it.
+            # Modern's toggles have no fill until pressed, so they draw as plain bright names; Classic's toggles are
+            # boxed, so there only the picked name is embossed
+            nm.prop(o, "b4d_vc_picked", text=short_name(o.name), toggle=True, emboss=plain or ob.b4d_vs_pick == o.name)
             rest = sp.row(align=True)
             mode = o.b4d_vc_mode
             pill = rest.row(align=True)                 # the current Mode only, in its own colour; a click moves on
             pill.ui_units_x = PILL_W                    # narrow and fixed: the slider gets the rest
             pill.alignment = "LEFT"
             iv = _mode_icon(mode)                       # the row's own Mode only, as its icon; the word is in the tooltip
-            pill.context_pointer_set("b4d_vol_obj", o)  # a click opens the three to pick from
-            pill.emboss = "NONE"
-            pill.menu("BLENDA4D_MT_vol_mode", text="", **({"icon_value": iv} if iv else {"icon": "DOT"}))
+            pill.operator("blenda4d.vol_mode_menu", text="", emboss=False,  # a click opens the three to pick from
+                          **({"icon_value": iv} if iv else {"icon": "DOT"})).name = o.name
             if not fog:
                 rr = rest.row(align=True)
                 rr.prop(o, "b4d_vc_radius", text="", slider=True)
@@ -1048,7 +1084,7 @@ def make_editable(context, ob):
 
 
 def register():
-    for c in (BLENDA4D_OT_vol_mode_next, BLENDA4D_MT_vol_mode, BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
+    for c in (BLENDA4D_OT_vol_mode_next, BLENDA4D_OT_vol_mode_menu, BLENDA4D_MT_vol_mode, BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
               BLENDA4D_MT_vol_field_add):
         bpy.utils.register_class(c)
     from . import managers
@@ -1091,6 +1127,6 @@ def unregister():
     if _om_drop in managers.OM_DROP:
         managers.OM_DROP.remove(_om_drop)
     for c in (BLENDA4D_MT_vol_field_add, BLENDA4D_OT_vol_field, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter,
-              BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_mode_next, BLENDA4D_MT_vol_mode):
+              BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_mode_next, BLENDA4D_OT_vol_mode_menu, BLENDA4D_MT_vol_mode):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)
