@@ -195,7 +195,17 @@ def _setup(context, ob, preset):
     finally:
         ob.select_set(True)
     guard_all()
+    _fit_shell(ob)
     return domain_of(ob, context.scene)
+
+
+def _fit_shell(ob):
+    """The emitting shell no thicker than a quarter of the object: the set-ups' 30 cm shell round a 10 cm torch
+    head made a flame ball as wide as a person."""
+    s = settings(ob)
+    size = max(ob.dimensions) if ob.type == "MESH" else 0.0
+    if s is not None and size > 0.0 and hasattr(s, "mesh_emission_distance"):
+        s.mesh_emission_distance = min(s.mesh_emission_distance, 0.25 * size)
 
 
 def add(context, ob, key):
@@ -241,7 +251,8 @@ def apply_preset(context, ob, pid):
         remove(context, ob, "FLUID_FLOW")
     d = _setup(context, ob, PRESETS.get(pid, "FIRE"))
     if d is not None and pid == "fire_rocket_launch":
-        ob.fumaris.velocity = (0.0, 0.0, -8.0)       # exhaust blasts down and rolls along the ground
+        f = ob.fumaris                                # exhaust blasts down, thick with smoke, and rolls along the ground
+        f.velocity, f.emitter_smoke, f.emitter_fuel = (0.0, 0.0, -8.0), 1.0, 3.0
     ob["b4d_fluid_preset"] = pid
     return d
 
