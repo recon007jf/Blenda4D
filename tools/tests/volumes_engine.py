@@ -719,8 +719,43 @@ def test_colors():
         check(has and np.allclose(_near(v, col, (1.6, 0, 0)), (0, 0, 1), atol=0.02), "a Shaper on its own shows the colours")
 
 
+def test_inputs_shown():
+    """An input or a Shaper clicked while hidden is shown, selected (its row highlighted) and kept out of the camera:
+    the Rendered viewport ignores Display As."""
+    clear()
+    c = prim("cube", {"cube.size": (200.0, 200.0, 200.0)})
+    k = prim("cylinder", {"cylinder.radius": 20.0, "cylinder.height": 300.0}, loc=(0, 0, 0.5))
+    deselect()
+    for o in (c, k):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = c
+    skin = volumes.create(bpy.context, volumes.SKIN)
+    sh = volumes.shaper_of(skin)
+    deselect()
+    bpy.context.view_layer.objects.active = skin
+    refresh()
+    check(k.hide_get() and not k.visible_camera and not sh.visible_camera, "inputs and the Shaper are out of the camera")
+    for o in (k, sh):
+        deselect()
+        try:
+            o.select_set(True)                              # refused: it is hidden
+        except RuntimeError:
+            pass
+        bpy.context.view_layer.objects.active = o
+        refresh()
+        check(not o.hide_get() and o.select_get() and not o.visible_camera,
+              f"{o.name} clicked while hidden: shown, selected, still out of the camera")
+    deselect()
+    bpy.context.view_layer.objects.active = skin
+    refresh()
+    check(k.hide_get(), "another object clicked: the input is hidden again")
+    managers.place([k], None)
+    refresh()
+    check(k.visible_camera and not k.hide_render, "out of the Shaper: the object is back in the camera and in renders")
+
+
 setup()
-for fn in (test_registered, test_colors, test_old_files, test_folders, test_field_masks, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
+for fn in (test_registered, test_colors, test_inputs_shown, test_old_files, test_folders, test_field_masks, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:

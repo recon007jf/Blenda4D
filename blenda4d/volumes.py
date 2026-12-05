@@ -346,14 +346,26 @@ def rebuild(ob):
 
 
 def _consume(ob, display, hide=False):
+    """An input (or a Shaper in a Skin): out of renders, a wire or bounds when shown. Camera visibility off as well:
+    the Rendered viewport ignores Display As and drew a shown input solid, and the Shaper's grids as a haze (Dec 5).
+    Shown because it was just clicked while hidden: selected now, which Blender refused while it was hidden."""
     if "b4d_vol_consumed" not in ob:
-        ob["b4d_vol_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render), "hidden": int(ob.hide_get())}
+        ob["b4d_vol_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render), "hidden": int(ob.hide_get()),
+                                  "camera": int(ob.visible_camera)}
     if ob.display_type != display:
         ob.display_type = display
     if not ob.hide_render:
         ob.hide_render = True
+    if ob.visible_camera:
+        ob.visible_camera = False
     if ob.hide_get() != hide:
         ob.hide_set(hide)
+        vl = getattr(bpy.context, "view_layer", None)
+        if not hide and vl is not None and vl.objects.active == ob and not ob.select_get():
+            try:
+                ob.select_set(True)
+            except RuntimeError:
+                pass
 
 
 def _release(ob):
@@ -365,6 +377,7 @@ def _release(ob):
     except (TypeError, AttributeError):
         display, render = "TEXTURED", False
     hidden = bool(was.get("hidden", 0)) if hasattr(was, "get") else False
+    camera = bool(was.get("camera", 1)) if hasattr(was, "get") else True
     del ob["b4d_vol_consumed"]
     if ob.hide_get() != hidden:
         ob.hide_set(hidden)
@@ -373,6 +386,7 @@ def _release(ob):
     except TypeError:
         ob.display_type = "TEXTURED"
     ob.hide_render = render
+    ob.visible_camera = camera
 
 
 _busy = [False]
