@@ -2505,6 +2505,7 @@ def _smoke_vent(context, root, name, r, density, temp, vort, dissolve, color, lo
     src = _fluid_source(context, root, name, _disc(r, 0.05), (0, 0, 0.025), "PYRO")
     from . import fluids
     f = fluids.flow(src)
+    f.flow_type = "SMOKE"                             # smoke only, whatever the tag's default
     f.density, f.temperature = density, temp
     f.smoke_color = color
     f.use_initial_velocity, f.velocity_coord = True, (0.0, 0.0, 1.0)

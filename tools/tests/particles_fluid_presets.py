@@ -108,6 +108,8 @@ def gas_checks():
     fresh()
     root, out = make("sim_steam")
     common("sim_steam", root, out)
+    from blenda4d import fluids, particles_presets as presets
+    check(fluids.flow(presets.part(root, "source")).flow_type == "SMOKE", "steam: smoke only, no flames")
     play(30)
     tot, fl, zc, top = gas(out)
     check(tot > 0.2 and zc > 0.1, f"steam: rises off the surface (centre {zc:.2f} m)")
