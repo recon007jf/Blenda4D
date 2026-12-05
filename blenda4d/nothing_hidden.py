@@ -35,8 +35,9 @@ ORDER = 2e9                          # rows under an object come after its own c
 GENERATE = {"ARRAY", "BOOLEAN", "BUILD", "DECIMATE", "EDGE_SPLIT", "NODES", "MASK", "MIRROR", "MESH_TO_VOLUME",
             "REMESH", "SCREW", "SKIN", "SOLIDIFY", "SUBSURF", "TRIANGULATE", "VOLUME_TO_MESH", "WELD", "WIREFRAME",
             "OCEAN", "EXPLODE", "PARTICLE_INSTANCE"}
-# shown another way already: Bevel rows (bevel.py), the Cloth, Cloth Collider and Sculpt tags (om_menu.py)
-ELSEWHERE = {"BEVEL", "CLOTH", "COLLISION", "MULTIRES"}
+# shown another way already: Bevel rows (bevel.py), the Cloth, Cloth Collider and Sculpt tags (om_menu.py), the Fluid
+# Flow / Fluid Effector tags and the Fluid Domain object (fluids.py; Joseph Dec 4: the emitter is a tag on its object)
+ELSEWHERE = {"BEVEL", "CLOTH", "COLLISION", "MULTIRES", "FLUID"}
 NAMES = {"SUBSURF": "Subdivision Surface", "MIRROR": "Symmetry", "ARRAY": "Array", "BOOLEAN": "Boole",
          "SOLIDIFY": "Extrude", "SCREW": "Lathe", "DECIMATE": "Reduce Polygons", "REMESH": "Remesh",
          "DISPLACE": "Displacer", "SMOOTH": "Smooth", "CORRECTIVE_SMOOTH": "Smooth", "LAPLACIANSMOOTH": "Smooth",
