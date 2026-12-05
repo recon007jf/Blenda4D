@@ -358,6 +358,10 @@ tab and its ≡ is there. Grab it to move that tab; right-click it to undock or 
   edge ... Let it float"; or right-click the menu and Undock): let go of a dragged ≡ or ⠿ away from every edge and
   outside its own panel and it floats as a window of its own (`grip._float`). Near an edge it docks as before. A group
   with tabs doesn't float (one floating window holds one manager). Test: `tools/tests/float_drag_ui.py`.
+- Floating, the same ≡ (or ⠿) moves its window, and dropped on an edge or a tab row of the main window docks it
+  there again (Joseph, 5 December 2026: "One ≡ handle does everything: float, move and re-dock"). The band shows in
+  the main window while you drag (`floatmove.py`). Blender can't move a window, so macOS moves it through Cocoa;
+  elsewhere the window stays put during the drag, and a drop on an edge still docks it.
 - Drag a page's ≡ (or the tab itself) along the tab row: over another tab's left half it goes in front, over its right
   half after (as Cinema 4D does). An upright line shows where. Drop it in the manager's lower part to split it off.
   The order is kept on the workspace (`b4d_tab_order`) and through a rebuild.

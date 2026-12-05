@@ -100,6 +100,65 @@ def drag(role, to):
     return [press, move, lambda: None, let_go]
 
 
+def fwin(name):
+    from blenda4d import floating
+    return floating.window_of(name)
+
+
+def float_drag(name, to):
+    """Steps: press on the floating window's own ≡, move so the pointer goes to screen point to() in steps (the window
+    follows it, so each step is given where the pointer is in the window as it is then), let go."""
+    def icon():
+        from blenda4d import grip, tabs
+        a = fwin(name).screen.areas[0]
+        r = next(r for r in a.regions if r.type == "WINDOW")
+        rs = tabs.tab_rects(r)
+        s = bpy.context.preferences.system.ui_scale
+        return int(r.x + grip._drawn.get(r.as_pointer(), 0) + 10 * s), int(r.y + rs[0][2] - 12 * s)
+
+    def press():
+        fw = fwin(name)
+        x, y = icon()
+        _k["fw"], _k["at"] = fw, (fw.x + x, fw.y + y)      # the pointer on the screen
+        _k["org"] = (fw.x, fw.y)
+        fw.event_simulate("MOUSEMOVE", "NOTHING", x=x, y=y)
+        fw.event_simulate("LEFTMOUSE", "PRESS", x=x, y=y)
+
+    def move():
+        # as the OS gives it: each event is where the pointer is in the window as it was after the move before (the
+        # window follows the pointer, so that is the press point plus this step's movement)
+        fw = _k["fw"]
+        sx0, sy0 = _k["at"]
+        px, py = sx0 - _k["org"][0], sy0 - _k["org"][1]
+        sx1, sy1 = _k["dest"] = to()
+        last = (sx0, sy0)
+        for i in range(1, 11):
+            sx, sy = sx0 + (sx1 - sx0) * i // 10, sy0 + (sy1 - sy0) * i // 10
+            fw.event_simulate("MOUSEMOVE", "NOTHING", x=int(px + sx - last[0]), y=int(py + sy - last[1]))
+            last = (sx, sy)
+        _k["rel"] = (px, py)
+
+    def let_go():
+        from blenda4d import floatmove
+        _k["band"] = floatmove._drag.get("hit")
+        px, py = _k["rel"]
+        _k["fw"].event_simulate("LEFTMOUSE", "RELEASE", x=int(px), y=int(py))
+    return [press, move, lambda: None, let_go]
+
+
+def on_screen(local):
+    """A point in the main window as a point on the screen."""
+    def go():
+        x, y = local()
+        return w().x + x, w().y + y
+    return go
+
+
+def right_edge():
+    v = view()
+    return v.x + v.width - 25, v.y + v.height // 2
+
+
 def middle():
     v = view()
     return v.x + v.width // 2, v.y + v.height // 2
@@ -125,8 +184,25 @@ PLAN += drag("MATERIALS", middle) + [until(lambda: floats("MATERIALS"))] + W + [
     lambda: check("Material Manager: its ≡ dragged into open space floats it", floats("MATERIALS")),
     lambda: check("Material Manager: its column left the layout", area("MATERIALS") is None),
     lambda: shot("fd_mm_floating")] + W * 3 + [lambda: shot_float("MATERIALS", "fd_mm_window")]
-PLAN += [dock_back("MATERIALS"), until(lambda: not floats("MATERIALS") and area("MATERIALS") is not None)] + W + [
-    lambda: check("docked again from its menu", area("MATERIALS") is not None)]
+# floating, its own ≡ moves its window (Joseph: "One ≡ handle does everything: float, move and re-dock")
+def moved_by():
+    sx0, sy0 = _k["at"]
+    sx1, sy1 = _k["dest"]
+    return sx1 - sx0, sy1 - sy0
+
+
+PLAN += float_drag("MATERIALS", on_screen(middle)) + W + [
+    lambda: check("floating: its ≡ moved the window (x %d -> %d, y %d -> %d, pointer moved %s)" % (
+        _k["org"][0], fwin("MATERIALS").x, _k["org"][1], fwin("MATERIALS").y, moved_by()),
+        abs(fwin("MATERIALS").x - _k["org"][0] - moved_by()[0]) <= 6 and abs(fwin("MATERIALS").y - _k["org"][1] - moved_by()[1]) <= 6),
+    lambda: check("floating: still floating after the move", floats("MATERIALS")),
+    lambda: shot("fd_mm_moved")]
+# and dropped on the viewport's right edge it docks there again
+PLAN += float_drag("MATERIALS", on_screen(right_edge)) + [until(lambda: not floats("MATERIALS") and area("MATERIALS") is not None)] + W + [
+    lambda: check("floating: while over the edge the band showed (%s)" % (_k.get("band"),), bool(_k.get("band"))),
+    lambda: check("floating: its ≡ dropped on the right edge docks it again", area("MATERIALS") is not None and not floats("MATERIALS")),
+    lambda: check("docked on the right of the viewport", area("MATERIALS") is not None and area("MATERIALS").x > view().x),
+    lambda: shot("fd_mm_redocked")]
 # dragged near the viewport's foot it docks there; it does not float
 PLAN += drag("MATERIALS", bottom_edge) + [until(lambda: __import__("blenda4d.dock").dock.side(w(), "MATERIALS") == "BOTTOM")] + W + [
     lambda: check("near an edge: it docks there (bottom)", __import__("blenda4d.dock").dock.side(w(), "MATERIALS") == "BOTTOM"),

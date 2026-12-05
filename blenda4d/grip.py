@@ -197,14 +197,22 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
         if event.type == "MOUSEMOVE":
             from . import viewtabs
             can = True if self.vtab else dock.movable(self.which) or bool(self.tab)   # every tab moves along its row
-            from . import floating
-            can = can and not floating.is_float(self.win)      # a floating manager docks from its menu
-            if not self.dragging and can and (not self.tab or self.tab[1] == self.which) \
+            from . import floating, floatmove
+            afloat = floating.is_float(self.win)               # a floating panel: its handle moves its window (Joseph)
+            if afloat:
+                can = self.vtab is None and floating.can_undock(self.which)
+            if not self.dragging and can and (afloat or not self.tab or self.tab[1] == self.which) \
                     and abs(event.mouse_x - self.x) + abs(event.mouse_y - self.y) >= dock.START:
                 self.dragging = True
-                dock.drag_begin(self.win, self.which)
+                if afloat:
+                    floatmove.begin(self.win, self.which, self.x, self.y)
+                else:
+                    dock.drag_begin(self.win, self.which)
             if self.dragging:
-                dock.drag_to(self.win, event.mouse_x, event.mouse_y)
+                if afloat:
+                    floatmove.to(event.mouse_x, event.mouse_y)
+                else:
+                    dock.drag_to(self.win, event.mouse_x, event.mouse_y)
         elif event.type == "LEFTMOUSE" and event.value == "RELEASE":
             if not self.dragging:                          # a click: on a tab, its page; on the grip, the menu
                 if getattr(self, "view_area", None) is not None:
@@ -219,6 +227,10 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
                 else:
                     self._menu(context)
                 return {"FINISHED"}
+            from . import floatmove
+            if floatmove.moving():                         # a floating window let go: docked on a band, else it stays
+                floatmove.end()
+                return {"FINISHED"}
             name, hit = dock.drag_end(self.win)
             if hit and dock.drop(self.win, name, hit):
                 return {"FINISHED"}
@@ -226,7 +238,10 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
                 return {"FINISHED"}
             return {"CANCELLED"}
         elif event.type in {"ESC", "RIGHTMOUSE"}:
-            if self.dragging:
+            from . import floatmove
+            if floatmove.moving():
+                floatmove.cancel()
+            elif self.dragging:
                 dock.drag_end(self.win)
             return {"CANCELLED"}
         return {"RUNNING_MODAL"}
