@@ -7,6 +7,10 @@ These pictures are used only in Blenda 4D's Modern style (`style.py`). Classic n
 The icons in `source/bluerei/` (and their PNGs in `set/` under the same names) were designed for Blenda 4D's Modern
 interface by **Bluerei (Marden Blake)**, 2 December 2026. Thank you, Bluerei.
 
+Licence: on 4 December 2026 (Discord DM, 3:57 PM PT) Bluerei wrote "I agree to the icons being released under
+GPL-3.0-or-later." He was told beforehand that 93 icons in `source/blenda/` were drawn after his style, and his
+agreement covers his set and those icons. The screenshot is kept with the Blenda 4D project records.
+
 Three of his deformer icons share a name with another of his icons, so their PNGs are named `deformer_camera`,
 `deformer_mesh` and `deformer_spline`.
 

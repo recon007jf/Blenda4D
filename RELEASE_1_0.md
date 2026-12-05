@@ -31,7 +31,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
    already in modern-ui.
 5. Version 1.0.0 in blender_manifest.toml; tag v1.0.0; build the extension zip; quick run on main.
 6. Release notes, site page and video staged.
-7. Bluerei (Marden Blake) written GPL OK for the icon set: **not on record yet**.
+7. Bluerei (Marden Blake) written GPL OK for the icon set: DONE, Discord DM Dec 4, 3:57 PM ("I agree to the icons being released under GPL-3.0-or-later."); noted in icons_modern/NOTICE.md.
 8. Joseph's typed go to publish, with a date.
 
 ## Reports (Dec 4) and earliest done dates
