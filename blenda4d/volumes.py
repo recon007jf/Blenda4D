@@ -588,20 +588,39 @@ class BLENDA4D_OT_vol_mode_next(bpy.types.Operator):
     bl_label = "Mode"
     bl_options = {"UNDO", "INTERNAL"}
     name: bpy.props.StringProperty()
+    mode: bpy.props.StringProperty()        # the Mode to set; empty: the next one
 
     @classmethod
     def description(cls, context, properties):
-        o = bpy.data.objects.get(properties.name)
-        m = o.b4d_vc_mode if o else "ADD"
-        full = {"ADD": "Adds (Mode Add)", "SUBTRACT": "Cuts (Mode Subtract)", "INTERSECT": "Overlap (Mode Intersect: keeps only the overlap)"}
-        return f"{full.get(m, m)}. Click for {DOES[_NEXT.get(m, 'ADD')]}"
+        return MODE_TIPS.get(properties.mode, "Set the Mode")
 
     def execute(self, context):
         o = bpy.data.objects.get(self.name)
         if o is None:
             return {"CANCELLED"}
-        o.b4d_vc_mode = _NEXT.get(o.b4d_vc_mode, "ADD")
+        o.b4d_vc_mode = self.mode if self.mode in DOES else _NEXT.get(o.b4d_vc_mode, "ADD")
         return {"FINISHED"}
+
+
+MODE_TIPS = {"ADD": "Adds: joins the object to the shape (Mode Add)",
+             "SUBTRACT": "Cuts: carves the object out of the shape (Mode Subtract)",
+             "INTERSECT": "Overlap: keeps only where the object and the shape overlap (Mode Intersect)"}
+
+
+class BLENDA4D_MT_vol_mode(bpy.types.Menu):
+    """Mode: what the object does to the shape"""
+    bl_idname = "BLENDA4D_MT_vol_mode"
+    bl_label = "Does"
+
+    def draw(self, context):
+        o = getattr(context, "b4d_vol_obj", None)
+        if o is None:
+            return
+        for m in ("ADD", "SUBTRACT", "INTERSECT"):
+            iv = _mode_icon(m)
+            op = self.layout.operator("blenda4d.vol_mode_next", text=DOES[m],
+                                      **({"icon_value": iv} if iv else {"icon": "DOT"}))
+            op.name, op.mode = o.name, m
 
 
 class BLENDA4D_OT_vol_pick(bpy.types.Operator):
@@ -786,9 +805,9 @@ def page_shaper(col, ob):
             pill.ui_units_x = PILL_W                    # narrow and fixed: the slider gets the rest
             pill.alignment = "LEFT"
             iv = _mode_icon(mode)                       # the row's own Mode only, as its icon; the word is in the tooltip
-            op = pill.operator("blenda4d.vol_mode_next", text="", emboss=False,
-                               **({"icon_value": iv} if iv else {"icon": "DOT"}))
-            op.name = o.name
+            pill.context_pointer_set("b4d_vol_obj", o)  # a click opens the three to pick from
+            pill.emboss = "NONE"
+            pill.menu("BLENDA4D_MT_vol_mode", text="", **({"icon_value": iv} if iv else {"icon": "DOT"}))
             if not fog:
                 rr = rest.row(align=True)
                 rr.prop(o, "b4d_vc_radius", text="", slider=True)
@@ -1029,7 +1048,7 @@ def make_editable(context, ob):
 
 
 def register():
-    for c in (BLENDA4D_OT_vol_mode_next, BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
+    for c in (BLENDA4D_OT_vol_mode_next, BLENDA4D_MT_vol_mode, BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
               BLENDA4D_MT_vol_field_add):
         bpy.utils.register_class(c)
     from . import managers
@@ -1072,6 +1091,6 @@ def unregister():
     if _om_drop in managers.OM_DROP:
         managers.OM_DROP.remove(_om_drop)
     for c in (BLENDA4D_MT_vol_field_add, BLENDA4D_OT_vol_field, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter,
-              BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_mode_next):
+              BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_mode_next, BLENDA4D_MT_vol_mode):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)
