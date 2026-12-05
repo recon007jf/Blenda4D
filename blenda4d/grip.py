@@ -172,6 +172,26 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
         with context.temp_override(window=self.win, area=self.area, region=self.region):
             bpy.ops.wm.call_menu(name="BLENDA4D_MT_grip")
 
+    def _open_space(self, event):
+        """Let go away from every edge and outside the panel it came from (Joseph: "Grab it and drag it out into open
+        space. Don't allow it to connect near another edge")."""
+        a = self.area
+        try:
+            inside = a.x <= event.mouse_x < a.x + a.width and a.y <= event.mouse_y < a.y + a.height
+        except ReferenceError:
+            inside = False
+        return not inside
+
+    def _float(self, name):
+        """Dropped in open space: it floats as a window of its own ("Let it float"). A group with tabs stays (one
+        floating window holds one manager)."""
+        from . import floating, layouts, tabs
+        if self.vtab or not name or not floating.can_undock(name) or layouts.locked():
+            return False
+        if not self.tab and tabs.groups(self.win).get(name):
+            return False
+        return floating.undock(self.win, name)
+
     def modal(self, context, event):
         from . import dock
         if event.type == "MOUSEMOVE":
@@ -201,6 +221,8 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
                 return {"FINISHED"}
             name, hit = dock.drag_end(self.win)
             if hit and dock.drop(self.win, name, hit):
+                return {"FINISHED"}
+            if hit is None and self._open_space(event) and self._float(name):
                 return {"FINISHED"}
             return {"CANCELLED"}
         elif event.type in {"ESC", "RIGHTMOUSE"}:

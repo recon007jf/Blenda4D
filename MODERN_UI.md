@@ -354,6 +354,10 @@ tab and its ≡ is there. Grab it to move that tab; right-click it to undock or 
 - One tab or the whole group (Joseph, 5 December 2026: "if you mean an individual tab then the hamburger if you mean
   a group of tabs then the gripper"): the ≡ moves the tab shown; the ⠿ grip moves the whole manager with all its tabs.
   A page split off under the Attribute Manager is a group of its own. The Object and Attribute Managers stay put.
+- Floating (Joseph, 5 December 2026: "Grab it and drag it out into open space. Don't allow it to connect near another
+  edge ... Let it float"; or right-click the menu and Undock): let go of a dragged ≡ or ⠿ away from every edge and
+  outside its own panel and it floats as a window of its own (`grip._float`). Near an edge it docks as before. A group
+  with tabs doesn't float (one floating window holds one manager). Test: `tools/tests/float_drag_ui.py`.
 - Drag a page's ≡ (or the tab itself) along the tab row: over another tab's left half it goes in front, over its right
   half after (as Cinema 4D does). An upright line shows where. Drop it in the manager's lower part to split it off.
   The order is kept on the workspace (`b4d_tab_order`) and through a rebuild.
