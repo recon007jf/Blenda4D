@@ -155,6 +155,10 @@ def _output_for(context, gas, ob):
 
 # --- the tags --------------------------------------------------------------------------------------------------------
 def key_of(ob):
+    from . import gpu_smoke
+    k = gpu_smoke.key_of(ob)
+    if k is not None:
+        return k
     f = flow(ob)
     if f is not None:
         return "LIQUID" if f.flow_type == "LIQUID" else "FLUID_FLOW"
@@ -163,8 +167,16 @@ def key_of(ob):
 
 def has(ob, key):
     if key == "FLUID_EFFECTOR":
-        return fluid_mod(ob, "EFFECTOR") is not None
+        return fluid_mod(ob, "EFFECTOR") is not None or key_of(ob) == key
     return key_of(ob) == key
+
+
+def _tag_add(context, ob, key):
+    """A tag put on from the menus: smoke and fire go to the GPU engine when the scene uses it (gpu_smoke.py)."""
+    from . import gpu_smoke
+    if key in gpu_smoke.ROLES and gpu_smoke.on(context.scene):
+        return gpu_smoke.add(context, ob, key)
+    return add(context, ob, key)
 
 
 def add(context, ob, key):
@@ -196,6 +208,9 @@ def add(context, ob, key):
 
 
 def remove(context, ob, key):
+    from . import gpu_smoke
+    if gpu_smoke.key_of(ob) == key:
+        return gpu_smoke.remove(context, ob, key)
     if not has(ob, key):
         return False
     m = fluid_mod(ob, "EFFECTOR" if key == "FLUID_EFFECTOR" else "FLOW")
@@ -924,7 +939,11 @@ def draw_sim_tab(col, context):
     """Project Settings > Simulation > Fluid: the scene's Fluid Domains, and the main rows of each one (the same
     settings as on the Domain's own Fluid tab; nothing is kept twice)."""
     sc = context.scene
+    from . import gpu_smoke
+    gpu_smoke.draw_engine(col, sc)
     obs = outputs(sc)
+    if not obs and gpu_smoke.domains(sc):
+        return
     if not obs:
         col.label(text="No Fluid Domain in the scene: put a Fluid Flow tag on an object")
         r = col.row(align=True)
@@ -989,6 +1008,10 @@ def _op(col, ob, what, text):
 
 
 def page_tag(col, ob, key):
+    from . import gpu_smoke
+    if gpu_smoke.key_of(ob) == key:
+        gpu_smoke.page_tag(col, ob, key)
+        return
     if key == "FLUID_EFFECTOR":
         m = fluid_mod(ob, "EFFECTOR")
         if m is not None:
@@ -1246,14 +1269,17 @@ def register():
     om_menu.TAGS.clear()
     om_menu.TAGS.update(tags)
     for k in KEYS:
-        om_menu.HOOKS[k] = (has, add, remove)
+        om_menu.HOOKS[k] = (has, _tag_add, remove)
         tag_pages.EXTRA_PAGES[k] = (lambda k: lambda col, ob: page_tag(col, ob, k))(k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    from . import gpu_smoke
+    gpu_smoke.register()
 
 
 def unregister():
-    from . import kinds, om_menu, tag_pages
+    from . import kinds, om_menu, tag_pages, gpu_smoke
+    gpu_smoke.unregister()
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
     for k in KEYS:

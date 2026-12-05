@@ -155,6 +155,9 @@ def _set_all(data, values):
 def apply(context, ob, pid):
     """Make ob a Fluid Flow with the preset's settings; returns the Fluid Domain."""
     from . import om_menu
+    from . import gpu_smoke
+    if gpu_smoke.on(context.scene):                   # the GPU engine: its own nearest ready-made set-up
+        return gpu_smoke.apply_preset(context, ob, pid)
     p = PRESETS[pid]
     sc = context.scene
     if fluids.flow(ob) is None:
