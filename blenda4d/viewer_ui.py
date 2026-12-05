@@ -1082,6 +1082,8 @@ class BLENDA4D_OT_viewer_drag(bpy.types.Operator):
     bl_description = "Drag the picture, or the line between A and B. Double-click: 100%, or the whole picture"
     bl_options = {"INTERNAL"}
 
+    line_only: bpy.props.BoolProperty(options={"SKIP_SAVE"})   # from the Sample tool's keymap: only a press on the line
+
     @classmethod
     def poll(cls, context):
         return context.area is not None and context.area.type == "IMAGE_EDITOR" and V._top(context.screen) is not None and context.area == V.editor(context.window)
@@ -1093,6 +1095,8 @@ class BLENDA4D_OT_viewer_drag(bpy.types.Operator):
             if abs(mouse - (lo + (hi - lo) * S.line)) < 8 * _s():
                 context.window_manager.modal_handler_add(self)
                 return {"RUNNING_MODAL"}
+        if self.line_only:
+            return {"PASS_THROUGH"}
         if event.value == "DOUBLE_CLICK":
             V.fit() if V.zoom_percent() == 100 else V.set_zoom(100)
             return {"FINISHED"}
@@ -1138,6 +1142,11 @@ def register():
     ki = kc.keymaps.new(name="Image", space_type="IMAGE_EDITOR", region_type="WINDOW")
     for value in ("PRESS", "DOUBLE_CLICK"):
         _keymaps.append((ki, ki.keymap_items.new(BLENDA4D_OT_viewer_drag.bl_idname, "LEFTMOUSE", value, head=True)))
+    # The picture's tool (Sample) is asked before the Image keymap and takes every press, so the A/B line is grabbed there
+    kt = kc.keymaps.new(name="Image Editor Tool: Sample", space_type="IMAGE_EDITOR", region_type="WINDOW")
+    kmi = kt.keymap_items.new(BLENDA4D_OT_viewer_drag.bl_idname, "LEFTMOUSE", "PRESS", head=True)
+    kmi.properties.line_only = True
+    _keymaps.append((kt, kmi))
     kn = kc.keymaps.new(name="Info", space_type="INFO", region_type="WINDOW")     # the picture while a GPU engine renders
     for keymap in (km, ki, kn):
         for kind, mods, cmd in KEYS:
