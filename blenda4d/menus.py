@@ -228,7 +228,7 @@ MAIN = {
                  item("Soft Body", "blenda4d.om_tag", "MOD_SOFT", key="SOFT"), item("Balloon", "blenda4d.om_tag", "MESH_UVSPHERE", key="BALLOON"),
                  item("Collider", "blenda4d.om_tag", "RIGID_BODY_CONSTRAINT", key="COLLIDER"), SEP,
                  sub("Connectors", "BLENDA4D_MT_sim_connectors", "CON_ROTLIKE"), SEP,
-                 item("Pyro", "blenda4d.om_tag", "FORCE_FORCE", key="PYRO"), item("Pyro Fuel", "blenda4d.om_tag", "FORCE_FORCE", key="PYRO_FUEL"),
+                 item("Pyro Emitter", "blenda4d.om_tag", "FORCE_FORCE", key="PYRO"), item("Pyro Fuel", "blenda4d.om_tag", "FORCE_FORCE", key="PYRO_FUEL"),
                  item("Pyro Output", "blenda4d.fluid_output", "VOLUME_DATA", gas=True), SEP,
                  item("Liquid", "blenda4d.om_tag", "MOD_FLUIDSIM", key="LIQUID"),
                  item("Liquid Output", "blenda4d.fluid_output", "MOD_FLUIDSIM", gas=False), SEP,

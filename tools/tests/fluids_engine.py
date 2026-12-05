@@ -61,10 +61,16 @@ def rows_are_real():
     bad = []
     for tab, (_, rows) in fluids.OUTPUT_TABS.items():
         for name, _, _ in rows:
-            if name and name not in bpy.types.FluidDomainSettings.bl_rna.properties:
+            if name.startswith("@"):
+                if name[1:] not in bpy.types.Object.bl_rna.properties:
+                    bad.append(name)
+            elif name and name not in bpy.types.FluidDomainSettings.bl_rna.properties:
                 bad.append(name)
     for name, _, _ in fluids.FLOW_ROWS:
-        if name and name not in bpy.types.FluidFlowSettings.bl_rna.properties:
+        if name.startswith("@"):
+            if name[1:] not in bpy.types.Object.bl_rna.properties:
+                bad.append(name)
+        elif name and name not in bpy.types.FluidFlowSettings.bl_rna.properties:
             bad.append(name)
     for name, _, _ in fluids.EFFECTOR_ROWS:
         if name and name not in bpy.types.FluidEffectorSettings.bl_rna.properties:
@@ -146,8 +152,19 @@ def pyro():
     sc = fresh()
     s = cube("Smoke", (0, 0, 0.3), size=0.4, key="PYRO")
     fire = cube("Fire", (1.5, 0, 0.3), size=0.4, key="PYRO_FUEL")
-    check(fluids.flow(s).flow_type == "SMOKE" and fluids.flow(fire).flow_type == "FIRE",
-          "Pyro gives smoke, Pyro Fuel gives fire (Fluid flows)")
+    check(fluids.flow(s).flow_type == "BOTH" and fluids.flow(fire).flow_type == "FIRE",
+          "Pyro Emitter gives smoke and flames, Pyro Fuel gives fuel (Fluid flows)")
+    s.b4d_pyro_fuel = False
+    check(fluids.flow(s).flow_type == "SMOKE" and s.b4d_pyro_density, "the Fuel switch off: smoke only (Flow Type Smoke)")
+    s.b4d_pyro_temp = False
+    check(fluids.flow(s).temperature == 0.0, "the Temperature switch off: no heat")
+    s.b4d_pyro_temp = True
+    s.b4d_pyro_mode = "VOLUME"
+    check(fluids.flow(s).volume_density == 1.0 and s.b4d_pyro_mode == "VOLUME", "Mode Volume: Volume Emission")
+    s.b4d_pyro_mode = "SURFACE"
+    s.b4d_pyro_add = "REMOVE"
+    check(fluids.flow(s).flow_behavior == "OUTFLOW", "Emission Remove: Outflow")
+    s.b4d_pyro_add = "ADD"
     outs = fluids.outputs(sc, gas=True)
     check(len(outs) == 1 and kinds.kind_of(outs[0]) == fluids.PYRO_OUT, "one Pyro Output for both")
     out = outs[0]

@@ -1231,6 +1231,8 @@ ENGINE_DRAW = {}             # engine id -> fn(col, scene): its page in Render S
 def draw_engine(col, scene):
     """The renderer's own page: what artists change every day in plain sight; for Cycles, the rest of its settings
     under Advanced, closed until opened."""
+    for fn in ENGINE_EXTRA:                                # rows other modules add (fluids.py: Render Pyro)
+        fn(col, scene)
     e = scene.render.engine
     cy = getattr(scene, "cycles", None)
     if e in ENGINE_DRAW:                                   # a renderer from another module
@@ -1416,6 +1418,7 @@ def _draw_cycles(col, scene, cy):
     col.operator("object.bake", text="Bake")
 
 
+ENGINE_EXTRA = []                                          # fn(col, scene) drawn at the top of the renderer's page
 PAGE_DRAW = {"OUTPUT": draw_output, "SAVE": draw_save, "MULTIPASS": draw_multipass, "AA": draw_samples,
              "OPTIONS": draw_options, "OVERRIDE": draw_override, "ENGINE": draw_engine}
 

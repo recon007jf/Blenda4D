@@ -3,7 +3,7 @@
 
 Every row on these pages is one of Blender's own fluid settings, shown under a Cinema 4D-style name, so a file made
 here plays and bakes the same in plain Blender:
-  - Pyro tag / Pyro Fuel tag: the object gives off smoke and heat / fuel that burns (a Fluid modifier, Flow).
+  - Pyro Emitter tag / Pyro Fuel tag: the object gives off smoke and heat / fuel that burns (a Fluid modifier, Flow).
   - Liquid tag: the object fills with liquid, pours it out or drains it (a Fluid modifier, Flow, Liquid).
   - Pyro Output / Liquid Output: the box the gas / liquid is worked out in (a Fluid modifier, Domain). The first tag
     makes one around its object; every Pyro and Liquid row of the scene's simulation is on its pages.
@@ -16,7 +16,7 @@ from mathutils import Vector
 FLOW_MOD, DOMAIN_MOD, EFFECTOR_MOD = "Pyro / Liquid", "Simulation Output", "Fluid Collider"
 PYRO_OUT, LIQUID_OUT = "pyro_output", "liquid_output"
 KEYS = ("PYRO", "PYRO_FUEL", "LIQUID", "FLUID_COLLIDER")
-TAGS = {"PYRO": ("Simulation", "Pyro", "FORCE_FORCE", "Gives off smoke and heat (a Fluid flow in Blender)"),
+TAGS = {"PYRO": ("Simulation", "Pyro Emitter", "FORCE_FORCE", "Gives off smoke and heat (a Fluid flow in Blender)"),
         "PYRO_FUEL": ("Simulation", "Pyro Fuel", "FORCE_FORCE", "Gives off fuel that burns (a Fluid flow, Fire)"),
         "LIQUID": ("Simulation", "Liquid", "MOD_FLUIDSIM", "Fills with, pours or drains liquid (a Fluid flow, Liquid)"),
         "FLUID_COLLIDER": ("Simulation", "Fluid Collider", "MOD_PHYSICS",
@@ -74,7 +74,12 @@ def _bounds(obs):
 
 
 def _material(ob, gas):
-    name = "Pyro" if gas else "Liquid"
+    if gas:
+        mat = pyro_material(ob)
+        if not ob.data.materials:
+            ob.data.materials.append(mat)
+        return
+    name = "Liquid"
     mat = bpy.data.materials.get(f"Blenda {name}")
     if mat is None:
         mat = bpy.data.materials.new(f"Blenda {name}")
@@ -129,6 +134,10 @@ def make_output(context, gas, around=()):
     d.cache_frame_start, d.cache_frame_end = sc.frame_start, sc.frame_end
     if gas:
         d.use_adaptive_domain = True
+        d.adapt_margin = 2
+        d.use_dissolve_smoke, d.dissolve_speed, d.use_dissolve_smoke_log = True, 60, True   # my choice: smoke thins
+        d.cfl_condition = 4.0                                                                # as in rocket set-ups
+        ob["b4d_auto_size"] = True
     else:
         d.use_mesh = True                             # the liquid is drawn as a surface
         d.use_collision_border_bottom = True
@@ -171,13 +180,15 @@ def add(context, ob, key):
     if key == "LIQUID":
         f.flow_type, f.flow_behavior = "LIQUID", "GEOMETRY"
     else:
-        f.flow_type = "FIRE" if key == "PYRO_FUEL" else "SMOKE"
+        f.flow_type = "FIRE" if key == "PYRO_FUEL" else "BOTH"   # C4D's Emitter gives smoke and flames at first
         f.flow_behavior = "INFLOW"
         f.temperature = 1.0
     f.flow_source = "MESH"
     if key != "LIQUID" and f.flow_type == "SMOKE":
         f.surface_distance = 1.0
-    _output_for(context, key != "LIQUID", ob)
+    out = _output_for(context, key != "LIQUID", ob)
+    if out.get("b4d_auto_size"):
+        auto_size(context.scene, out)
     from . import dynamics                            # Blender's gas and liquid feel the scene's gravity: liquid falls
     dynamics.ensure_gravity(context)                  # and smoke rises against it. The first tag brings a Gravity
     dynamics.sync_gravity(context.scene)              # object, as the first Rigid Body tag does.
@@ -204,6 +215,340 @@ def _auto_collider(ob):
         m.effector_settings.effector_type = "COLLISION"
         m.effector_settings.use_plane_init = False
         ob["b4d_fluid_collider"] = "auto"
+
+
+# --- Pyro: the box sizes itself, the voxel size, the look, the render ------------------------------------------------
+def emitters(scene, gas):
+    return [o for o in scene.objects if flow(o) is not None and (flow(o).flow_type != "LIQUID") == gas]
+
+
+def _sample_bounds(scene, obs):
+    """The emitters' world bounds over the whole frame range (their animation), without running the simulation."""
+    outs = outputs(scene)
+    off = [m for o in outs for m in o.modifiers if m.type == "FLUID" and m.show_viewport]
+    for m in off:
+        m.show_viewport = False
+    now = scene.frame_current
+    fs, fe = scene.frame_start, scene.frame_end
+    step = max(1, (fe - fs) // 24)
+    lo, hi, size = Vector((1e9,) * 3), Vector((-1e9,) * 3), 0.0
+    try:
+        for f in list(range(fs, fe + 1, step)) + [fe]:
+            scene.frame_set(f)
+            dg = bpy.context.evaluated_depsgraph_get()
+            for o in obs:
+                ev = o.evaluated_get(dg)
+                pts = [ev.matrix_world @ Vector(c) for c in ev.bound_box]
+                for p in pts:
+                    lo = Vector(map(min, lo, p))
+                    hi = Vector(map(max, hi, p))
+                size = max(size, max((ev.matrix_world.to_3x3() @ (Vector(ev.bound_box[6]) - Vector(ev.bound_box[0]))).length, 0.05))
+    finally:
+        for m in off:
+            m.show_viewport = True
+        scene.frame_set(now)
+    return lo, hi, size
+
+
+def box_size(ob):
+    """The box's own size (its mesh times its scale): ob.dimensions follows the adaptive box, not the box."""
+    if ob.data is None or not len(ob.data.vertices):
+        return Vector(ob.dimensions)
+    vs = [v.co for v in ob.data.vertices]
+    span = Vector([max(v[i] for v in vs) - min(v[i] for v in vs) for i in range(3)])
+    return Vector([abs(span[i] * ob.scale[i]) for i in range(3)])
+
+
+def auto_size(scene, out, keep_voxel=None):
+    """Auto Size: the box is fitted round every emitter over the whole animation, wide in X and Y for smoke that
+    spreads, tall for smoke that rises, on the ground when the emitters are near it (then the ground is a wall). The
+    voxel size follows the emitters' size. Written as the box's own place and size, so plain Blender has the same box."""
+    d = domain(out)
+    if d is None:
+        return False
+    gas = d.domain_type == "GAS"
+    obs = emitters(scene, gas)
+    if not obs:
+        return False
+    if keep_voxel is None:
+        keep_voxel = bool(out.get("b4d_sized"))      # once sized, a refit keeps the voxel size the user has
+    voxel = max(box_size(out)) / max(d.resolution_max, 1)
+    lo, hi, e = _sample_bounds(scene, obs)
+    if gas:
+        side, up, down = 3.0 * e, 6.0 * e, 1.0 * e
+    else:
+        side, up, down = 1.5 * e, 1.0 * e, 3.0 * e
+    lo2, hi2 = lo - Vector((side, side, down)), hi + Vector((side, side, up))
+    ground = -0.5 * e <= lo.z <= 4.0 * e
+    if ground:                                        # emitters near the ground: the box stands on it
+        lo2.z = 0.0
+    d.use_collision_border_bottom = ground or d.use_collision_border_bottom
+    out.location = (lo2 + hi2) / 2
+    out.rotation_euler = (0.0, 0.0, 0.0)
+    out.scale = (hi2 - lo2) / 2
+    longest = max(hi2 - lo2)
+    if keep_voxel:
+        d.resolution_max = int(min(max(round(longest / voxel), 6), 10000))
+    else:
+        d.resolution_max = int(min(max(longest / (e / 6.0), 48), 160))   # my choice: about six voxels across an emitter
+    out["b4d_sized"] = True
+    bpy.context.view_layer.update()
+    return True
+
+
+def _voxel_get(self):
+    d = domain(self)
+    if d is None:
+        return 0.0
+    return max(box_size(self)) / max(d.resolution_max, 1)
+
+
+def _voxel_set(self, v):
+    d = domain(self)
+    if d is not None and v > 0:
+        d.resolution_max = int(min(max(round(max(box_size(self)) / v), 6), 10000))
+
+
+# The Pyro Emitter tag's own switches, as C4D shows them; each one reads and writes the Fluid flow's own settings.
+def _flow_bits(ob):
+    f = flow(ob)
+    t = f.flow_type if f else "SMOKE"
+    return t in ("SMOKE", "BOTH"), t in ("FIRE", "BOTH")
+
+
+def _set_bits(ob, density, fuel):
+    f = flow(ob)
+    if f is None:
+        return
+    if not density and not fuel:
+        fuel = False
+        density = True                                # Blender always emits something: density stays
+    f.flow_type = "BOTH" if density and fuel else "FIRE" if fuel else "SMOKE"
+
+
+def _dens_get(self):
+    return _flow_bits(self)[0]
+
+
+def _dens_set(self, v):
+    _set_bits(self, v, _flow_bits(self)[1])
+
+
+def _fuel_get(self):
+    return _flow_bits(self)[1]
+
+
+def _fuel_set(self, v):
+    _set_bits(self, _flow_bits(self)[0], v)
+
+
+def _temp_get(self):
+    f = flow(self)
+    return bool(f and f.temperature != 0.0)
+
+
+def _temp_set(self, v):
+    f = flow(self)
+    if f is not None:
+        f.temperature = (f.temperature or 1.0) if v else 0.0
+        if v and f.temperature == 0.0:
+            f.temperature = 1.0
+
+
+_MODES = [("SURFACE", "Surface", "From a shell round the surface, as thick as Thickness (Blender: Surface Emission)"),
+          ("VOLUME", "Volume", "From the whole inside of a closed shape (Blender: Volume Emission)"),
+          ("POINTS", "Points", "From the particles of a particle system (Blender: Flow Source, Particle System)")]
+
+
+def _mode_get(self):
+    f = flow(self)
+    if f is None:
+        return 0
+    if f.flow_source == "PARTICLES":
+        return 2
+    return 1 if f.volume_density > 0.0 and not f.use_plane_init else 0
+
+
+def _mode_set(self, i):
+    f = flow(self)
+    if f is None:
+        return
+    if i == 2:
+        f.flow_source = "PARTICLES"
+        return
+    f.flow_source = "MESH"
+    if i == 1:
+        f.use_plane_init = False
+        f.volume_density = 1.0
+    else:
+        f.volume_density = 0.0
+        f.surface_distance = f.surface_distance or 1.0
+
+
+_ADDS = [("ADD", "Add", "Adds every frame (Blender: Inflow)"),
+         ("REMOVE", "Remove", "Takes away where it touches, as a negative amount does (Blender: Outflow)"),
+         ("ONCE", "Once", "Fills its shape once at the start (Blender: Geometry)")]
+_ADD_IDS = {"INFLOW": 0, "OUTFLOW": 1, "GEOMETRY": 2}
+
+
+def _add_get(self):
+    f = flow(self)
+    return _ADD_IDS.get(f.flow_behavior, 0) if f else 0
+
+
+def _add_set(self, i):
+    f = flow(self)
+    if f is not None:
+        f.flow_behavior = ("INFLOW", "OUTFLOW", "GEOMETRY")[i]
+
+
+# The Pyro material: Blender's Principled Volume, with the look as a few plain sliders. Each slider is a named Value
+# (or Color) node in the material, so plain Blender shows and keeps the same controls.
+LOOK = [("Flame Length", "Longer, brighter flames: how far the fire reaches before it cools", 1.6, 0.1, 6.0),
+        ("Contrast", "Sharper edges between the hot core and the cooler flame", 1.4, 0.2, 5.0),
+        ("Detail", "Breaks the flame up with the smoke's own detail", 0.4, 0.0, 1.0),
+        ("Brightness", "How much light the fire gives", 30.0, 0.0, 500.0),
+        ("Smoke Density", "How thick the smoke is", 4.0, 0.0, 100.0)]
+LOOK_COLOR = ("Smoke Color", "The smoke's color", (0.8, 0.8, 0.8, 1.0))
+FLAME_RAMP = [(0.0, (0.0, 0.0, 0.0, 1.0)), (0.3, (0.6, 0.06, 0.0, 1.0)), (0.65, (1.0, 0.35, 0.03, 1.0)),
+              (1.0, (1.0, 0.85, 0.55, 1.0))]
+
+
+def pyro_material(ob=None, name="Pyro"):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    for n in [n for n in nt.nodes if n.type != "OUTPUT_MATERIAL"]:
+        nt.nodes.remove(n)
+    N, L = nt.nodes.new, nt.links.new
+    vals = {}
+    for i, (label, _tip, v, _lo, _hi) in enumerate(LOOK):
+        n = N("ShaderNodeValue")
+        n.name = n.label = label
+        n.outputs[0].default_value = v
+        n.location = (-1100, 300 - 90 * i)
+        vals[label] = n.outputs[0]
+    rgb = N("ShaderNodeRGB")
+    rgb.name = rgb.label = LOOK_COLOR[0]
+    rgb.outputs[0].default_value = LOOK_COLOR[2]
+    rgb.location = (-1100, -200)
+    info = N("ShaderNodeVolumeInfo")
+    info.location = (-1100, 600)
+
+    def math(op, a, b, clamp=False, x=0, y=0):
+        m = N("ShaderNodeMath")
+        m.operation = op
+        m.use_clamp = clamp
+        m.location = (x, y)
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                m.inputs[i].default_value = v
+            else:
+                L(v, m.inputs[i])
+        return m.outputs[0]
+    reach = math("MULTIPLY", info.outputs["Flame"], vals["Flame Length"], clamp=True, x=-850, y=500)
+    dens01 = math("MINIMUM", info.outputs["Density"], 1.0, x=-850, y=350)
+    mix = N("ShaderNodeMix")
+    mix.data_type = "FLOAT"
+    mix.location = (-650, 400)
+    L(vals["Detail"], mix.inputs["Factor"])
+    mix.inputs["A"].default_value = 1.0
+    L(dens01, mix.inputs["B"])
+    detail = math("MULTIPLY", reach, mix.outputs["Result"], x=-450, y=500)
+    shaped = math("POWER", detail, vals["Contrast"], x=-300, y=500)
+    ramp = N("ShaderNodeValToRGB")
+    ramp.name = ramp.label = "Flame Colors"
+    ramp.location = (-150, 550)
+    els = ramp.color_ramp.elements
+    while len(els) > 1:
+        els.remove(els[-1])
+    els[0].position, els[0].color = FLAME_RAMP[0]
+    for pos, col in FLAME_RAMP[1:]:
+        e = els.new(pos)
+        e.color = col
+    L(shaped, ramp.inputs["Fac"])
+    glow = math("MULTIPLY", shaped, vals["Brightness"], x=-150, y=250)
+    smoke = math("MULTIPLY", info.outputs["Density"], vals["Smoke Density"], x=-650, y=150)
+    pv = N("ShaderNodeVolumePrincipled")
+    pv.location = (200, 300)
+    L(smoke, pv.inputs["Density"])
+    L(rgb.outputs[0], pv.inputs["Color"])
+    L(ramp.outputs["Color"], pv.inputs["Emission Color"])
+    L(glow, pv.inputs["Emission Strength"])
+    pv.inputs["Blackbody Intensity"].default_value = 0.0
+    pv.inputs["Density Attribute"].default_value = ""
+    out.location = (500, 300)
+    L(pv.outputs[0], out.inputs["Volume"])
+    mat["b4d_pyro_look"] = True
+    return mat
+
+
+def look_nodes(ob):
+    """The Pyro material's sliders on the Output: [(label, socket, tip, lo, hi)]."""
+    mat = ob.active_material if ob is not None else None
+    if mat is None or not mat.use_nodes:
+        return []
+    out = []
+    for label, tip, _v, lo, hi in LOOK:
+        n = mat.node_tree.nodes.get(label)
+        if n is not None and n.type == "VALUE":
+            out.append((label, n.outputs[0], tip, lo, hi))
+    n = mat.node_tree.nodes.get(LOOK_COLOR[0])
+    if n is not None and n.type == "RGB":
+        out.append((LOOK_COLOR[0], n.outputs[0], LOOK_COLOR[1], 0, 1))
+    return out
+
+
+def set_look(ob, **values):
+    names = {label.replace(" ", "_").lower(): sock for label, sock, *_ in look_nodes(ob)}
+    for k, v in values.items():
+        if k in names:
+            names[k].default_value = v
+
+
+RENDER_PYRO = (("cycles", "samples", 32), ("cycles", "use_denoising", True), ("cycles", "denoiser", "OPENIMAGEDENOISE"),
+               ("cycles", "use_light_tree", False), ("cycles", "volume_bounces", 4), ("cycles", "volume_step_rate", 2.0),
+               ("cycles", "volume_max_steps", 512), ("render", "use_persistent_data", True))
+
+
+def render_pyro(scene):
+    """Render Pyro: Cycles with the volume settings fire and smoke need, the world's light off (the fire lights it)."""
+    scene.render.engine = "CYCLES"
+    for owner, attr, v in RENDER_PYRO:
+        setattr(getattr(scene, owner), attr, v)
+    w = scene.world
+    if w is not None and w.use_nodes:
+        bg = next((n for n in w.node_tree.nodes if n.type == "BACKGROUND"), None)
+        if bg is not None:
+            bg.inputs["Strength"].default_value = 0.0
+
+
+def is_render_pyro(scene):
+    cy = getattr(scene, "cycles", None)
+    if scene.render.engine != "CYCLES" or cy is None:
+        return False
+    return all(getattr(getattr(scene, o), a) == v for o, a, v in RENDER_PYRO)
+
+
+def bake_progress(d):
+    """How far the bake has got: frames written to the cache / frames to bake."""
+    import os
+    total = max(d.cache_frame_end - d.cache_frame_start + 1, 1)
+    folder = bpy.path.abspath(os.path.join(d.cache_directory, "data"))
+    try:
+        n = len({f.rsplit("_", 1)[-1] for f in os.listdir(folder) if f.endswith((".vdb", ".uni", ".raw"))})
+    except OSError:
+        n = 0
+    return min(n / total, 1.0), n, total
+
+
+def _draw_render_pyro(col, scene):
+    if not outputs(scene, gas=True):
+        return
+    r = col.row()
+    r.operator("blenda4d.render_pyro", text="Render Pyro" + ("  (on)" if is_render_pyro(scene) else ""),
+               icon="VOLUME_DATA", depress=is_render_pyro(scene))
 
 
 # --- the rows (Blender's own settings) -------------------------------------------------------------------------------
@@ -235,14 +580,38 @@ OUTPUT_TABS = {
         ("adapt_margin", "Margin", lambda d: GAS(d) and d.use_adaptive_domain),
         ("adapt_threshold", "Threshold", lambda d: GAS(d) and d.use_adaptive_domain),
     ]),
-    "FORCES_GAS": ("Extra Forces", [
+    "PYRO_SCENE": ("Pyro Scene", [
+        H("Basic Settings"),
+        ("@b4d_voxel_size", "Voxel Size", None),
+        ("resolution_max", "Resolution Divisions", None),
+        ("@b4d_auto_size", "Auto Size", None),
+        ("use_adaptive_timesteps", "Adaptive Substeps", None),
+        ("timesteps_min", "Min Substeps", lambda d: d.use_adaptive_timesteps),
+        ("timesteps_max", "Max Substeps", lambda d: d.use_adaptive_timesteps),
+        ("cfl_condition", "Expected Advect Distance (CFL)", None),
+        ("time_scale", "Time Scale", None),
+        H("Padding"),
+        ("use_adaptive_domain", "Grow with the Smoke", None),
+        ("adapt_margin", "Margin (voxels)", lambda d: d.use_adaptive_domain),
+        ("adapt_threshold", "Threshold", lambda d: d.use_adaptive_domain),
+        ("additional_res", "Additional Divisions", lambda d: d.use_adaptive_domain),
+        H("Box Walls"),
+        ("use_collision_border_bottom", "Bottom", None), ("use_collision_border_top", "Top", None),
+        ("use_collision_border_left", "Left", None), ("use_collision_border_right", "Right", None),
+        ("use_collision_border_front", "Front", None), ("use_collision_border_back", "Back", None),
+        ("delete_in_obstacle", "Clear Inside Colliders", None),
+        H("Precision"),
+        ("openvdb_data_depth", "Precision", lambda d: d.cache_data_format == "OPENVDB"),
+    ]),
+    "FORCES_GAS": ("Forces", [
+        H("Buoyancy"),
         ("alpha", "Density Buoyancy", None),
         ("beta", "Temperature Buoyancy", None),
         ("vorticity", "Vorticity Strength", None),
-        H("Dissolve"),
-        ("use_dissolve_smoke", "Dissolve", None),
-        ("dissolve_speed", "Time", lambda d: d.use_dissolve_smoke),
-        ("use_dissolve_smoke_log", "Slow Fade", lambda d: d.use_dissolve_smoke),
+        H("Dissipation"),
+        ("use_dissolve_smoke", "Density Dissipation", None),
+        ("dissolve_speed", "Time (frames)", lambda d: d.use_dissolve_smoke),
+        ("use_dissolve_smoke_log", "Relative", lambda d: d.use_dissolve_smoke),
         H("Turbulence"),
         ("use_noise", "Turbulence", None),
         ("noise_scale", "Upres Factor", lambda d: d.use_noise),
@@ -250,6 +619,10 @@ OUTPUT_TABS = {
         ("noise_pos_scale", "Scale", lambda d: d.use_noise),
         ("noise_time_anim", "Time", lambda d: d.use_noise),
         ("highres_sampling", "Emitter Sampling", lambda d: d.use_noise),
+        H("Include"),
+        ("force_collection", "Forces", None),
+        ("effector_group", "Colliders", None),
+        ("fluid_group", "Emitters", None),
     ]),
     "FUEL": ("Fuel Combustion", [
         ("burning_rate", "Fuel Burning Rate", None),
@@ -375,42 +748,49 @@ OUTPUT_TABS = {
         ("fluid_group", "Emitters", None),
     ]),
 }
-GAS_TABS = ["BASIC", "FORCES_GAS", "FUEL", "GUIDES", "CACHE", "DRAW", "SCENE"]
+OUTPUT_TABS["LOOK"] = ("Look", [])                # the Pyro material's sliders (drawn by _output_page)
+GAS_TABS = ["PYRO_SCENE", "FORCES_GAS", "FUEL", "LOOK", "CACHE", "DRAW", "GUIDES"]
 LIQUID_TABS = ["BASIC", "LIQUID", "VISCOSITY", "MESH", "SPRAY", "GUIDES", "CACHE", "DRAW", "SCENE"]
 
+PYRO = lambda f: f.flow_type != "LIQUID"         # noqa: E731
+MESH = lambda f: f.flow_source == "MESH"          # noqa: E731
 FLOW_ROWS = [
-    ("flow_type", "Emits", lambda f: f.flow_type != "LIQUID"),
-    ("flow_behavior", "Mode", None),
-    ("use_inflow", "Emit", lambda f: f.flow_behavior != "GEOMETRY"),
-    ("subframes", "Sampling Substeps", None),
-    H("Pyro", lambda f: f.flow_type != "LIQUID"),
-    ("density", "Density", lambda f: f.flow_type in ("SMOKE", "BOTH")),
-    ("smoke_color", "Color", lambda f: f.flow_type in ("SMOKE", "BOTH")),
-    ("temperature", "Temperature", lambda f: f.flow_type != "LIQUID"),
-    ("fuel_amount", "Fuel", lambda f: f.flow_type in ("FIRE", "BOTH")),
-    ("use_absolute", "Absolute Density", lambda f: f.flow_type != "LIQUID"),
-    H("Source"),
-    ("flow_source", "Source", lambda f: f.flow_type != "LIQUID"),
+    H("Emission"),
+    ("@b4d_pyro_mode", "Mode", PYRO),
+    ("@b4d_pyro_add", "Emission", None),
+    ("use_inflow", "Emitting", lambda f: f.flow_behavior != "GEOMETRY"),
+    ("surface_distance", "Thickness", lambda f: MESH(f) and (not PYRO(f) or f.volume_density == 0.0 or f.use_plane_init)),
+    ("volume_density", "Volume Amount", lambda f: MESH(f) and not f.use_plane_init and (not PYRO(f) or f.volume_density > 0)),
+    ("use_plane_init", "Open Shape", lambda f: MESH(f)),
+    ("subframes", "Object Fidelity", None),
     ("particle_system", "Particles", lambda f: f.flow_source == "PARTICLES"),
     ("use_particle_size", "Set Size", lambda f: f.flow_source == "PARTICLES"),
     ("particle_size", "Size", lambda f: f.flow_source == "PARTICLES" and f.use_particle_size),
-    ("use_plane_init", "Flat Surface", lambda f: f.flow_source == "MESH"),
-    ("surface_distance", "Surface Emission", lambda f: f.flow_source == "MESH"),
-    ("volume_density", "Volume Emission", lambda f: f.flow_source == "MESH" and not f.use_plane_init),
-    ("density_vertex_group", "Map", lambda f: f.flow_source == "MESH"),
-    H("Initial Velocity"),
+    H("Density", PYRO),
+    ("@b4d_pyro_density", "Density", PYRO),
+    ("density", "Amount", lambda f: f.flow_type in ("SMOKE", "BOTH")),
+    ("smoke_color", "Color", lambda f: f.flow_type in ("SMOKE", "BOTH")),
+    ("density_vertex_group", "Map", MESH),
+    H("Temperature", PYRO),
+    ("@b4d_pyro_temp", "Temperature", PYRO),
+    ("temperature", "Amount", lambda f: PYRO(f) and f.temperature != 0.0),
+    ("use_absolute", "Absolute", PYRO),
+    H("Fuel", PYRO),
+    ("@b4d_pyro_fuel", "Fuel", PYRO),
+    ("fuel_amount", "Amount", lambda f: f.flow_type in ("FIRE", "BOTH")),
+    H("Velocity"),
     ("use_initial_velocity", "Initial Velocity", None),
     ("velocity_factor", "Object Velocity", lambda f: f.use_initial_velocity),
-    ("velocity_normal", "Along Normals", lambda f: f.use_initial_velocity and f.flow_source == "MESH"),
+    ("velocity_normal", "Along Normals", lambda f: f.use_initial_velocity and MESH(f)),
     ("velocity_random", "Random", lambda f: f.use_initial_velocity and f.flow_source == "PARTICLES"),
     ("velocity_coord", "Velocity", lambda f: f.use_initial_velocity),
-    H("Texture", lambda f: f.flow_type != "LIQUID" and f.flow_source == "MESH"),
-    ("use_texture", "Use Texture", lambda f: f.flow_type != "LIQUID" and f.flow_source == "MESH"),
-    ("noise_texture", "Texture", lambda f: f.use_texture and f.flow_type != "LIQUID"),
-    ("texture_map_type", "Mapping", lambda f: f.use_texture and f.flow_type != "LIQUID"),
-    ("uv_layer", "UV Map", lambda f: f.use_texture and f.texture_map_type == "UV"),
-    ("texture_size", "Size", lambda f: f.use_texture and f.texture_map_type == "AUTO"),
-    ("texture_offset", "Offset", lambda f: f.use_texture and f.flow_type != "LIQUID"),
+    H("Texture", lambda f: PYRO(f) and MESH(f)),
+    ("use_texture", "Use Texture", lambda f: PYRO(f) and MESH(f)),
+    ("noise_texture", "Texture", lambda f: f.use_texture and PYRO(f)),
+    ("texture_map_type", "Mapping", lambda f: f.use_texture and PYRO(f)),
+    ("uv_layer", "UV Map", lambda f: f.use_texture and PYRO(f) and f.texture_map_type == "UV"),
+    ("texture_size", "Size", lambda f: f.use_texture and PYRO(f) and f.texture_map_type == "AUTO"),
+    ("texture_offset", "Offset", lambda f: f.use_texture and PYRO(f)),
 ]
 EFFECTOR_ROWS = [
     ("use_effector", "Enabled", None),
@@ -431,6 +811,9 @@ def draw_rows(col, data, rows):
             col.separator()
             col.label(text=label)
             continue
+        if name.startswith("@"):
+            col.prop(data.id_data, name[1:], text=label)
+            continue
         if name == "density_vertex_group":
             ob = data.id_data
             if ob.vertex_groups:
@@ -449,49 +832,70 @@ def _output_page(col, ob, tab):
     if d is None:
         col.label(text="No simulation box (its Fluid modifier was taken off)")
         return
-    rows = OUTPUT_TABS[tab][1]
+    if tab == "LOOK":
+        _look_page(col, ob)
+        return
     if tab == "BASIC":
-        r = col.row()
-        size = max(ob.dimensions) / max(d.resolution_max, 1)
-        r.label(text=f"Voxel Size: {size * 100:.2f} cm")
-    draw_rows(col, d, rows)
+        col.prop(ob, "b4d_voxel_size", text="Voxel Size")
+    draw_rows(col, d, OUTPUT_TABS[tab][1])
     if tab == "CACHE":
         _bake_buttons(col, ob, d)
-    elif tab == "BASIC":
+    elif tab in ("BASIC", "PYRO_SCENE"):
         col.separator()
-        col.operator("blenda4d.fluid_fit", text="Fit to Emitters").name = ob.name
+        col.operator("blenda4d.fluid_fit", text="Fit to Emitters Now", icon="FULLSCREEN_ENTER").name = ob.name
+
+
+def _look_page(col, ob):
+    rows = look_nodes(ob)
+    if not rows:
+        col.label(text="The box's material has no Pyro sliders")
+        col.operator("blenda4d.pyro_look", text="Use the Pyro Material", icon="MATERIAL").name = ob.name
+        return
+    for label, sock, _tip, _lo, _hi in rows:
+        col.prop(sock, "default_value", text=label)
+    mat = ob.active_material
+    ramp = mat.node_tree.nodes.get("Flame Colors") if mat else None
+    if ramp is not None and ramp.type == "VALTORGB":
+        col.separator()
+        col.label(text="Flame Colors")
+        col.template_color_ramp(ramp, "color_ramp", expand=False)
+    col.separator()
+    _draw_render_pyro(col, bpy.context.scene)
 
 
 def _bake_buttons(col, ob, d):
     col.separator()
-    col.label(text="Bake")
     busy = d.is_cache_baking_any
-    if d.cache_type == "REPLAY":
-        col.label(text="Replay: worked out as it plays; free it to start again")
-        _op(col, ob, "FREE", "Free All")
-        return
-    if d.cache_type == "ALL":
-        r = col.row(align=True)
-        _op(r, ob, "PAUSE" if busy else "ALL", "Pause" if busy else "Bake All")
-        _op(r, ob, "FREE", "Free All")
-        return
-    for what, label, has in (("DATA", "Data", d.has_cache_baked_data),
-                             ("NOISE", "Turbulence", d.has_cache_baked_noise),
-                             ("MESH", "Mesh", d.has_cache_baked_mesh),
-                             ("PARTICLES", "Spray and Foam", d.has_cache_baked_particles),
-                             ("GUIDES", "Guides", d.has_cache_baked_guide)):
-        if what == "NOISE" and not (d.domain_type == "GAS" and d.use_noise):
-            continue
-        if what in ("MESH", "PARTICLES") and d.domain_type != "LIQUID":
-            continue
-        if what == "MESH" and not d.use_mesh:
-            continue
-        if what == "GUIDES" and not d.use_guide:
-            continue
-        r = col.row(align=True)
-        if d.cache_resumable and has and what == "DATA":
-            _op(r, ob, "RESUME", "Resume Data")
-        _op(r, ob, "FREE_" + what if has else "BAKE_" + what, ("Free " if has else "Bake ") + label)
+    if busy or d.has_cache_baked_any:
+        f, n, total = bake_progress(d)
+        r = col.row()
+        r.progress(factor=f, type="BAR", text=f"{'Baking' if busy else 'Baked'}: {n} of {total} frames")
+    r = col.row(align=True)
+    if busy:
+        _op(r, ob, "PAUSE", "Stop")
+    else:
+        _op(r, ob, "BAKE", "Bake")
+    _op(r, ob, "FREE", "Clear Cache")
+    if d.cache_type == "MODULAR" and not busy:
+        col.separator()
+        col.label(text="Parts")
+        for what, label, has in (("DATA", "Simulation", d.has_cache_baked_data),
+                                 ("NOISE", "Turbulence", d.has_cache_baked_noise),
+                                 ("MESH", "Mesh", d.has_cache_baked_mesh),
+                                 ("PARTICLES", "Spray and Foam", d.has_cache_baked_particles),
+                                 ("GUIDES", "Guides", d.has_cache_baked_guide)):
+            if what == "NOISE" and not (d.domain_type == "GAS" and d.use_noise):
+                continue
+            if what in ("MESH", "PARTICLES") and d.domain_type != "LIQUID":
+                continue
+            if what == "MESH" and not d.use_mesh:
+                continue
+            if what == "GUIDES" and not d.use_guide:
+                continue
+            r = col.row(align=True)
+            if d.cache_resumable and has and what == "DATA":
+                _op(r, ob, "RESUME", "Resume")
+            _op(r, ob, "FREE_" + what if has else "BAKE_" + what, ("Clear " if has else "Bake ") + label)
 
 
 def _op(col, ob, what, text):
@@ -530,24 +934,45 @@ _BAKE = {"ALL": "bake_all", "FREE": "free_all", "PAUSE": "pause_bake",
 
 
 class BLENDA4D_OT_fluid_bake(bpy.types.Operator):
-    """Bake or free the simulation's cache (Blender's own Bake and Free)"""
+    """Bake or clear the simulation's cache (Blender's own Bake and Free). Bake fits the box first when Auto Size is
+    on, keeps every frame on disk, and shows its progress"""
     bl_idname = "blenda4d.fluid_bake"
     bl_label = "Bake"
     name: bpy.props.StringProperty(options={"SKIP_SAVE"})
     what: bpy.props.StringProperty(options={"SKIP_SAVE"})
 
-    def execute(self, context):
+    def _run(self, context, how):
         ob = bpy.data.objects.get(self.name)
-        op = _BAKE.get(self.what)
-        if ob is None or op is None or domain(ob) is None:
+        what = self.what
+        d = domain(ob) if ob else None
+        if d is None:
+            return {"CANCELLED"}
+        if what == "BAKE":
+            if ob.get("b4d_auto_size"):
+                auto_size(context.scene, ob)
+            if d.cache_type == "REPLAY":
+                d.cache_type = "ALL"                  # a bake keeps every frame (Replay only keeps what was played)
+            d.cache_frame_start, d.cache_frame_end = context.scene.frame_start, context.scene.frame_end
+            what = "ALL" if d.cache_type == "ALL" else "BAKE_DATA"
+        op = _BAKE.get(what)
+        if op is None:
             return {"CANCELLED"}
         with context.temp_override(object=ob, active_object=ob):
-            getattr(bpy.ops.fluid, op)()
+            if how == "INVOKE_DEFAULT" and op.startswith("bake"):
+                getattr(bpy.ops.fluid, op)("INVOKE_DEFAULT")    # a job: Blender's progress bar, the UI stays live
+            else:
+                getattr(bpy.ops.fluid, op)()
         return {"FINISHED"}
+
+    def invoke(self, context, _event):
+        return self._run(context, "INVOKE_DEFAULT")
+
+    def execute(self, context):
+        return self._run(context, "EXEC_DEFAULT")
 
 
 class BLENDA4D_OT_fluid_fit(bpy.types.Operator):
-    """The box grows or shrinks to hold every emitter of its kind, with room around them"""
+    """The box is fitted round every emitter of its kind over the whole animation, with room round them"""
     bl_idname = "blenda4d.fluid_fit"
     bl_label = "Fit to Emitters"
     bl_options = {"REGISTER", "UNDO"}
@@ -555,18 +980,39 @@ class BLENDA4D_OT_fluid_fit(bpy.types.Operator):
 
     def execute(self, context):
         ob = bpy.data.objects.get(self.name)
-        d = domain(ob) if ob else None
-        if d is None:
+        if ob is None or not auto_size(context.scene, ob):
             return {"CANCELLED"}
-        gas = d.domain_type == "GAS"
-        ems = [o for o in context.scene.objects if flow(o) is not None and (flow(o).flow_type != "LIQUID") == gas]
-        if not ems:
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_render_pyro(bpy.types.Operator):
+    """Cycles with the settings fire and smoke need: 32 samples and denoising, more volume bounces, a finer volume
+    step, no light tree, persistent data, and the world's light off so the fire lights the scene"""
+    bl_idname = "blenda4d.render_pyro"
+    bl_label = "Render Pyro"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        render_pyro(context.scene)
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_pyro_look(bpy.types.Operator):
+    """Give the box the Pyro material, with its look as a few sliders"""
+    bl_idname = "blenda4d.pyro_look"
+    bl_label = "Pyro Material"
+    bl_options = {"REGISTER", "UNDO"}
+    name: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        ob = bpy.data.objects.get(self.name)
+        if ob is None or ob.type != "MESH":
             return {"CANCELLED"}
-        tmp = make_output(context, gas, ems)
-        ob.location, ob.scale = tmp.location, tmp.scale
-        me = tmp.data
-        bpy.data.objects.remove(tmp)
-        bpy.data.meshes.remove(me)
+        mat = pyro_material(ob)
+        if ob.data.materials:
+            ob.data.materials[0] = mat
+        else:
+            ob.data.materials.append(mat)
         return {"FINISHED"}
 
 
@@ -613,7 +1059,10 @@ def _on_update(scene, depsgraph=None):
         bpy.app.timers.register(run, first_interval=0.0)
 
 
-classes = (BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output)
+classes = (BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output, BLENDA4D_OT_render_pyro,
+           BLENDA4D_OT_pyro_look)
+_OB_PROPS = ("b4d_voxel_size", "b4d_auto_size", "b4d_pyro_density", "b4d_pyro_temp", "b4d_pyro_fuel", "b4d_pyro_mode",
+             "b4d_pyro_add")
 _saved = {}
 
 
@@ -621,6 +1070,27 @@ def register():
     from . import kinds, om_menu, tag_pages
     for c in classes:
         bpy.utils.register_class(c)
+    P, O = bpy.props, bpy.types.Object
+    O.b4d_voxel_size = P.FloatProperty(
+        name="Voxel Size", get=_voxel_get, set=_voxel_set, min=0.0001, soft_max=1.0, subtype="DISTANCE", unit="LENGTH",
+        precision=3, description="The size of one cell of the simulation: smaller is finer and slower (Blender: "
+                                 "Resolution Divisions = the box's longest side / voxel size)")
+    O.b4d_auto_size = P.BoolProperty(
+        name="Auto Size", default=False,
+        description="The box fits itself round every emitter over the whole animation when a tag goes on and before "
+                    "each bake (written as the box's own place and size)")
+    O.b4d_pyro_density = P.BoolProperty(name="Density", get=_dens_get, set=_dens_set,
+                                        description="Gives off smoke (Blender: Flow Type Smoke or Fire + Smoke)")
+    O.b4d_pyro_temp = P.BoolProperty(name="Temperature", get=_temp_get, set=_temp_set,
+                                     description="Gives off heat, which rises (Blender: Temperature Difference)")
+    O.b4d_pyro_fuel = P.BoolProperty(name="Fuel", get=_fuel_get, set=_fuel_set,
+                                     description="Gives off fuel, which burns into fire (Blender: Flow Type Fire)")
+    O.b4d_pyro_mode = P.EnumProperty(name="Mode", items=_MODES, get=_mode_get, set=_mode_set)
+    O.b4d_pyro_add = P.EnumProperty(name="Emission", items=_ADDS, get=_add_get, set=_add_set,
+                                    description="Blender: Flow Behavior")
+    from . import render_settings
+    if _draw_render_pyro not in render_settings.ENGINE_EXTRA:
+        render_settings.ENGINE_EXTRA.append(_draw_render_pyro)
     for kind, label, tabs in ((PYRO_OUT, "Pyro Output", GAS_TABS), (LIQUID_OUT, "Liquid Output", LIQUID_TABS)):
         kinds.add(kind, label, "VOLUME_DATA" if kind == PYRO_OUT else "MOD_FLUIDSIM",
                   create=(lambda gas: lambda context: make_output(context, gas))(kind == PYRO_OUT),
@@ -662,5 +1132,11 @@ def unregister():
         kinds.RESOLVERS.remove(_resolve)
     kinds.KINDS.pop(PYRO_OUT, None)
     kinds.KINDS.pop(LIQUID_OUT, None)
+    from . import render_settings
+    if _draw_render_pyro in render_settings.ENGINE_EXTRA:
+        render_settings.ENGINE_EXTRA.remove(_draw_render_pyro)
+    for n in _OB_PROPS:
+        if hasattr(bpy.types.Object, n):
+            delattr(bpy.types.Object, n)
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
