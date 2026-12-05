@@ -14,8 +14,8 @@ latest dates, not targets. Publishing still needs his typed go. Owner of this li
 | Dynamics: Rigid / Soft / Collider / Ghost tags, presets | Built; "exactly as C4D 2027" check open | dynamics |
 | Volume Shaper / Skin / Filter | Built | volume-builder |
 | Layers, Variations | Built (Layers shipped in 0.1.58.7) | done |
-| Tags: Vertex painting, the 16 extra tags, Pose Morph | Built | c4d-cleanroom (not started) | open .c4d files, read-only, clean-room (brief: ~/Documents/AI_Experiemnts/c4d_cleanroom/BRIEF.md): meshes, hierarchy, primitives, cameras, lights, basic materials, keyframes | target Dec 11; starts after the video script is done |
-| tags-1-0 |
+| Tags: Vertex painting, the 16 extra tags, Pose Morph | Built | tags-1-0 |
+| Open .c4d files, read-only, clean-room (brief: ~/Documents/AI_Experiemnts/c4d_cleanroom/BRIEF.md): meshes, hierarchy, primitives, cameras, lights, basic materials, keyframes | Not started; target Dec 11, starts after the video script | c4d-cleanroom |
 | Nothing hidden: plain Blender data shown in the Object Manager | Built | nothing-hidden |
 | Render Viewer Color tab: color correction, effects, movies | Built (1d5ec1e) | MAIN |
 
@@ -64,9 +64,11 @@ The features have to be ready early so the video gets time. Joseph approves the 
 ## New logo and opening animation (Joseph, Dec 4)
 
 Marden Blake (Bluerei) redesigns the Blenda 4D logo and makes a new opening animation for it.
-- Needed by about Dec 11 to make the launch film's first cut, and the splash, add-on icon, site and Discord need it too.
-- Licence: his GPL OK covers the icons only. Get his written OK for the logo and the animation as well, with how they
-  may be used (add-on, site, video).
+- Joseph (Dec 4): no brief, "let's see what he comes up with". No deadline or specs go to Marden from us. The draft
+  was deleted unsent.
+- The launch film, splash, add-on icon, site and Discord use his logo once it arrives. Until then they keep the current one.
+- Licence: his GPL OK covers the icons only. Once he delivers, ask for his written OK for the logo and the animation,
+  with Joseph's OK on the wording first.
 - Owner of contact with Marden: the launch-video session.
 
 ## Held for 1.0 (Joseph, Dec 4)
