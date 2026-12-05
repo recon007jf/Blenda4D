@@ -140,6 +140,7 @@ def make_output(context, gas, around=()):
     else:
         d.use_mesh = True                             # the liquid is drawn as a surface
         d.use_collision_border_bottom = True
+        ob["b4d_auto_size"] = True
     _material(ob, gas)
     for o in sc.objects:                              # what already collides with bodies collides with this too
         _auto_collider(o)
@@ -273,6 +274,11 @@ def auto_size(scene, out, keep_voxel=None):
         keep_voxel = bool(out.get("b4d_sized"))      # once sized, a refit keeps the voxel size the user has
     voxel = max(box_size(out)) / max(d.resolution_max, 1)
     lo, hi, e = _sample_bounds(scene, obs)
+    if not gas:                                       # liquid lands in or on its containers: the box holds them too
+        cont = [o for o in scene.objects if fluid_mod(o, "EFFECTOR") is not None and o.type == "MESH"]
+        if cont:
+            clo, chi, _ce = _sample_bounds(scene, cont)
+            lo, hi = Vector(map(min, lo, clo)), Vector(map(max, hi, chi))
     if gas:
         side, up, down = 3.0 * e, 6.0 * e, 1.0 * e
     else:
@@ -382,6 +388,67 @@ def _mode_set(self, i):
     else:
         f.volume_density = 0.0
         f.surface_distance = f.surface_distance or 1.0
+
+
+_LIQUID_MODES = [("FILL", "Fill", "Fills its shape with liquid once, at the start (Blender: Flow Behavior Geometry)"),
+                 ("STREAM", "Stream", "Pours liquid out of its surface, along its normals, every frame it is on "
+                                      "(Blender: Flow Behavior Inflow, Initial Velocity along Normals)"),
+                 ("DRAIN", "Drain", "Takes liquid away where it touches (Blender: Flow Behavior Outflow)")]
+_LIQ_IDS = {"GEOMETRY": 0, "INFLOW": 1, "OUTFLOW": 2}
+
+
+def _liq_get(self):
+    f = flow(self)
+    return _LIQ_IDS.get(f.flow_behavior, 0) if f else 0
+
+
+def _liq_set(self, i):
+    f = flow(self)
+    if f is None:
+        return
+    f.flow_behavior = ("GEOMETRY", "INFLOW", "OUTFLOW")[i]
+    if i == 1:
+        f.use_initial_velocity = True
+        if f.velocity_normal == 0.0:
+            f.velocity_normal = 1.5                   # my choice: a pour, 1.5 m/s
+
+
+def stream_range(ob, start, end):
+    """A stream pours from Start to End only: Emitting keyed on at Start and off after End (Blender: Use Flow,
+    keyframed on the Fluid modifier, so plain Blender pours the same)."""
+    f = flow(ob)
+    if f is None:
+        return
+    m = fluid_mod(ob, "FLOW")
+    path = f'modifiers["{m.name}"].flow_settings.use_inflow'
+    ad = ob.animation_data
+    if ad and ad.action:
+        try:
+            ob.keyframe_delete(path)
+        except (RuntimeError, TypeError):
+            pass
+        for fr in range(int(min(start, end)) - 2, int(max(start, end)) + 3):
+            try:
+                ob.keyframe_delete(path, frame=fr)
+            except (RuntimeError, TypeError):
+                pass
+    sc = bpy.context.scene
+    if start > sc.frame_start:
+        f.use_inflow = False
+        ob.keyframe_insert(path, frame=start - 1)
+    f.use_inflow = True
+    ob.keyframe_insert(path, frame=start)
+    if end < sc.frame_end:
+        f.use_inflow = False
+        ob.keyframe_insert(path, frame=end + 1)
+    f.use_inflow = True
+
+
+def _range_update(self, context):
+    if self.b4d_stream_end < self.b4d_stream_start:
+        self.b4d_stream_end = self.b4d_stream_start
+        return
+    stream_range(self, self.b4d_stream_start, self.b4d_stream_end)
 
 
 _ADDS = [("ADD", "Add", "Adds every frame (Blender: Inflow)"),
@@ -566,25 +633,6 @@ GAS = lambda d: d.domain_type == "GAS"            # noqa: E731
 LIQ = lambda d: d.domain_type == "LIQUID"         # noqa: E731
 
 OUTPUT_TABS = {
-    "BASIC": ("Basic Settings", [
-        ("domain_type", "Type", None),
-        ("resolution_max", "Resolution Divisions", None),
-        ("time_scale", "Time Scale", None),
-        ("cfl_condition", "Expected Advect Distance (CFL)", None),
-        ("use_adaptive_timesteps", "Adaptive Substeps", None),
-        ("timesteps_min", "Min Substeps", lambda d: d.use_adaptive_timesteps),
-        ("timesteps_max", "Max Substeps", lambda d: d.use_adaptive_timesteps),
-        ("delete_in_obstacle", "Clear Inside Colliders", None),
-        H("Box Walls"),
-        ("use_collision_border_front", "Front", None), ("use_collision_border_back", "Back", None),
-        ("use_collision_border_left", "Left", None), ("use_collision_border_right", "Right", None),
-        ("use_collision_border_top", "Top", None), ("use_collision_border_bottom", "Bottom", None),
-        H("Adaptive Box", GAS),
-        ("use_adaptive_domain", "Adaptive Box", GAS),
-        ("additional_res", "Additional Divisions", lambda d: GAS(d) and d.use_adaptive_domain),
-        ("adapt_margin", "Margin", lambda d: GAS(d) and d.use_adaptive_domain),
-        ("adapt_threshold", "Threshold", lambda d: GAS(d) and d.use_adaptive_domain),
-    ]),
     "FLUID": ("Fluid", [
         H("Basic Settings"),
         ("@b4d_voxel_size", "Voxel Size", None),
@@ -595,11 +643,11 @@ OUTPUT_TABS = {
         ("timesteps_max", "Max Substeps", lambda d: d.use_adaptive_timesteps),
         ("cfl_condition", "Expected Advect Distance (CFL)", None),
         ("time_scale", "Time Scale", None),
-        H("Padding"),
-        ("use_adaptive_domain", "Grow with the Smoke", None),
-        ("adapt_margin", "Margin (voxels)", lambda d: d.use_adaptive_domain),
-        ("adapt_threshold", "Threshold", lambda d: d.use_adaptive_domain),
-        ("additional_res", "Additional Divisions", lambda d: d.use_adaptive_domain),
+        H("Padding", GAS),
+        ("use_adaptive_domain", "Grow with the Smoke", GAS),
+        ("adapt_margin", "Margin (voxels)", lambda d: GAS(d) and d.use_adaptive_domain),
+        ("adapt_threshold", "Threshold", lambda d: GAS(d) and d.use_adaptive_domain),
+        ("additional_res", "Additional Divisions", lambda d: GAS(d) and d.use_adaptive_domain),
         H("Box Walls"),
         ("use_collision_border_bottom", "Bottom", None), ("use_collision_border_top", "Top", None),
         ("use_collision_border_left", "Left", None), ("use_collision_border_right", "Right", None),
@@ -755,14 +803,20 @@ OUTPUT_TABS = {
 }
 OUTPUT_TABS["LOOK"] = ("Look", [])                # the Smoke & Fire material's sliders (drawn by _output_page)
 GAS_TABS = ["FLUID", "FORCES_GAS", "FUEL", "LOOK", "CACHE", "DRAW", "GUIDES"]
-LIQUID_TABS = ["BASIC", "LIQUID", "VISCOSITY", "MESH", "SPRAY", "GUIDES", "CACHE", "DRAW", "SCENE"]
+OUTPUT_TABS["SPRAY"] = ("Spray, Foam and Bubbles", OUTPUT_TABS["SPRAY"][1])
+OUTPUT_TABS["SCENE"] = ("Forces", OUTPUT_TABS["SCENE"][1])
+LIQUID_TABS = ["FLUID", "LIQUID", "VISCOSITY", "MESH", "SPRAY", "SCENE", "CACHE", "DRAW", "GUIDES"]
 
 GASF = lambda f: f.flow_type != "LIQUID"         # noqa: E731
 MESH = lambda f: f.flow_source == "MESH"          # noqa: E731
 FLOW_ROWS = [
     H("Emission"),
     ("@b4d_flow_mode", "Mode", GASF),
-    ("@b4d_flow_add", "Emission", None),
+    ("@b4d_flow_add", "Emission", GASF),
+    ("@b4d_liquid_mode", "Emission", lambda f: not GASF(f)),
+    ("velocity_normal", "Speed (m/s)", lambda f: not GASF(f) and f.flow_behavior == "INFLOW"),
+    ("@b4d_stream_start", "Start Frame", lambda f: not GASF(f) and f.flow_behavior == "INFLOW"),
+    ("@b4d_stream_end", "End Frame", lambda f: not GASF(f) and f.flow_behavior == "INFLOW"),
     ("use_inflow", "Emitting", lambda f: f.flow_behavior != "GEOMETRY"),
     ("surface_distance", "Thickness", lambda f: MESH(f) and (not GASF(f) or f.volume_density == 0.0 or f.use_plane_init)),
     ("volume_density", "Volume Amount", lambda f: MESH(f) and not f.use_plane_init and (not GASF(f) or f.volume_density > 0)),
@@ -840,12 +894,10 @@ def _output_page(col, ob, tab):
     if tab == "LOOK":
         _look_page(col, ob)
         return
-    if tab == "BASIC":
-        col.prop(ob, "b4d_voxel_size", text="Voxel Size")
     draw_rows(col, d, OUTPUT_TABS[tab][1])
     if tab == "CACHE":
         _bake_buttons(col, ob, d)
-    elif tab in ("BASIC", "FLUID"):
+    elif tab == "FLUID":
         col.separator()
         col.operator("blenda4d.fluid_fit", text="Fit to Emitters Now", icon="FULLSCREEN_ENTER").name = ob.name
 
@@ -1018,6 +1070,48 @@ class BLENDA4D_OT_fluid_fit(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def make_stream(context, location=None, radius=0.08, speed=1.5):
+    """A Liquid Stream: a small disc at the 3D cursor, facing down, pouring liquid along its normal."""
+    from .primitives import tidy_name
+    import bmesh
+    me = bpy.data.meshes.new("Liquid Stream")
+    bm = bmesh.new()
+    bmesh.ops.create_circle(bm, cap_ends=True, segments=16, radius=radius)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("Liquid Stream", me)
+    context.collection.objects.link(ob)
+    tidy_name(ob)
+    ob.location = location if location is not None else context.scene.cursor.location
+    ob.rotation_euler = (3.14159265, 0.0, 0.0)        # its normal points down: it pours down
+    context.view_layer.update()
+    add(context, ob, "LIQUID")
+    f = flow(ob)
+    f.use_plane_init = True
+    f.surface_distance = 1.5
+    ob.b4d_liquid_mode = "STREAM"
+    f.velocity_normal = speed
+    sc = context.scene
+    ob["b4d_stream_start"], ob["b4d_stream_end"] = sc.frame_start, sc.frame_end
+    return ob
+
+
+class BLENDA4D_OT_liquid_stream(bpy.types.Operator):
+    """A small disc at the 3D cursor that pours liquid down (a Fluid Flow, Liquid, Inflow, with its speed along its
+    normal); its Fluid Domain comes with it"""
+    bl_idname = "blenda4d.liquid_stream"
+    bl_label = "Liquid Stream"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        ob = make_stream(context)
+        for o in context.view_layer.objects.selected:
+            o.select_set(False)
+        ob.select_set(True)
+        context.view_layer.objects.active = ob
+        return {"FINISHED"}
+
+
 class BLENDA4D_OT_render_smoke_fire(bpy.types.Operator):
     """Cycles with the settings fire and smoke need: 32 samples and denoising, more volume bounces, a finer volume
     step, no light tree, persistent data, and the world's light off so the fire lights the scene"""
@@ -1093,9 +1187,9 @@ def _on_update(scene, depsgraph=None):
         bpy.app.timers.register(run, first_interval=0.0)
 
 
-classes = (BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output, BLENDA4D_OT_render_smoke_fire,
+classes = (BLENDA4D_OT_liquid_stream, BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output, BLENDA4D_OT_render_smoke_fire,
            BLENDA4D_OT_smoke_fire_look)
-_OB_PROPS = ("b4d_voxel_size", "b4d_auto_size", "b4d_flow_density", "b4d_flow_temp", "b4d_flow_fuel", "b4d_flow_mode",
+_OB_PROPS = ("b4d_liquid_mode", "b4d_stream_start", "b4d_stream_end", "b4d_voxel_size", "b4d_auto_size", "b4d_flow_density", "b4d_flow_temp", "b4d_flow_fuel", "b4d_flow_mode",
              "b4d_flow_add")
 _saved = {}
 
@@ -1119,6 +1213,12 @@ def register():
                                      description="Gives off heat, which rises (Blender: Temperature Difference)")
     O.b4d_flow_fuel = P.BoolProperty(name="Fuel", get=_fuel_get, set=_fuel_set,
                                      description="Gives off fuel, which burns into fire (Blender: Flow Type Fire)")
+    O.b4d_liquid_mode = P.EnumProperty(name="Emission", items=_LIQUID_MODES, get=_liq_get, set=_liq_set,
+                                       description="Blender: Flow Behavior")
+    O.b4d_stream_start = P.IntProperty(name="Start Frame", default=1, update=_range_update,
+                                       description="The stream starts pouring here (keys Blender's Use Flow)")
+    O.b4d_stream_end = P.IntProperty(name="End Frame", default=250, update=_range_update,
+                                     description="The stream stops after here (keys Blender's Use Flow)")
     O.b4d_flow_mode = P.EnumProperty(name="Mode", items=_MODES, get=_mode_get, set=_mode_set)
     O.b4d_flow_add = P.EnumProperty(name="Emission", items=_ADDS, get=_add_get, set=_add_set,
                                     description="Blender: Flow Behavior")

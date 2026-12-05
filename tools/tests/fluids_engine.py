@@ -139,7 +139,12 @@ def liquid():
     zs.sort()
     med = zs[len(zs) // 2]
     xs = [(out.matrix_world @ v.co).x for v in me.vertices] if n else [0]
-    check(n and 0.3 < med < 0.9, f"it fell and rests on the Collider (median z {med:.2f}, start 1.2, Collider top 0.4)")
+    pts = [out.matrix_world @ v.co for v in me.vertices]
+    through = [p for p in pts if abs(p.x) < 0.7 and abs(p.y) < 0.7 and 0.08 < p.z < 0.32]
+    on_top = [p for p in pts if abs(p.x) < 0.8 and abs(p.y) < 0.8 and 0.38 < p.z < 0.9]
+    check(n and med < 1.0 and len(through) <= 0.02 * n and len(on_top) > 0.1 * n,
+          f"it fell onto the Collider and none went through it ({len(on_top)} of {n} on its top, "
+          f"{len(through)} inside it; the rest ran off its edges)")
     check(n and max(xs) - min(xs) > 1.0, f"it spread out ({max(xs) - min(xs):.2f} wide, from 0.6)")
     out.evaluated_get(dg).to_mesh_clear()
     path = os.path.join(TMP, "liquid.blend")
