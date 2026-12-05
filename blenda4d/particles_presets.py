@@ -1438,32 +1438,47 @@ def _nuke_look(out, f0):
     L = nt.links.new
     vi = nt.nodes.new("ShaderNodeVolumeInfo")
     pv = nt.nodes.new("ShaderNodeVolumePrincipled")
+    # the cap stays a solid cauliflower as it spreads and thins (Grable): all but the faintest smoke reads as solid
+    # (thin smoke counts nearly as much as thick), and the faintest wisps at its edge are cut away
+    solid = nt.nodes.new("ShaderNodeMapRange"); solid.clamp = True; solid.label = "Solid Smoke"
+    solid.inputs[1].default_value, solid.inputs[2].default_value = 0.01, 0.2
+    L(vi.outputs["Density"], solid.inputs[0])
+    curve = nt.nodes.new("ShaderNodeMath"); curve.operation = "POWER"; curve.inputs[1].default_value = 0.7
+    L(solid.outputs[0], curve.inputs[0])
     thick = nt.nodes.new("ShaderNodeMath"); thick.operation = "MULTIPLY"; thick.label = "Thickness"
-    thick.inputs[1].default_value = 120.0             # thick enough to show its billows as solid shapes
-    L(vi.outputs["Density"], thick.inputs[0]); L(thick.outputs[0], pv.inputs["Density"])
+    thick.inputs[1].default_value = 80.0              # solid billows that still take the sun
+    L(curve.outputs[0], thick.inputs[0]); L(thick.outputs[0], pv.inputs["Density"])
     floor_ = nt.nodes.new("ShaderNodeMath"); floor_.operation = "MAXIMUM"; floor_.inputs[1].default_value = 0.001
     L(vi.outputs["Density"], floor_.inputs[0])
     col = nt.nodes.new("ShaderNodeVectorMath"); col.operation = "DIVIDE"      # the colour grid holds colour x density
     L(vi.outputs["Color"], col.inputs[0]); L(floor_.outputs[0], col.inputs[1])
-    cool = nt.nodes.new("ShaderNodeMix"); cool.data_type = "RGBA"; cool.label = "Cools to Grey"
-    L(col.outputs[0], cool.inputs["A"]); cool.inputs["B"].default_value = (0.78, 0.76, 0.74, 1.0)
-    _keys(cool.inputs["Factor"], [(0, 0.0), (40, 0.0), (130, 0.2)], f0)
+    # sunlit smoke is light tan (Grable 1953): the fireball's pink-brown, the dust's cream, mostly tan
+    cool = nt.nodes.new("ShaderNodeMix"); cool.data_type = "RGBA"; cool.label = "Smoke Color"
+    L(col.outputs[0], cool.inputs["A"]); cool.inputs["B"].default_value = (0.86, 0.78, 0.68, 1.0)
+    _keys(cool.inputs["Factor"], [(0, 0.55), (40, 0.7), (130, 0.8)], f0)
     L(cool.outputs["Result"], pv.inputs["Color"])
-    # the fireball's share of each voxel: its gas is redder (R - B) than the dust's
+    # where the fireball's own gas is (its colour marks it: far redder, R - B, than the dust), and how hot it is
+    # next to the rest of the cloud just then: the hottest part of it glows (the coarse simulation spreads its
+    # heat out far faster than a real fireball cools, so the heat is read against its own falling peak)
     sep = nt.nodes.new("ShaderNodeSeparateColor"); L(col.outputs[0], sep.inputs[0])
     rb = nt.nodes.new("ShaderNodeMath"); rb.operation = "SUBTRACT"
     L(sep.outputs[0], rb.inputs[0]); L(sep.outputs[2], rb.inputs[1])
-    share = nt.nodes.new("ShaderNodeMapRange"); share.clamp = True
-    share.inputs[1].default_value, share.inputs[2].default_value = 0.1, 0.3
+    share = nt.nodes.new("ShaderNodeMapRange"); share.clamp = True; share.label = "Fireball Gas"
+    share.inputs[1].default_value, share.inputs[2].default_value = 0.25, 0.6
     L(rb.outputs[0], share.inputs[0])
-    hot = nt.nodes.new("ShaderNodeMath"); hot.operation = "MULTIPLY"
-    L(share.outputs[0], hot.inputs[0]); L(vi.outputs["Density"], hot.inputs[1])
+    heat = nt.nodes.new("ShaderNodeAttribute"); heat.attribute_name = "heat"   # the smoke's own heat grid (Volume
+    gain = nt.nodes.new("ShaderNodeMath"); gain.operation = "MULTIPLY"          # Info's Temperature reads 0 for it)
+    gain.label = "Heat against its peak"
+    L(heat.outputs["Fac"], gain.inputs[0])
+    _keys(gain.inputs[1], [(0, 0.5), (10, 0.5), (30, 0.85), (45, 1.2), (60, 1.8), (100, 4.5), (140, 11.0)], f0)
+    hot = nt.nodes.new("ShaderNodeMath"); hot.operation = "MULTIPLY"; hot.use_clamp = True
+    L(share.outputs[0], hot.inputs[0]); L(gain.outputs[0], hot.inputs[1])
     ramp = nt.nodes.new("ShaderNodeValToRGB"); ramp.label = "Fire Color"
     els = ramp.color_ramp.elements
-    els[0].position, els[0].color = 0.15, (0.0, 0.0, 0.0, 1.0)
-    els[1].position, els[1].color = 1.0, (1.0, 0.75, 0.45, 1.0)
-    els.new(0.3).color = (0.6, 0.12, 0.01, 1.0)
-    els.new(0.55).color = (1.0, 0.4, 0.08, 1.0)
+    els[0].position, els[0].color = 0.08, (0.0, 0.0, 0.0, 1.0)
+    els[1].position, els[1].color = 1.0, (1.0, 0.85, 0.6, 1.0)
+    els.new(0.3).color = (0.55, 0.07, 0.0, 1.0)
+    els.new(0.6).color = (1.0, 0.32, 0.04, 1.0)
     L(hot.outputs[0], ramp.inputs[0])
     flash = nt.nodes.new("ShaderNodeMix"); flash.data_type = "RGBA"; flash.label = "Flash"
     L(ramp.outputs[0], flash.inputs["A"]); flash.inputs["B"].default_value = (1.0, 0.97, 0.9, 1.0)
@@ -1474,9 +1489,10 @@ def _nuke_look(out, f0):
     lit = nt.nodes.new("ShaderNodeVectorMath"); lit.operation = "SCALE"
     L(flash.outputs["Result"], lit.inputs[0]); L(there.outputs[0], lit.inputs["Scale"])
     L(lit.outputs[0], pv.inputs["Emission Color"])
-    # brightness over time (Trinity: blinding for ~2 s, then a dull red glow; ~6x time-lapse)
-    _keys(pv.inputs["Emission Strength"], [(0, 120.0), (2, 48.0), (7, 27.0), (19, 13.0), (39, 6.6), (69, 3.3),
-                                           (109, 1.5), (159, 0.6)], f0)
+    # brightness: blinding for the first moments (Trinity, Badger), then the heat inside keeps glowing through the
+    # whole rise (Grable: the cap's underside and core still orange-red long after)
+    _keys(pv.inputs["Emission Strength"], [(0, 120.0), (2, 48.0), (7, 27.0), (19, 14.0), (39, 10.0), (69, 9.0),
+                                           (109, 8.0), (159, 7.0)], f0)
     L(pv.outputs[0], o.inputs["Volume"])
     out.data.materials.clear()
     out.data.materials.append(mat)
@@ -1516,9 +1532,9 @@ def _explosion_nuclear(context, root):
     skirt = _fluid_source(context, root, "Ground Skirt", _ring(1.2 * R, 0.12 * R), (0.0, 0.0, 0.07 * R), "FLUID_FLOW",
                           role="skirt")
     for ob, temp, dens, color, frames in (
-            (ball, 4.0, 1.0, (0.55, 0.3, 0.2), (f0, f0 + 7)),           # red-brown (nitrogen oxides)
-            (stem, 0.1, 0.8, (0.78, 0.68, 0.55), (f0 + 5, f0 + 150)),   # desert dust
-            (skirt, 0.0, 0.8, (0.78, 0.68, 0.55), (f0 + 1, f0 + 7))):
+            (ball, 4.0, 1.0, (0.9, 0.35, 0.2), (f0, f0 + 7)),            # red-brown (nitrogen oxides)
+            (stem, 0.1, 0.8, (0.8, 0.72, 0.62), (f0 + 5, f0 + 150)),    # desert dust
+            (skirt, 0.0, 0.8, (0.9, 0.86, 0.78), (f0 + 1, f0 + 7))):     # pale, as Grable's
         f = fluids.flow(ob)
         f.flow_type, f.flow_behavior, f.flow_source = "SMOKE", "INFLOW", "MESH"
         f.use_plane_init, f.volume_density, f.surface_distance = False, 1.0, 1.5

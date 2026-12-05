@@ -171,7 +171,10 @@ def nuke_checks():
     for f in (sc.frame_start, sc.frame_start + 100):
         sc.frame_set(f)
         glow.append(em.default_value if em else 0.0)
-    check(em is not None and glow[0] > 20 * glow[1], "nuclear: blinding at first, a dull glow once it has cooled")
+    check(em is not None and glow[0] > 10 * glow[1], "nuclear: blinding at first")
+    check(em is not None and glow[1] >= 5.0, "nuclear: the heat inside still glows 100 frames on (Grable: it never goes black)")
+    check(mat is not None and any(n.type == "ATTRIBUTE" and n.attribute_name == "heat" for n in mat.node_tree.nodes),
+          "nuclear: the glow reads the smoke's own heat grid")
     seen = {}
     for f in range(sc.frame_start, sc.frame_start + 101):
         sc.frame_set(f)
