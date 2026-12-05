@@ -742,7 +742,7 @@ def _label_split(c, text):
 
 NAME_U = 4.2        # the Objects list: the name column, in UI units (fixed, so a wide panel widens only the slider)
 PILL_W = 2.0        # the Does column, in UI units: one icon (and the header word), no wider
-SHORT = 7           # names longer than this show abbreviated in the list (Cylinder -> Cylndr); the tooltip has the full name
+SHORT = 6           # names longer than this show abbreviated in the list (Cylinder -> Cylndr); 6 fits the name column; the tooltip has the full name
 
 
 def short_name(name):
