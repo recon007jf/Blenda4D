@@ -1,8 +1,13 @@
-# Pyro in Blenda 4D 1.0: how C4D 2027 does it, and how we match it on Blender's own data
+# Smoke & Fire (Blender's Fluid) in Blenda 4D 1.0: how C4D 2027 does it, and how we match it on Blender's own data
 
 Joseph (Dec 4): full C4D-style controls, rocket-launch results in a few clicks, and nothing hidden from plain Blender.
 Survey from Maxon's official help (Pyro Emitter tag, Pyro Fuel tag, Pyro Output, Pyro Scene, Pyro controls,
 interaction and rendering pages), in our own words; no Maxon text or data copied.
+
+> **Naming (Joseph, Dec 4): we never call it "Pyro".** "Pyro" is Maxon's product name. Blenda uses Blender's own names
+> everywhere in the UI, menus, presets, tooltips and video: **Fluid Flow** tag (Smoke / Fire / Fire + Smoke), **Fluid
+> Domain** object (Gas / Liquid), **Fluid Effector** tag (Collision / Guide), the project's **Fluid** settings page, and
+> **Render Smoke & Fire**. In this document, "Pyro" only names the C4D feature we studied.
 
 ## How C4D's Pyro works (three parts)
 
@@ -27,13 +32,13 @@ The space is unbounded: there is no box to size.
 
 | C4D | Blenda shows | Stored as (plain Blender) |
 |---|---|---|
-| Pyro Emitter tag | Pyro Emitter tag on the object | the object's **Fluid modifier, type Flow** (Smoke / Fire / Both) |
-| Pyro Fuel tag | Pyro Fuel tag | the same Flow modifier, type Fire, fuel only |
-| Pyro Output object | Pyro Output object in the Object Manager | the **Fluid Domain** object (a box with a Fluid modifier, type Domain, Gas) |
-| Pyro Scene settings | Project Settings > Simulation > Pyro page, plus the Output's own pages | the Domain modifier's own settings, edited directly (no copy kept elsewhere) |
+| Pyro Emitter tag | Fluid Flow tag on the object | the object's **Fluid modifier, type Flow** (Smoke / Fire / Both) |
+| Pyro Fuel tag | Fluid Flow tag, type Fire (fuel only) | the same Flow modifier, type Fire, fuel only |
+| Pyro Output object | Fluid Domain object in the Object Manager | the **Fluid Domain** object (a box with a Fluid modifier, type Domain, Gas) |
+| Pyro Scene settings | Project Settings > Simulation > Fluid page, plus the Domain's own pages | the Domain modifier's own settings, edited directly (no copy kept elsewhere) |
 | Collider tag on a Pyro scene | the same Collider tag | a Fluid modifier, type Effector (Collision), added beside the rigid body |
 | Forces + Include/Exclude | Blenda's force objects | Blender force fields, with the Domain's Effector Weights (collection = include list) |
-| Pyro Volume material | Pyro material with plain sliders | a Principled Volume node tree on the Domain |
+| Pyro Volume material | Smoke & Fire material with plain sliders | a Principled Volume node tree on the Domain |
 
 In plain Blender the file is just a Mantaflow smoke and fire setup. In Blenda the same data shows as C4D's three
 parts. Nothing is kept in custom properties that plain Blender can't see.
@@ -76,7 +81,7 @@ parts. Nothing is kept in custom properties that plain Blender can't see.
 ## Gravity
 
 Mantaflow's gas buoyancy works against the scene's gravity, and Blenda keeps scene gravity at 0 until a Gravity
-object exists. So the first Pyro tag also adds a Gravity object, as the first Rigid Body tag does.
+object exists. So the first Fluid Flow tag also adds a Gravity object, as the first Rigid Body tag does.
 
 ## The one real difference: the box
 
@@ -88,12 +93,12 @@ C4D's Pyro space has no edges. Mantaflow needs a Domain box. Blenda hides the wo
 
 ## A few clicks (the rocket-launch test)
 
-1. Select the rocket's engine object (or its nozzle polygons) and choose **Pyro Emitter**.
-   This makes the Flow modifier, the sized Domain (as Pyro Output), the Pyro material and the cache folder.
+1. Select the rocket's engine object (or its nozzle polygons) and choose **Fluid Flow** (Fire + Smoke).
+   This makes the Flow modifier, the sized Fluid Domain, the Smoke & Fire material and the cache folder.
 2. Pick a preset in the Asset Browser (**Rocket Launch**, Campfire, Torch, Explosion, Smoke Plume) or keep the default.
-3. Press Play to preview, or **Bake**. In Render Settings, **Render Pyro** sets the Cycles volume settings.
+3. Press Play to preview, or **Bake**. In Render Settings, **Render Smoke & Fire** sets the Cycles volume settings.
 
-The Pyro material's sliders (Flame Length, Contrast, Detail, Brightness, Smoke Density, Colour) drive the colour ramp
+The Smoke & Fire material's sliders (Flame Length, Contrast, Detail, Brightness, Smoke Density, Colour) drive the colour ramp
 and multiply nodes in the Principled Volume tree, as in the reference video.
 
 Owner: the dynamics session. MAIN keeps this table current.
