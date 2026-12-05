@@ -141,7 +141,8 @@ def _proxy(prop, default, items=None):
 
 
 def _enum(prop, name, items, desc=""):
-    return bpy.props.EnumProperty(name=name, items=[(i[0], i[1], i[2], n) for n, i in enumerate(items)], description=desc,
+    return bpy.props.EnumProperty(name=name, items=[(i[0], i[1], i[2], i[3], n) if len(i) > 3 else (i[0], i[1], i[2], n)
+                                                    for n, i in enumerate(items)], description=desc,
                                   **_proxy(prop, 0, items))
 
 
@@ -168,13 +169,13 @@ def _props():
     # each object under a Shaper
     O.b4d_vc_on = P.BoolProperty(name="On", description="This object takes part in its Volume Shaper", **_proxy("b4d_vc_on", True))
     O.b4d_vc_mode = _enum("b4d_vc_mode", "Mode", [
-        ("ADD", "Add", "Joins the object to the volume above it (Union)"),
-        ("SUBTRACT", "Subtract", "Cuts the object out of the volume above it"),
-        ("INTERSECT", "Intersect", "Keeps only where the object and the volume above it overlap")])
+        ("ADD", "Add", "Joins the object to the volume above it (Union)", "SELECT_EXTEND"),
+        ("SUBTRACT", "Subtract", "Cuts the object out of the volume above it", "SELECT_SUBTRACT"),
+        ("INTERSECT", "Intersect", "Keeps only where the object and the volume above it overlap", "SELECT_INTERSECT")])
     O.b4d_vc_shape = _enum("b4d_vc_shape", "Blend", [
         ("ROUND", "Round", "Where the object meets the volume above, it is rounded over the Blend Radius"),
         ("CHAMFER", "Chamfer", "Where the object meets the volume above, it is cut at 45 degrees over the Blend Radius")])
-    O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_radius", 0.0),
+    O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", min=0.0, soft_max=200.0, precision=1, **_proxy("b4d_vc_radius", 0.0),
                                       description="How far (cm) the blend reaches where this object meets the volume above it: 0 is a hard edge")
     O.b4d_vc_point_radius = P.FloatProperty(name="Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_point_radius", 10.0),
                                             description="Splines and particles: the radius (cm) of the tube or the ball each one becomes")
@@ -657,13 +658,23 @@ def page_shaper(col, ob):
     lst.use_property_split = False      # list rows use the full width, not the label column
     lst.use_property_decorate = False
 
+    if kids:                                    # the columns, named once above the rows
+        hd = lst.row(align=True)
+        hd.label(text="", icon="BLANK1")
+        hs = hd.split(factor=0.42, align=True)
+        hs.label(text="Object")
+        hr = hs.split(factor=0.55, align=True)
+        hr.label(text="Mode")
+        if not fog:
+            hr.label(text="Blend Radius")
+
     def rows(parent, depth):
         for o in kids_of(parent):
             ik = vn.input_kind(o)
             r = lst.row(align=True)
-            if depth:
-                r.separator(factor=2.0 * depth)         # inside a folder: indented under it
             if kind(o) == FILTER:
+                if depth:
+                    r.separator(factor=2.0 * depth)
                 r.prop(o, "b4d_vf_on", text="")
                 sp = r.split(factor=0.5, align=True)
                 op = sp.operator("blenda4d.vol_pick", text=o.name, icon=ICONS[FILTER], emboss=ob.b4d_vs_pick == o.name)
@@ -671,11 +682,14 @@ def page_shaper(col, ob):
                 sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
                 continue
             r.prop(o, "b4d_vc_on", text="")
-            sp = r.split(factor=0.45, align=True)    # the name gets half the row so it is readable
+            sp = r.split(factor=0.42, align=True)    # the name gets enough of the row to be readable
             icon = ICONS[FOLDER] if ik == "folder" else "OBJECT_DATA" if ik else "ERROR"
-            op = sp.operator("blenda4d.vol_pick", text=o.name, icon=icon, emboss=ob.b4d_vs_pick == o.name)
+            nm = sp.row(align=True)
+            if depth:
+                nm.separator(factor=2.0 * depth)        # inside a folder: the name indented under it, the columns stay
+            op = nm.operator("blenda4d.vol_pick", text=o.name, icon=icon, emboss=ob.b4d_vs_pick == o.name)
             op.owner, op.name = ob.name, o.name
-            rest = sp.row(align=True)
+            rest = sp.split(factor=0.55, align=True)    # Mode with its icon and name, Blend Radius in full
             rest.prop(o, "b4d_vc_mode", text="")
             if not fog:
                 rest.prop(o, "b4d_vc_radius", text="")
