@@ -95,6 +95,20 @@ def _ns_window(win):
         return None
 
 
+def _pointer():
+    """Where the pointer really is on the screen (points, Cocoa's bottom-left origin), or None. A real drag reads this
+    rather than the event's window-relative position: while the window moves, events queued before a move still give
+    the pointer relative to where the window was, so the window would lag or run off. Simulated events (the tests)
+    don't move the real pointer, so they use the event."""
+    if getattr(bpy.app, "use_event_simulate", False) or _lib() is None:
+        return None
+    try:
+        p = _send(_lib().objc_getClass(b"NSEvent"), "mouseLocation", _Point)
+        return p.x, p.y
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
+
+
 def _put(ns, x, y):
     nw, k = ns
     _send(nw, "setFrameOrigin:", None, (_Point,), _Point(x / k, y / k))
@@ -114,10 +128,11 @@ def _screens():
     return out
 
 
-def place(win, left, top, width, height):
+def place(win, left, top, width, height, content=False):
     """Put a window's top-left corner at screen point (left, top) with its content about width x height (Blender's
     window units), on the display that point is on and kept inside it (Joseph's film: a floated panel opens where it
-    was let go, never on another display). macOS only; elsewhere Blender places it."""
+    was let go, never on another display). content: (left, top) is where the content's top-left goes (Undock: the panel
+lies exactly where it was docked), else the title bar's. macOS only; elsewhere Blender places it."""
     ns = _ns_window(win)
     if ns is None:
         return False
@@ -139,7 +154,7 @@ def place(win, left, top, width, height):
         h = max(160.0, min(height / k, sh - bar))
         _send(nw, "setContentSize:", None, (_Point,), _Point(w, h))
         left_pt = min(max(x, sx), sx + sw - w)
-        top_pt = max(min(y, sy + sh), sy + h + bar)
+        top_pt = max(min(y + (bar if content else 0), sy + sh), sy + h + bar)
         _send(nw, "setFrameTopLeftPoint:", None, (_Point,), _Point(left_pt, top_pt))
         return True
     except (OSError, TypeError, ValueError):
@@ -150,7 +165,10 @@ def place(win, left, top, width, height):
 def begin(win, name, mx, my):
     _drag.clear()
     r = ratio(win)
-    _drag.update(name=name, win=win, r=r, origin=(win.x, win.y), start=(win.x + mx / r, win.y + my / r), ns=_ns_window(win), hit=None)
+    ns = _ns_window(win)
+    real = _pointer() if ns is not None else None
+    start = real if real is not None else (win.x + mx / r, win.y + my / r)
+    _drag.update(name=name, win=win, r=r, origin=(win.x, win.y), start=start, ns=ns, real=real is not None, hit=None)
     win.cursor_modal_set("HAND")
 
 
@@ -163,7 +181,8 @@ def to(mx, my):
     win, name = _drag["win"], _drag["name"]
     ox, oy = _drag["origin"]
     r = _drag["r"]
-    sx, sy = ox + mx / r, oy + my / r                      # the pointer on the screen
+    real = _pointer() if _drag.get("real") else None
+    sx, sy = real if real is not None else (ox + mx / r, oy + my / r)      # the pointer on the screen
     if _drag["ns"] is not None:
         x0, y0 = _drag["start"]
         base = _drag.setdefault("base", (ox, oy))

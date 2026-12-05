@@ -95,7 +95,7 @@ def undock(window, name):
     if name not in _place:
         got = _docked_place(window, name)                # from its menu: it opens where it was docked
         if got is not None:
-            _place[name] = got
+            _place[name] = tuple(got) + (True,)        # its content lies exactly where the panel was
     ws = window.workspace
     _keep(ws, floating(ws) + [name])
     _seen.discard(name)
