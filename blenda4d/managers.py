@@ -56,7 +56,7 @@ OM_MENUS = [menus.simple_menu("File", [I("Merge Objects...", "wm.append", "APPEN
                                           I("Make Editable", "blenda4d.make_editable", "MESH_DATA"),
                                           I("Current State to Object", "blenda4d.current_state", "FREEZE"),
                                           I("Duplicate", "object.duplicate_move", "DUPLICATE")], "om"),
-            menus.simple_menu("Tags", [I("Material", "blenda4d.mat_tag", "MATERIAL"), I("Smoothing", "object.shade_auto_smooth", "SHADING_SMOOTH")], "om"),
+            menus.simple_menu("Tags", [I("Material", "blenda4d.mat_tag", "MATERIAL"), I("Smoothing", "object.shade_auto_smooth", "MOD_SMOOTH")], "om"),
             menus.simple_menu("Bookmarks", [I("Add Bookmark")], "om")]
 AM_MENUS = [menus.simple_menu("Mode", [I("Object"), I("Tag"), I("Material")], "am"),
             menus.simple_menu("Edit", [I("Copy"), I("Paste")], "am"),
