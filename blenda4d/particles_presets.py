@@ -19,6 +19,7 @@ KIND = "pt_effect"
 LABEL = "Particle Effect"
 ICON = "PARTICLES"
 FOLDER = "Presets/Particles"
+FOLDERS = (FOLDER, "Presets/Smoke & Fire", "Presets/Liquids")   # a preset's "folder", else FOLDER
 LIBRARY = "@presets"
 TYPE = "presets"
 PREVIEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")
@@ -36,6 +37,8 @@ _BLAST_CONTROLS = [("", "b4d_fx_attach", "Attach To"), None,
                    ("group", "b4d_pg_density", "Density"), ("spread", "b4d_pm_upper", "Swell"),
                    ("fire", "b4d_pm_upper", "Fire Glow"), ("heat", "@ramp", "Color over Life"), None,
                    ("group", "b4d_pg_vol_view", "Show in Viewport")]
+
+_FLOW, _DOM = "@flow.", "@domain."                    # a setting of the part's Fluid Flow / Fluid Domain (fluids.py)
 
 PRESETS = {
     "tracer_fire": {
@@ -437,6 +440,54 @@ PRESETS = {
                      ("group", "b4d_pg_glow", "Brightness"), ("heat", "@ramp", "Flame Color"),
                      ("shrink", "b4d_pm_upper", "Core Size")],
     },
+    # --- Steam and Liquids: Blender's own fluid simulation (fluids.py), worked out as it plays. The other smoke and
+    # fire presets are pyro_presets.py's ---
+    "sim_steam": {
+        "name": "Steam (Simulated)",
+        "folder": "Presets/Smoke & Fire",
+        "description": "Thin white steam rising off something hot and thinning away, simulated as the timeline "
+                       "plays. Drop it on a cup, a kettle or a vent",
+        "tags": ("steam", "vapor", "vapour", "kettle", "coffee", "mist", "simulation"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", _FLOW + "density", "Thickness"), ("source", _FLOW + "temperature", "Rise"),
+                     ("output", _DOM + "vorticity", "Curl"), ("output", _DOM + "dissolve_speed", "Lasts"), None,
+                     ("output", _DOM + "resolution_max", "Detail"), ("output", _DOM + "cache_frame_end", "Last Frame")],
+    },
+    "sim_pour": {
+        "name": "Pouring Water (Simulated)",
+        "folder": "Presets/Liquids",
+        "description": "A stream of water pouring out of a spout and splashing out across the floor, simulated as "
+                       "the timeline plays. Move the Spout to pour from somewhere else",
+        "tags": ("water", "pour", "liquid", "stream", "tap", "faucet", "splash", "simulation"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", _FLOW + "velocity_coord", "Pour Speed"),
+                     ("output", _DOM + "use_viscosity", "Thick (Viscous)"),
+                     ("output", _DOM + "viscosity_value", "Thickness"), None,
+                     ("output", _DOM + "resolution_max", "Detail"), ("output", _DOM + "cache_frame_end", "Last Frame")],
+    },
+    "sim_fountain": {
+        "name": "Water Fountain (Simulated)",
+        "folder": "Presets/Liquids",
+        "description": "A jet of water shooting up out of a nozzle and falling back into a pool that fills, "
+                       "simulated as the timeline plays",
+        "tags": ("water", "fountain", "jet", "liquid", "pool", "spray", "simulation"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("source", _FLOW + "velocity_coord", "Jet Speed"),
+                     ("output", _DOM + "flip_ratio", "Splashiness"), None,
+                     ("output", _DOM + "resolution_max", "Detail"), ("output", _DOM + "cache_frame_end", "Last Frame")],
+    },
+    "sim_water_block": {
+        "name": "Water Block (Simulated)",
+        "folder": "Presets/Liquids",
+        "description": "A block of water let go at once: it collapses, rushes across the floor, climbs the far wall "
+                       "and sloshes back (a dam break), simulated as the timeline plays",
+        "tags": ("water", "dam break", "wave", "slosh", "liquid", "flood", "splash", "simulation"),
+        "controls": [("", "b4d_fx_attach", "Attach To"), None,
+                     ("output", _DOM + "flip_ratio", "Splashiness"),
+                     ("output", _DOM + "use_viscosity", "Thick (Viscous)"),
+                     ("output", _DOM + "viscosity_value", "Thickness"), None,
+                     ("output", _DOM + "resolution_max", "Detail"), ("output", _DOM + "cache_frame_end", "Last Frame")],
+    },
 }
 
 
@@ -445,7 +496,8 @@ def rows():
     out = []
     for pid, p in PRESETS.items():
         png = os.path.join(PREVIEWS, pid + ".png")
-        out.append({"name": p["name"], "type": TYPE, "blend": LIBRARY, "library": LIBRARY, "catalog": FOLDER,
+        out.append({"name": p["name"], "type": TYPE, "blend": LIBRARY, "library": LIBRARY,
+                    "catalog": p.get("folder", FOLDER),
                     "tags": list(p["tags"]), "description": p["description"], "id": pid,
                     "preview": png if os.path.exists(png) else "", "mtime": 0})
     return out
@@ -594,6 +646,15 @@ def _set(root, model):
         _quiet[0] = False
 
 
+def setting(owner, prop):
+    """(what holds the setting, its name): '@flow.x' / '@domain.x' are the part's Fluid Flow / Domain settings."""
+    if prop.startswith(("@flow.", "@domain.")):
+        from . import fluids
+        kind, prop = prop[1:].split(".", 1)
+        owner = fluids.flow(owner) if kind == "flow" else fluids.domain(owner)
+    return owner, prop
+
+
 def page(col, ob):
     pid = ob.get("b4d_effect")
     p = PRESETS.get(pid)
@@ -627,6 +688,10 @@ def page(col, ob):
             if node is not None:
                 c.label(text=label)
                 c.template_color_ramp(node, "color_ramp", expand=True)
+            continue
+        owner, prop = setting(owner, prop)
+        if owner is None:
+            r = c.row(); r.enabled = False; r.label(text=f"{label}: its simulation was taken off")
             continue
         c.prop(owner, prop, text=label)
     c.separator()
@@ -2313,6 +2378,165 @@ def _thruster_flame(context, root):
     return [grp]
 
 
+# --- Smoke & Fire and Liquids (Blender's own fluid simulation, fluids.py) ---------------------------------------------
+
+def _fluid_source(context, root, name, mesh_fn, location, key, role="source"):
+    """A mesh that gives off gas or liquid: a Fluid Flow tag (fluids.py) on it. Make the Output box first."""
+    import bmesh
+    from . import fluids
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    mesh_fn(bm)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob["b4d_fx_role"] = role
+    ob.hide_render = True                             # what shows is the gas or the liquid, not the source
+    ob.display_type = "WIRE"
+    context.collection.objects.link(ob)
+    ob.parent = root
+    ob.location = location
+    context.view_layer.update()
+    fluids.add(context, ob, key)
+    return ob
+
+
+def _fluid_output(context, root, gas, lo, hi, res, frames=120):
+    """The effect's own Output box (lo..hi about the effect), so two effects never share a box that holds only one."""
+    from . import fluids
+    out = fluids.make_output(context, gas, ())
+    out["b4d_fx_role"] = "output"
+    if "b4d_auto_size" in out:                        # the preset's box is made to fit its effect: kept as it is
+        del out["b4d_auto_size"]
+    out.parent = root
+    out.location = [(a + b) / 2 for a, b in zip(lo, hi)]
+    out.scale = [(b - a) / 2 for a, b in zip(lo, hi)]
+    d = fluids.domain(out)
+    d.resolution_max = res
+    d.cache_frame_start = context.scene.frame_start
+    d.cache_frame_end = max(context.scene.frame_end, context.scene.frame_start + frames)
+    return out, d
+
+
+def _gas_look(out, name, color, density, flames=1.0):
+    """The box's own volume material: the smoke's colour and thickness, light from the flames."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    o = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    for n in [n for n in nt.nodes if n.type != "OUTPUT_MATERIAL"]:
+        nt.nodes.remove(n)
+    v = nt.nodes.new("ShaderNodeVolumePrincipled")
+    v.inputs["Color"].default_value = (*color, 1.0)
+    v.inputs["Density"].default_value = density
+    v.inputs["Blackbody Intensity"].default_value = flames
+    nt.links.new(v.outputs[0], o.inputs["Volume"])
+    out.data.materials.clear()
+    out.data.materials.append(mat)
+
+
+def _disc(r, depth):
+    import bmesh
+
+    def make(bm):
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=r, radius2=r, depth=depth)
+    return make
+
+
+def _ball(r):
+    import bmesh
+
+    def make(bm):
+        bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=r)
+    return make
+
+
+def _block(sx, sy, sz):
+    import bmesh
+    from mathutils import Matrix
+
+    def make(bm):
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((sx, sy, sz, 1.0)))
+    return make
+
+
+def _flicker(src, scale, speed):
+    """Patchy, moving emission (a Clouds texture drifting through the source): flames come up in tongues and smoke in
+    puffs, not as one smooth column. Plain Blender's own flow texture, its offset driven by the frame."""
+    from . import fluids
+    f = fluids.flow(src)
+    tex = bpy.data.textures.new(src.name + " Flicker", "CLOUDS")
+    tex.noise_scale = 0.25
+    tex.noise_depth = 2
+    f.use_texture, f.noise_texture = True, tex
+    f.texture_map_type, f.texture_size = "AUTO", scale
+    m = fluids.fluid_mod(src, "FLOW")
+    fc = src.driver_add(f'modifiers["{m.name}"].flow_settings.texture_offset')
+    fc.driver.expression = f"frame * {speed}"
+
+
+def _smoke_vent(context, root, name, r, density, temp, vort, dissolve, color, look_density, box, res, smoke):
+    out, d = _fluid_output(context, root, True, *box, res)
+    src = _fluid_source(context, root, name, _disc(r, 0.05), (0, 0, 0.025), "PYRO")
+    from . import fluids
+    f = fluids.flow(src)
+    f.density, f.temperature = density, temp
+    f.smoke_color = color
+    f.use_initial_velocity, f.velocity_coord = True, (0.0, 0.0, 1.0)
+    _flicker(src, 1.0, 0.03)
+    d.vorticity = vort
+    d.alpha, d.beta = 0.0, 1.0                        # warmth lifts it; it is not lighter for being thick
+    d.use_dissolve_smoke, d.dissolve_speed = dissolve > 0, max(1, int(dissolve))
+    d.use_dissolve_smoke_log = True
+    _gas_look(out, smoke, color, look_density, flames=0.0)
+    return []
+
+
+def _sim_steam(context, root):
+    # steam: thin, white, warm, quick to thin away (dissolve), a gentle curl
+    return _smoke_vent(context, root, "Hot Surface", 0.12, 0.6, 0.8, 0.35, 25, (0.95, 0.95, 0.97), 3.0,
+                       ((-0.5, -0.5, 0.0), (0.5, 0.5, 1.4)), 64, "Steam")
+
+
+def _liquid_box(context, root, lo, hi, res):
+    out, d = _fluid_output(context, root, False, lo, hi, res)
+    for side in ("bottom", "left", "right", "front", "back"):   # a closed tank, open at the top
+        setattr(d, "use_collision_border_" + side, True)
+    return out, d
+
+
+def _pour(context, root, name, loc, r, depth, velocity):
+    src = _fluid_source(context, root, name, _disc(r, depth), loc, "LIQUID")
+    from . import fluids
+    f = fluids.flow(src)
+    f.flow_behavior = "INFLOW"
+    f.use_initial_velocity, f.velocity_coord = True, velocity
+    f.use_plane_init = False
+    return src
+
+
+def _liquid_pour(context, root):
+    # a spout 1.1 m up pouring sideways at 1.2 m/s: the stream arcs down and spreads across the floor of the tank
+    _liquid_box(context, root, (-1.0, -0.8, 0.0), (1.2, 0.8, 1.3), 64)
+    _pour(context, root, "Spout", (-0.8, 0.0, 1.1), 0.06, 0.12, (1.2, 0.0, 0.0))
+    return []
+
+
+def _liquid_fountain(context, root):
+    # a standpipe shooting up at 4 m/s (about 0.8 m high), falling back and filling the pool; the pipe is tall so the
+    # water leaves it already moving (a flat nozzle a cell or two deep loses most of its speed)
+    _liquid_box(context, root, (-0.8, -0.8, 0.0), (0.8, 0.8, 1.2), 64)
+    _pour(context, root, "Nozzle", (0.0, 0.0, 0.15), 0.08, 0.3, (0.0, 0.0, 4.0))
+    return []
+
+
+def _liquid_block(context, root):
+    # the dam break: a block of water against one end of a long tank, let go on the first frame
+    _liquid_box(context, root, (-1.0, -0.4, 0.0), (1.0, 0.4, 1.0), 72)
+    _fluid_source(context, root, "Water", _block(0.6, 0.8, 0.8), (-0.69, 0.0, 0.41), "LIQUID")
+    return []
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
@@ -2323,7 +2547,9 @@ BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "
             "sorcerer_portal": _sorcerer_portal, "cosmic_portal": _cosmic_portal,
             "campfire_embers": _campfire_embers, "fountain": _fountain, "bubbles": _bubbles,
             "falling_leaves": _falling_leaves, "fireflies": _fireflies, "steam": _steam, "dust_impact": _dust_impact,
-            "explosion_smoke": _explosion_smoke, "thruster_flame": _thruster_flame}
+            "explosion_smoke": _explosion_smoke, "thruster_flame": _thruster_flame,
+            "sim_steam": _sim_steam, "sim_pour": _liquid_pour, "sim_fountain": _liquid_fountain,
+            "sim_water_block": _liquid_block}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------

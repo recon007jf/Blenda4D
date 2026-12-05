@@ -131,7 +131,7 @@ def _catalog_paths(libs):
     """{library path: {uuid: catalog path}}; Blenda's presets keep their folder's path as its id."""
     from . import particles_presets as presets
     out = {path: {u: p for u, p, _s in lib.read_catalogs(path)} for _n, path, _w in libs}
-    out[presets.LIBRARY] = {presets.FOLDER: presets.FOLDER}
+    out[presets.LIBRARY] = {f: f for f in presets.FOLDERS}
     return out
 
 
@@ -226,7 +226,7 @@ def _draw_tree(col, context, libs):
     paths = {p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}
     if _presets(context):
         from . import particles_presets as presets
-        paths |= {presets.FOLDER.split("/")[0], presets.FOLDER}
+        paths |= {presets.FOLDER.split("/")[0], *presets.FOLDERS}
     paths = sorted(paths, key=str.lower)
     u = _unit()
     tree_w = max(4.0 * u, (context.region.width if context.region else 300) * SPLIT - 0.5 * u)
