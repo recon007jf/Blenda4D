@@ -758,6 +758,24 @@ def fog_material():
     return mat
 
 
+def hidden_material():
+    """SDF grids are data for the Skin, not smoke: a material with no volume shader, so no engine or viewport draws
+    them as fog (without a material, the Rendered viewport shaded the Shaper's grids as a grey haze, Dec 5)."""
+    name = "Volume Hidden"
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        if mat.node_tree is None:
+            mat.use_nodes = True
+        nt = mat.node_tree
+        for n in list(nt.nodes):
+            if n.type != "OUTPUT_MATERIAL":
+                nt.nodes.remove(n)
+        if not any(n.type == "OUTPUT_MATERIAL" for n in nt.nodes):
+            nt.nodes.new("ShaderNodeOutputMaterial")
+    return mat
+
+
 def _new_tree(name, owner):
     tree = bpy.data.node_groups.get(name)
     if tree is None:
@@ -893,7 +911,10 @@ def build_shaper(shaper, items, skin):
     sm = b.new("GeometryNodeSetMaterial")
     b.put(sm.inputs["Geometry"], geo)
     sm.inputs["Material"].default_value = fog_material()
-    volume = _sw(b, fog, sm.outputs[0], geo, "GEOMETRY")
+    hm = b.new("GeometryNodeSetMaterial")
+    b.put(hm.inputs["Geometry"], geo)
+    hm.inputs["Material"].default_value = hidden_material()
+    volume = _sw(b, fog, sm.outputs[0], hm.outputs[0], "GEOMETRY")
     if skin is None:                                         # on its own: Fog renders; SDF shows its surface in the viewport only
         gm = b.new("GeometryNodeGridToMesh")
         b.put(gm.inputs["Grid"], grid)
