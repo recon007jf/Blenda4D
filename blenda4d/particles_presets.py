@@ -1576,59 +1576,6 @@ def _tire_smoke(context, root):
     return [grp, bits]
 
 
-def _cloud_base(context, root):
-    """The storm's dark cloud deck over a tornado: a flat round volume some 600 to 720 m up, thinning at its edge."""
-    import bmesh
-    me = bpy.data.meshes.new("Cloud Base")
-    bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=900.0, radius2=900.0, depth=140.0)
-    bm.to_mesh(me)
-    bm.free()
-    ob = bpy.data.objects.new("Cloud Base", me)
-    ob["b4d_fx_role"] = "cloud_base"
-    ob.location = (0.0, 0.0, 690.0)
-    ob.display_type = "WIRE"
-    ob.hide_viewport = True                           # the deck renders as cloud; its box is never on screen
-    context.collection.objects.link(ob)
-    ob.parent = root
-    m = bpy.data.materials.new("Cloud Base")
-    m.use_nodes = True
-    nt = m.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
-    vol.inputs["Color"].default_value = (0.3, 0.31, 0.33, 1.0)
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 0.004
-    noise.inputs["Detail"].default_value = 6.0
-    noise.inputs["Roughness"].default_value = 0.6
-    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
-    # thick in the middle and at mid height, thinning to nothing at the rim, top and bottom, broken up by the noise
-    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(tc.outputs["Object"], sep.inputs[0])
-    def mathn(op, a, b=None):
-        n = nt.nodes.new("ShaderNodeMath")
-        n.operation = op
-        for i, x in enumerate((a, b)):
-            if x is None:
-                continue
-            if isinstance(x, (int, float)):
-                n.inputs[i].default_value = x
-            else:
-                nt.links.new(x, n.inputs[i])
-        return n.outputs[0]
-    rim = mathn("SUBTRACT", 1.0, mathn("DIVIDE", mathn("SQRT", mathn("ADD", mathn("MULTIPLY", sep.outputs["X"], sep.outputs["X"]),
-                                                                         mathn("MULTIPLY", sep.outputs["Y"], sep.outputs["Y"]))), 900.0))
-    mid = mathn("SUBTRACT", 1.0, mathn("ABSOLUTE", mathn("DIVIDE", sep.outputs["Z"], 70.0)))
-    shape = mathn("MULTIPLY", mathn("POWER", mathn("MAXIMUM", rim, 0.0), 0.5), mathn("MAXIMUM", mid, 0.0))
-    dens = mathn("MULTIPLY", mathn("MAXIMUM", mathn("SUBTRACT", mathn("ADD", noise.outputs["Fac"], mathn("MULTIPLY", shape, 0.9)), 0.85), 0.0), 0.15)
-    nt.links.new(dens, vol.inputs["Density"])
-    nt.links.new(vol.outputs[0], out.inputs["Volume"])
-    me.materials.append(m)
-    return ob
-
-
 def _tornado(context, root):
     # a strong tornado (Canton, Texas 2017 footage; Doppler-radar measurements of real tornadoes): cloud base some
     # 600 m up; the funnel's core a few tens of metres across at the ground, widening upward; the wind 60 to 90 m/s at
@@ -1681,24 +1628,50 @@ def _tornado(context, root):
     dsr.rotation_euler = (math.pi / 2, 0.0, 0.0)
     dsr.location.z = 2.0
     dsr.b4d_pe_shape = "CIRCLE"
-    dsr.b4d_pe_radius = 8000.0
-    dsr.b4d_pe_rate = 250.0
-    dsr.b4d_pe_speed = 300.0
+    dsr.b4d_pe_radius = 12000.0
+    dsr.b4d_pe_rate = 450.0
+    dsr.b4d_pe_speed = 600.0
     dsr.b4d_pe_life = 72.0
     dsr.b4d_pe_life_var = 48.0
-    dsr.b4d_pe_pradius = 1100.0
-    dsr.b4d_pe_pradius_var = 600.0
-    dsr.b4d_pe_color = (0.36, 0.31, 0.26)
+    dsr.b4d_pe_pradius = 1800.0
+    dsr.b4d_pe_pradius_var = 800.0
+    dsr.b4d_pe_color = (0.5, 0.42, 0.32)
     dust.b4d_pg_render = "VOLUME"
     dust.b4d_pg_draw = "RADIUS"
-    dust.b4d_pg_density = 0.35
+    dust.b4d_pg_density = 0.8                         # a plain skirt of dust: the funnel touches the ground
     dust.b4d_pg_vol_size = 150.0
     dust.b4d_pg_vol_grow = 80.0
     dust.b4d_pg_voxel = 250.0
     dust.b4d_pg_noise = 85.0
     dust.b4d_pg_noise_scale = 2000.0
     _fade(context, dust, [(0.0, 0.0), (0.1, 1.0), (0.4, 0.6), (1.0, 0.0)], "Settle")
-    _cloud_base(context, root)
+    # the storm's dark cloud deck some 600 to 720 m up, as smoke (no box on screen): one burst of big puffs on a level
+    # disc 2.8 km across, kept for the whole shot, thick in places and broken at its edge by the noise
+    deck = _part(context, particles.GROUP, "deck", root, "Cloud Deck")
+    dk = _part(context, particles.EMITTER, "deck_source", root, "Deck Source")
+    dk.b4d_pe_group = deck
+    dk.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    dk.location.z = 680.0
+    dk.b4d_pe_shape = "CIRCLE"
+    dk.b4d_pe_radius = 140000.0
+    dk.b4d_pe_mode = "SHOT"
+    dk.b4d_pe_count = 2600
+    dk.b4d_pe_start = 1
+    dk.b4d_pe_speed = 60.0
+    dk.b4d_pe_speed_var = 60.0
+    dk.b4d_pe_spread = math.radians(90.0)
+    dk.b4d_pe_life = 100000.0
+    dk.b4d_pe_pradius = 3200.0
+    dk.b4d_pe_pradius_var = 1600.0
+    dk.b4d_pe_color = (0.24, 0.25, 0.27)
+    deck.b4d_pg_render = "VOLUME"
+    deck.b4d_pg_draw = "RADIUS"
+    deck.b4d_pg_density = 0.18
+    deck.b4d_pg_vol_size = 150.0
+    deck.b4d_pg_vol_grow = 0.0
+    deck.b4d_pg_voxel = 1200.0
+    deck.b4d_pg_noise = 80.0
+    deck.b4d_pg_noise_scale = 25000.0
     debris = _part(context, particles.GROUP, "debris", root, "Debris")
     dsrc = _part(context, particles.EMITTER, "debris_source", root, "Debris Source")
     dsrc.b4d_pe_group = debris
@@ -1733,7 +1706,7 @@ def _tornado(context, root):
     collider(ground)
     ground["b4d_hidden_collider"] = True              # no floor plate on screen either; the debris still lands on it
     ground.hide_set(True)                             # (after the collider is set up: a hidden object takes no body)
-    return [grp, dust, debris]
+    return [grp, dust, deck, debris]
 
 
 def _wall(context, root, name, distance, width, height, color, roughness=0.8, cell=0.025):
