@@ -1,5 +1,5 @@
-# Headless test of Pyro the C4D way (fluids.py, fluid_presets.py), measured on the rocket-launch case:
-#   an empty scene with an animated rocket -> Pyro Emitter tag on its engine -> Rocket Launch preset -> Render Pyro ->
+# Headless test of smoke and fire the C4D way (fluids.py, fluid_presets.py), measured on the rocket-launch case:
+#   an empty scene with an animated rocket -> Fluid Flow tag on its engine -> Rocket Launch preset -> Render Smoke & Fire ->
 #   Bake. Checks the box covers the engine over the whole flight, counts the clicks, times the bake, checks the fire
 #   and the ground smoke, renders a frame, and plays the baked file in plain Blender. Then every other preset is put
 #   on its stand-in and played a little: fire burns / smoke rises, the Explosion bursts once and pushes outward.
@@ -21,7 +21,7 @@ sys.path.insert(0, ROOT)
 import blenda4d  # noqa: E402
 
 FAIL = []
-TMP = tempfile.mkdtemp(prefix="b4d_pyro_")
+TMP = tempfile.mkdtemp(prefix="b4d_flow_")
 CLICKS = []
 
 
@@ -70,12 +70,12 @@ def rocket():
 def rocket_launch():
     from blenda4d import fluids, om_menu, fluid_presets
     sc, eng, body = rocket()
-    # 1. select the engine (1 click), Simulate > Pyro Emitter (2 clicks)
+    # 1. select the engine (1 click), Simulate > Fluid Flow (2 clicks)
     click(1, "select the engine in the viewport or Object Manager")
-    om_menu.add(bpy.context, eng, "PYRO")
-    click(2, "Simulate > Pyro Emitter")
+    om_menu.add(bpy.context, eng, "FLUID_FLOW")
+    click(2, "Simulate > Fluid Flow")
     outs = fluids.outputs(sc, gas=True)
-    check(len(outs) == 1 and outs[0].get("b4d_auto_size"), "the tag makes the Pyro Output, Auto Size on")
+    check(len(outs) == 1 and outs[0].get("b4d_auto_size"), "the tag makes the Fluid Domain, Auto Size on")
     out = outs[0]
     check(abs(sc.gravity[2] + 9.81) < 0.01, "the tag brings Gravity (smoke rises against it)")
     # the box covers the engine over the whole flight
@@ -102,12 +102,12 @@ def rocket_launch():
     check(abs(look.get("Flame Length", 0) - 2.2) < 1e-5 and abs(look.get("Brightness", 0) - 80) < 1e-4,
           f"the look sliders are set ({len(look)} sliders)")
     check(out.active_material is not None and out.active_material.node_tree.nodes.get("Flame Colors") is not None,
-          "the Pyro material has the flame color ramp")
-    # 3. Render Pyro (Render Settings: 1 click to open, 1 click)
-    bpy.ops.blenda4d.render_pyro()
-    click(2, "Render Settings > Render Pyro")
-    check(fluids.is_render_pyro(sc) and sc.cycles.volume_bounces == 4 and not sc.cycles.use_light_tree,
-          "Render Pyro: Cycles volume settings")
+          "the Smoke & Fire material has the flame color ramp")
+    # 3. Render Smoke & Fire (Render Settings: 1 click to open, 1 click)
+    bpy.ops.blenda4d.render_smoke_fire()
+    click(2, "Render Settings > Render Smoke & Fire")
+    check(fluids.is_render_smoke_fire(sc) and sc.cycles.volume_bounces == 4 and not sc.cycles.use_light_tree,
+          "Render Smoke & Fire: Cycles volume settings")
     bg = next(n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND")
     check(bg.inputs["Strength"].default_value == 0.0, "the world's light is off")
     # 4. Bake (select the Output, Cache tab, Bake: 3 clicks)
@@ -118,7 +118,7 @@ def rocket_launch():
     t1 = time.time()
     r = bpy.ops.blenda4d.fluid_bake(name=out.name, what="BAKE")
     bake_s = time.time() - t1
-    click(3, "select the Pyro Output, Cache tab, Bake")
+    click(3, "select the Fluid Domain, Cache tab, Bake")
     check(r == {"FINISHED"} and d.has_cache_baked_data, "Bake: the whole frame range is baked")
     frac, n, total = fluids.bake_progress(d)
     check(frac == 1.0 and n == total, f"the progress reads full ({n} of {total} frames)")
@@ -184,7 +184,7 @@ def plain(path):
 
 def others():
     from blenda4d import fluids, fluid_presets
-    for pid in ("pyro_campfire", "pyro_torch", "pyro_explosion", "pyro_smoke_plume"):
+    for pid in ("fire_campfire", "fire_torch", "fire_explosion", "fire_smoke_plume"):
         sc = fresh(60)
         a = next(r for r in fluid_presets.rows() if r["id"] == pid)
         out = fluid_presets.place(bpy.context, a, location=(0, 0, 0))
@@ -199,7 +199,7 @@ def others():
         dens, flame, (rx, ry, rz) = grids(out)
         flame = [most]
         name = a["name"]
-        if pid == "pyro_smoke_plume":
+        if pid == "fire_smoke_plume":
             check(sum(dens) > 5 and sum(flame) < 0.01, f"{name}: smoke, no fire ({sum(dens):.1f})")
         else:
             check(sum(flame) > 0.1, f"{name}: it burns ({sum(flame):.2f})")
@@ -207,18 +207,18 @@ def others():
             zc = sum(dens[i] * (i // (rx * ry)) for i in range(len(dens))) / sum(dens) / rz
             ez = (em.matrix_world.translation.z - (out.location.z - out.scale.z)) / fluids.box_size(out).z
             check(zc > ez, f"{name}: the smoke rises above its source ({zc:.2f} > {ez:.2f} of the box height)")
-        if pid == "pyro_explosion":
+        if pid == "fire_explosion":
             f = fluids.flow(em)
             sc.frame_set(3)
             on3 = f.use_inflow
             sc.frame_set(10)
             check(on3 and not f.use_inflow, "Explosion: the fuel goes in once (Emitting keyed off after the burst)")
-            push = [o for o in sc.objects if o.get("b4d_pyro_push") == em.name]
+            push = [o for o in sc.objects if o.get("b4d_fluid_push") == em.name]
             check(len(push) == 1 and push[0].field.type == "FORCE", "Explosion: a short outward push (Force field)")
 
 
-SHOT_FRAME = {"pyro_rocket_launch": 70, "pyro_explosion": 9, "pyro_campfire": 50, "pyro_torch": 50,
-              "pyro_smoke_plume": 60}
+SHOT_FRAME = {"fire_rocket_launch": 70, "fire_explosion": 9, "fire_campfire": 50, "fire_torch": 50,
+              "fire_smoke_plume": 60}
 
 
 def shots():
@@ -236,7 +236,7 @@ def shots():
         d = fluids.domain(out)
         d.resolution_max = int(os.environ.get("B4D_SHOT_RES", "80"))
         d.cache_directory = os.path.join(TMP, "shot_" + pid)
-        bpy.ops.blenda4d.render_pyro()
+        bpy.ops.blenda4d.render_smoke_fire()
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
         ground = bpy.context.active_object
         gm = bpy.data.materials.new("Ground")
@@ -248,7 +248,7 @@ def shots():
         sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
         sun.data.energy = 4.0
         bg = next(n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND")
-        bg.inputs["Strength"].default_value = 0.25          # a little sky for the picture (Render Pyro turns it off)
+        bg.inputs["Strength"].default_value = 0.25          # a little sky for the picture (Render Smoke & Fire turns it off)
         sun.rotation_euler = (math.radians(50), 0, math.radians(35))
         sc.collection.objects.link(sun)
         for fr in range(1, at + 1):
@@ -258,7 +258,7 @@ def shots():
         sc.camera = cam
         size = fluids.box_size(out)
         em = bpy.context.view_layer.objects.active
-        h = max(size.z * (0.55 if pid == "pyro_rocket_launch" else 0.7), 1.0)
+        h = max(size.z * (0.55 if pid == "fire_rocket_launch" else 0.7), 1.0)
         aim = Vector((0, 0, h * 0.45))
         cam.data.lens = 40
         cam.location = aim + Vector((0, -h * 1.7, h * 0.05))

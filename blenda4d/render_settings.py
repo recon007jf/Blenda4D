@@ -1231,7 +1231,7 @@ ENGINE_DRAW = {}             # engine id -> fn(col, scene): its page in Render S
 def draw_engine(col, scene):
     """The renderer's own page: what artists change every day in plain sight; for Cycles, the rest of its settings
     under Advanced, closed until opened."""
-    for fn in ENGINE_EXTRA:                                # rows other modules add (fluids.py: Render Pyro)
+    for fn in ENGINE_EXTRA:                                # rows other modules add (fluids.py: Render Smoke & Fire)
         fn(col, scene)
     e = scene.render.engine
     cy = getattr(scene, "cycles", None)

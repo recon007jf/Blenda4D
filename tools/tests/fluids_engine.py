@@ -1,4 +1,4 @@
-# Headless test of Pyro and Liquids (fluids.py): the tags make Blender's own Fluid modifiers, the first tag makes an
+# Headless test of smoke, fire and liquids (fluids.py): the tags make Blender's own Fluid modifiers, the first tag makes an
 # Output box around its object, liquid falls and lands on a Collider, smoke rises, fire burns, every page row is a real
 # setting, the bake buttons run, and the saved file plays the same in plain Blender (no Blenda).
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/fluids_engine.py
@@ -94,7 +94,7 @@ def draw_pages(ob):
     k = kinds.kind_of(ob)
     pages = kinds.KINDS[k]["pages"] if k else {}
     for tab, fn in pages.items():
-        for dtype in (("GAS",) if k == fluids.PYRO_OUT else ("LIQUID",)):
+        for dtype in (("GAS",) if k == fluids.GAS_DOMAIN else ("LIQUID",)):
             try:
                 fn(Col(), ob)
             except Exception as e:                           # noqa: BLE001
@@ -118,14 +118,14 @@ def liquid():
     check(f is not None and f.flow_type == "LIQUID" and f.flow_behavior == "GEOMETRY",
           "Liquid tag: a Fluid modifier, Flow, Liquid, Geometry")
     outs = fluids.outputs(sc, gas=False)
-    check(len(outs) == 1 and kinds.kind_of(outs[0]) == fluids.LIQUID_OUT, "the first Liquid tag makes a Liquid Output")
+    check(len(outs) == 1 and kinds.kind_of(outs[0]) == fluids.LIQUID_DOMAIN, "the first Liquid tag makes a Liquid Output")
     out = outs[0]
     lo = min((out.matrix_world @ v.co).z for v in out.data.vertices)
     hi = max((out.matrix_world @ v.co).z for v in out.data.vertices)
     check(lo <= 0.0 and hi > 1.5, f"the box holds the water and the floor ({lo:.2f} to {hi:.2f})")
     check(fluids.fluid_mod(floor, "EFFECTOR") is not None, "the Collider pushes liquid aside too (Fluid effector)")
     check(abs(sc.gravity[2] + 9.81) < 0.01, f"the tag brings Gravity: the liquid falls ({sc.gravity[2]:.2f})")
-    check(om_menu.has(w, "LIQUID") and not om_menu.has(w, "PYRO"), "the tag reads back through the tag list")
+    check(om_menu.has(w, "LIQUID") and not om_menu.has(w, "FLUID_FLOW"), "the tag reads back through the tag list")
     d = prep(out)
     d.use_mesh = True
     errs = draw_pages(out) + draw_pages(w) + draw_pages(floor)
@@ -147,32 +147,33 @@ def liquid():
     return path
 
 
-def pyro():
+def smoke_fire():
     from blenda4d import fluids, kinds
     sc = fresh()
-    s = cube("Smoke", (0, 0, 0.3), size=0.4, key="PYRO")
-    fire = cube("Fire", (1.5, 0, 0.3), size=0.4, key="PYRO_FUEL")
+    s = cube("Smoke", (0, 0, 0.3), size=0.4, key="FLUID_FLOW")
+    fire = cube("Fire", (1.5, 0, 0.3), size=0.4, key="FLUID_FLOW")
+    fire.b4d_flow_density = False                   # C4D's fuel tag: a Fluid Flow of type Fire
     check(fluids.flow(s).flow_type == "BOTH" and fluids.flow(fire).flow_type == "FIRE",
-          "Pyro Emitter gives smoke and flames, Pyro Fuel gives fuel (Fluid flows)")
-    s.b4d_pyro_fuel = False
-    check(fluids.flow(s).flow_type == "SMOKE" and s.b4d_pyro_density, "the Fuel switch off: smoke only (Flow Type Smoke)")
-    s.b4d_pyro_temp = False
+          "Fluid Flow gives smoke and flames; Density off leaves fire (Flow Type Fire)")
+    s.b4d_flow_fuel = False
+    check(fluids.flow(s).flow_type == "SMOKE" and s.b4d_flow_density, "the Fuel switch off: smoke only (Flow Type Smoke)")
+    s.b4d_flow_temp = False
     check(fluids.flow(s).temperature == 0.0, "the Temperature switch off: no heat")
-    s.b4d_pyro_temp = True
-    s.b4d_pyro_mode = "VOLUME"
-    check(fluids.flow(s).volume_density == 1.0 and s.b4d_pyro_mode == "VOLUME", "Mode Volume: Volume Emission")
-    s.b4d_pyro_mode = "SURFACE"
-    s.b4d_pyro_add = "REMOVE"
+    s.b4d_flow_temp = True
+    s.b4d_flow_mode = "VOLUME"
+    check(fluids.flow(s).volume_density == 1.0 and s.b4d_flow_mode == "VOLUME", "Mode Volume: Volume Emission")
+    s.b4d_flow_mode = "SURFACE"
+    s.b4d_flow_add = "REMOVE"
     check(fluids.flow(s).flow_behavior == "OUTFLOW", "Emission Remove: Outflow")
-    s.b4d_pyro_add = "ADD"
+    s.b4d_flow_add = "ADD"
     outs = fluids.outputs(sc, gas=True)
-    check(len(outs) == 1 and kinds.kind_of(outs[0]) == fluids.PYRO_OUT, "one Pyro Output for both")
+    check(len(outs) == 1 and kinds.kind_of(outs[0]) == fluids.GAS_DOMAIN, "one Fluid Domain for both")
     out = outs[0]
     bpy.ops.blenda4d.fluid_fit(name=out.name)
     xs = [(out.matrix_world @ v.co).x for v in out.data.vertices]
     check(min(xs) < -0.2 and max(xs) > 1.7, f"Fit to Emitters holds both ({min(xs):.2f} to {max(xs):.2f})")
     d = prep(out)
-    check(d.domain_type == "GAS" and d.use_adaptive_domain, "Pyro Output: a gas domain, adaptive box")
+    check(d.domain_type == "GAS" and d.use_adaptive_domain, "Fluid Domain: a gas domain, adaptive box")
     errs = draw_pages(out) + draw_pages(s) + draw_pages(fire)
     check(not errs, f"every page draws {errs[:3] if errs else ''}")
     run(25)
@@ -196,7 +197,7 @@ def pyro():
     check(not d.has_cache_baked_data, "Free Data frees it")
     d.cache_type = "REPLAY"
     d.cache_frame_end = 40
-    path = os.path.join(TMP, "pyro.blend")
+    path = os.path.join(TMP, "smoke_fire.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     return path
 
@@ -231,13 +232,13 @@ def removing():
     floor = cube("Floor", (0, 0, 0), key="COLLIDER")
     w = cube("Water", (0, 0, 1), key="LIQUID")
     check(fluids.fluid_mod(floor, "EFFECTOR") is not None, "a Collider made before the Output gets a Fluid effector")
-    om_menu.remove(bpy.context, floor, "FLUID_COLLIDER")
+    om_menu.remove(bpy.context, floor, "FLUID_EFFECTOR")
     bpy.context.view_layer.update()
     check(fluids.fluid_mod(floor) is None and floor.get("b4d_fluid_collider") == "off",
           "taking the Fluid Collider off keeps it off")
     om_menu.remove(bpy.context, w, "LIQUID")
     check(fluids.flow(w) is None, "taking the Liquid tag off removes the Fluid flow")
-    om_menu.add(bpy.context, floor, "FLUID_COLLIDER")
+    om_menu.add(bpy.context, floor, "FLUID_EFFECTOR")
     check(fluids.fluid_mod(floor, "EFFECTOR") is not None, "the Fluid Collider tag goes back on by hand")
 
 
@@ -248,10 +249,10 @@ def main():
     try:
         rows_are_real()
         from blenda4d import menus
-        check(any("Pyro" in str(it) for it in menus.MAIN["Simulate"]) and
-              any("Liquid" in str(it) for it in menus.MAIN["Simulate"]), "the Simulate menu has Pyro and Liquid")
+        check(any("Fluid Flow" in str(it) for it in menus.MAIN["Simulate"]) and
+              any("Liquid" in str(it) for it in menus.MAIN["Simulate"]), "the Simulate menu has Fluid Flow and Liquid")
         liq = liquid()
-        pyr = pyro()
+        pyr = smoke_fire()
         removing()
         plain(liq)
         plain(pyr)

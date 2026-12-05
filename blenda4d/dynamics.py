@@ -153,7 +153,7 @@ _SPEC = [
     ("drag", "Drag", "P", 0.0, None, True, "Air holding it back as it moves (on a rigid body: extra damping)"),
     ("lift", "Lift", "P", 0.0, None, False, "Air pushing faces sideways, like a wing"),
     ("use_forces", "Mode", "E", "EXCLUDE", IN_EX, True, "How the Objects list is read"),
-    ("pyro", "Pyro", "B", False, None, False, "Smoke and fire push it"),
+    ("fluid_push", "Fluid Force", "B", False, None, False, "Smoke and fire push it"),
     # Cache (both)
     ("cache_location", "Cache Location", "E", "INTERNAL", CACHE_LOC, True, "Where the kept frames are stored"),
     ("cache_path", "Path to Alembic File", "S", "", None, False, "The file the frames go to"),
@@ -234,7 +234,7 @@ _SPEC = [
     ("c_drag", "Drag", "P", 0.0, None, True, "Air holding it back as it moves (Air Damping in Blender)"),
     ("c_lift", "Lift", "P", 0.0, None, False, "Air pushing its faces sideways"),
     ("c_use_forces", "Mode", "E", "EXCLUDE", IN_EX, True, "How the Objects list is read"),
-    ("c_pyro", "Pyro", "B", False, None, False, "Smoke and fire push it"),
+    ("c_fluid_push", "Fluid Force", "B", False, None, False, "Smoke and fire push it"),
     # Cloth > Mix Animation
     ("pins", "With Pins", "B", False, None, True,
      "Points are pinned to where its animation has them (Pin group in Blender)"),
@@ -1414,7 +1414,7 @@ def _rigid_page(col, ob, b, sc, tab, cloner=False):
         _row(col, b, "lift")
         col.separator()
         _forces_rows(col, ob, b, "use_forces")
-        _row(col, b, "pyro")
+        _row(col, b, "fluid_push")
     elif tab == "CACHE":
         _cache_rows(col, ob, b, True)
 
@@ -1455,7 +1455,7 @@ def _cloth_page(col, ob, b, sc, tab):
         _row(col, b, "c_lift")
         col.separator()
         _forces_rows(col, ob, b, "c_use_forces")
-        _row(col, b, "c_pyro")
+        _row(col, b, "c_fluid_push")
     elif tab == "MIX":
         _row(col, b, "pins")
         for n in ("influence", "pin_map", "pin_map_scale"):
@@ -1558,7 +1558,8 @@ _SCENE = [
      "Draw each body's collision shape (Bounds in Blender)"),
 ]
 SCENE_SPEC = {r[0]: r for r in _SCENE}
-SIM_TABS = [("SCENE", "Scene", ""), ("SIMULATION", "Simulation", ""), ("PARTICLES", "Particles", "")]
+SIM_TABS = [("SCENE", "Scene", ""), ("SIMULATION", "Simulation", ""), ("PARTICLES", "Particles", ""),
+            ("FLUID", "Fluid", "")]
 
 
 def _scene_prop(r):
@@ -1636,6 +1637,9 @@ def page_project(layout, context):
         r = c.row(align=True)
         r.operator("blenda4d.dyn_bake", text="Cache Scene").what = "ALL"
         r.operator("blenda4d.dyn_bake", text="Clear Scene Cache").what = "CLEAR_ALL"
+    elif wm.b4d_sim_tab == "FLUID":                    # smoke, fire and liquid: the Fluid Domain's own rows
+        from . import fluids
+        fluids.draw_sim_tab(c, context)
     elif wm.b4d_sim_tab == "PARTICLES":                # the particles' rows, drawn by Particles
         from . import particles
         particles.draw_sim_tab(c, context)

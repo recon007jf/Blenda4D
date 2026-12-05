@@ -1,26 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Pyro and Liquids (Simulate menu): smoke, fire and liquid on Blender's own fluid simulation (Mantaflow).
+"""Smoke, fire and liquid (Simulate menu) on Blender's own fluid simulation (Mantaflow), laid out the Cinema 4D way.
 
-Every row on these pages is one of Blender's own fluid settings, shown under a Cinema 4D-style name, so a file made
-here plays and bakes the same in plain Blender:
-  - Pyro Emitter tag / Pyro Fuel tag: the object gives off smoke and heat / fuel that burns (a Fluid modifier, Flow).
-  - Liquid tag: the object fills with liquid, pours it out or drains it (a Fluid modifier, Flow, Liquid).
-  - Pyro Output / Liquid Output: the box the gas / liquid is worked out in (a Fluid modifier, Domain). The first tag
-    makes one around its object; every Pyro and Liquid row of the scene's simulation is on its pages.
-  - Fluid Collider tag: the object pushes gas and liquid aside, or steers it (a Fluid modifier, Effector). Collider and
-    Rigid Body tags get one by themselves while the scene has an Output.
-Blender's names for each row are in its tooltip (they come from Blender's own descriptions)."""
+Every row on these pages is one of Blender's own fluid settings, under Blender's own names for the parts, so a file
+made here plays and bakes the same in plain Blender:
+  - Fluid Flow tag: the object gives off smoke, fire or both, or liquid (a Fluid modifier, type Flow).
+  - Fluid Domain: the box the gas or liquid is worked out in (a Fluid modifier, type Domain). The first Fluid Flow
+    tag makes one round its object; every setting of the simulation is on its pages.
+  - Fluid Effector tag: the object pushes gas and liquid aside, or steers it (a Fluid modifier, type Effector).
+    Collider and Rigid Body tags get one by themselves while the scene has a Fluid Domain.
+Blender's own name for each row is in its tooltip."""
 import bpy
 from mathutils import Vector
 
-FLOW_MOD, DOMAIN_MOD, EFFECTOR_MOD = "Pyro / Liquid", "Simulation Output", "Fluid Collider"
-PYRO_OUT, LIQUID_OUT = "pyro_output", "liquid_output"
-KEYS = ("PYRO", "PYRO_FUEL", "LIQUID", "FLUID_COLLIDER")
-TAGS = {"PYRO": ("Simulation", "Pyro Emitter", "FORCE_FORCE", "Gives off smoke and heat (a Fluid flow in Blender)"),
-        "PYRO_FUEL": ("Simulation", "Pyro Fuel", "FORCE_FORCE", "Gives off fuel that burns (a Fluid flow, Fire)"),
-        "LIQUID": ("Simulation", "Liquid", "MOD_FLUIDSIM", "Fills with, pours or drains liquid (a Fluid flow, Liquid)"),
-        "FLUID_COLLIDER": ("Simulation", "Fluid Collider", "MOD_PHYSICS",
-                           "Pushes gas and liquid aside or steers it (a Fluid effector)")}
+FLOW_MOD = DOMAIN_MOD = EFFECTOR_MOD = "Fluid"       # Blender's own name for the modifier
+GAS_DOMAIN, LIQUID_DOMAIN = "fluid_gas", "fluid_liquid"
+KEYS = ("FLUID_FLOW", "LIQUID", "FLUID_EFFECTOR")
+TAGS = {"FLUID_FLOW": ("Simulation", "Fluid Flow", "FORCE_FORCE",
+                       "Gives off smoke, fire or both (a Fluid modifier, type Flow)"),
+        "LIQUID": ("Simulation", "Fluid Flow (Liquid)", "MOD_FLUIDSIM",
+                   "Fills with, pours or drains liquid (a Fluid modifier, type Flow, Liquid)"),
+        "FLUID_EFFECTOR": ("Simulation", "Fluid Effector", "MOD_PHYSICS",
+                           "Pushes gas and liquid aside or steers it (a Fluid modifier, type Effector)")}
 
 
 # --- the modifiers ---------------------------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ def domain(ob):
 
 
 def outputs(scene, gas=None):
-    """The scene's Output boxes (gas: only Pyro ones; False: only Liquid ones)."""
+    """The scene's Fluid Domains (gas: only smoke and fire ones; False: only liquid ones)."""
     out = []
     for o in scene.objects:
         d = domain(o)
@@ -62,7 +62,7 @@ def _new_mod(ob, name, kind):
     return m
 
 
-# --- the Output boxes ------------------------------------------------------------------------------------------------
+# --- the Fluid Domain ------------------------------------------------------------------------------------------------
 def _bounds(obs):
     lo, hi = Vector((1e9,) * 3), Vector((-1e9,) * 3)
     for o in obs:
@@ -75,7 +75,7 @@ def _bounds(obs):
 
 def _material(ob, gas):
     if gas:
-        mat = pyro_material(ob)
+        mat = smoke_fire_material(ob)
         if not ob.data.materials:
             ob.data.materials.append(mat)
         return
@@ -105,7 +105,7 @@ def _material(ob, gas):
 
 
 def make_output(context, gas, around=()):
-    """A Pyro Output (gas) or Liquid Output box around the given objects: for gas, room to rise; for liquid, room to
+    """A Fluid Domain (gas or liquid) around the given objects: for gas, room to rise; for liquid, room to
     spread and a floor to land on."""
     from .primitives import tidy_name
     sc = context.scene
@@ -116,11 +116,10 @@ def make_output(context, gas, around=()):
         lo2, hi2 = lo - Vector((s, s, 0.25 * s)), hi + Vector((s, s, 3 * s))
     else:
         lo2, hi2 = Vector((lo.x - s, lo.y - s, min(lo.z, 0.0))), hi + Vector((s, s, 0.5 * s))
-    me = bpy.data.meshes.new("Pyro Output" if gas else "Liquid Output")
+    me = bpy.data.meshes.new("Fluid Domain")
     v = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
     me.from_pydata(v, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
     ob = bpy.data.objects.new(me.name, me)
-    ob["b4d_type"] = PYRO_OUT if gas else LIQUID_OUT
     context.collection.objects.link(ob)
     tidy_name(ob)
     ob.location = (lo2 + hi2) / 2
@@ -157,12 +156,12 @@ def _output_for(context, gas, ob):
 def key_of(ob):
     f = flow(ob)
     if f is not None:
-        return "LIQUID" if f.flow_type == "LIQUID" else "PYRO_FUEL" if f.flow_type == "FIRE" else "PYRO"
-    return "FLUID_COLLIDER" if fluid_mod(ob, "EFFECTOR") else None
+        return "LIQUID" if f.flow_type == "LIQUID" else "FLUID_FLOW"
+    return "FLUID_EFFECTOR" if fluid_mod(ob, "EFFECTOR") else None
 
 
 def has(ob, key):
-    if key == "FLUID_COLLIDER":
+    if key == "FLUID_EFFECTOR":
         return fluid_mod(ob, "EFFECTOR") is not None
     return key_of(ob) == key
 
@@ -170,7 +169,7 @@ def has(ob, key):
 def add(context, ob, key):
     if ob.type != "MESH" or has(ob, key) or domain(ob) is not None:
         return False
-    if key == "FLUID_COLLIDER":
+    if key == "FLUID_EFFECTOR":
         m = _new_mod(ob, EFFECTOR_MOD, "EFFECTOR")
         m.effector_settings.effector_type = "COLLISION"
         ob["b4d_fluid_collider"] = "own"
@@ -180,7 +179,7 @@ def add(context, ob, key):
     if key == "LIQUID":
         f.flow_type, f.flow_behavior = "LIQUID", "GEOMETRY"
     else:
-        f.flow_type = "FIRE" if key == "PYRO_FUEL" else "BOTH"   # C4D's Emitter gives smoke and flames at first
+        f.flow_type = "BOTH"                          # smoke and flames at first, as C4D's emitter gives
         f.flow_behavior = "INFLOW"
         f.temperature = 1.0
     f.flow_source = "MESH"
@@ -198,15 +197,15 @@ def add(context, ob, key):
 def remove(context, ob, key):
     if not has(ob, key):
         return False
-    m = fluid_mod(ob, "EFFECTOR" if key == "FLUID_COLLIDER" else "FLOW")
+    m = fluid_mod(ob, "EFFECTOR" if key == "FLUID_EFFECTOR" else "FLOW")
     ob.modifiers.remove(m)
-    if key == "FLUID_COLLIDER":
+    if key == "FLUID_EFFECTOR":
         ob["b4d_fluid_collider"] = "off"              # taken off by hand: not put back by itself
     return True
 
 
 def _auto_collider(ob):
-    """Collider and Rigid Body tags push gas and liquid aside too (as in C4D), while the scene has an Output."""
+    """Collider and Rigid Body tags push gas and liquid aside too (as in C4D), while the scene has a Fluid Domain."""
     from . import dynamics
     if ob.type != "MESH" or fluid_mod(ob) is not None or ob.get("b4d_fluid_collider") == "off":
         return
@@ -217,7 +216,7 @@ def _auto_collider(ob):
         ob["b4d_fluid_collider"] = "auto"
 
 
-# --- Pyro: the box sizes itself, the voxel size, the look, the render ------------------------------------------------
+# --- smoke and fire: the box sizes itself, the voxel size, the look, the render ------------------------------------------------
 def emitters(scene, gas):
     return [o for o in scene.objects if flow(o) is not None and (flow(o).flow_type != "LIQUID") == gas]
 
@@ -309,7 +308,7 @@ def _voxel_set(self, v):
         d.resolution_max = int(min(max(round(max(box_size(self)) / v), 6), 10000))
 
 
-# The Pyro Emitter tag's own switches, as C4D shows them; each one reads and writes the Fluid flow's own settings.
+# The Fluid Flow tag's own switches, as C4D shows them; each one reads and writes the Fluid flow's own settings.
 def _flow_bits(ob):
     f = flow(ob)
     t = f.flow_type if f else "SMOKE"
@@ -402,7 +401,7 @@ def _add_set(self, i):
         f.flow_behavior = ("INFLOW", "OUTFLOW", "GEOMETRY")[i]
 
 
-# The Pyro material: Blender's Principled Volume, with the look as a few plain sliders. Each slider is a named Value
+# The Smoke & Fire material: Blender's Principled Volume, with the look as a few plain sliders. Each slider is a named Value
 # (or Color) node in the material, so plain Blender shows and keeps the same controls.
 LOOK = [("Flame Length", "Longer, brighter flames: how far the fire reaches before it cools", 1.6, 0.1, 6.0),
         ("Contrast", "Sharper edges between the hot core and the cooler flame", 1.4, 0.2, 5.0),
@@ -414,7 +413,7 @@ FLAME_RAMP = [(0.0, (0.0, 0.0, 0.0, 1.0)), (0.3, (0.6, 0.06, 0.0, 1.0)), (0.65, 
               (1.0, (1.0, 0.85, 0.55, 1.0))]
 
 
-def pyro_material(ob=None, name="Pyro"):
+def smoke_fire_material(ob=None, name="Smoke & Fire"):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -480,12 +479,12 @@ def pyro_material(ob=None, name="Pyro"):
     pv.inputs["Density Attribute"].default_value = ""
     out.location = (500, 300)
     L(pv.outputs[0], out.inputs["Volume"])
-    mat["b4d_pyro_look"] = True
+    mat["b4d_smoke_fire"] = True
     return mat
 
 
 def look_nodes(ob):
-    """The Pyro material's sliders on the Output: [(label, socket, tip, lo, hi)]."""
+    """The Smoke & Fire material's sliders on the Fluid Domain: [(label, socket, tip, lo, hi)]."""
     mat = ob.active_material if ob is not None else None
     if mat is None or not mat.use_nodes:
         return []
@@ -507,16 +506,22 @@ def set_look(ob, **values):
             names[k].default_value = v
 
 
-RENDER_PYRO = (("cycles", "samples", 32), ("cycles", "use_denoising", True), ("cycles", "denoiser", "OPENIMAGEDENOISE"),
+RENDER_SMOKE_FIRE = (("cycles", "samples", 32), ("cycles", "use_denoising", True), ("cycles", "denoiser", "OPENIMAGEDENOISE"),
                ("cycles", "use_light_tree", False), ("cycles", "volume_bounces", 4), ("cycles", "volume_step_rate", 2.0),
                ("cycles", "volume_max_steps", 512), ("render", "use_persistent_data", True))
 
 
-def render_pyro(scene):
-    """Render Pyro: Cycles with the volume settings fire and smoke need, the world's light off (the fire lights it)."""
+def render_smoke_fire(scene):
+    """Render Smoke & Fire: Cycles with the volume settings fire and smoke need, the world's light off (the fire lights
+    it), and a sun named "Sun (for smoke)" when the scene has no light at all (delete it freely)."""
     scene.render.engine = "CYCLES"
-    for owner, attr, v in RENDER_PYRO:
+    for owner, attr, v in RENDER_SMOKE_FIRE:
         setattr(getattr(scene, owner), attr, v)
+    if not any(o.type == "LIGHT" for o in scene.objects):     # the smoke needs a light of its own
+        sun = bpy.data.objects.new("Sun (for smoke)", bpy.data.lights.new("Sun (for smoke)", "SUN"))
+        sun.data.energy = 4.0
+        sun.rotation_euler = (0.87, 0.0, 0.61)
+        scene.collection.objects.link(sun)
     w = scene.world
     if w is not None and w.use_nodes:
         bg = next((n for n in w.node_tree.nodes if n.type == "BACKGROUND"), None)
@@ -524,11 +529,11 @@ def render_pyro(scene):
             bg.inputs["Strength"].default_value = 0.0
 
 
-def is_render_pyro(scene):
+def is_render_smoke_fire(scene):
     cy = getattr(scene, "cycles", None)
     if scene.render.engine != "CYCLES" or cy is None:
         return False
-    return all(getattr(getattr(scene, o), a) == v for o, a, v in RENDER_PYRO)
+    return all(getattr(getattr(scene, o), a) == v for o, a, v in RENDER_SMOKE_FIRE)
 
 
 def bake_progress(d):
@@ -543,12 +548,12 @@ def bake_progress(d):
     return min(n / total, 1.0), n, total
 
 
-def _draw_render_pyro(col, scene):
+def _draw_render_smoke_fire(col, scene):
     if not outputs(scene, gas=True):
         return
     r = col.row()
-    r.operator("blenda4d.render_pyro", text="Render Pyro" + ("  (on)" if is_render_pyro(scene) else ""),
-               icon="VOLUME_DATA", depress=is_render_pyro(scene))
+    r.operator("blenda4d.render_smoke_fire", text="Render Smoke & Fire" + ("  (on)" if is_render_smoke_fire(scene) else ""),
+               icon="VOLUME_DATA", depress=is_render_smoke_fire(scene))
 
 
 # --- the rows (Blender's own settings) -------------------------------------------------------------------------------
@@ -580,7 +585,7 @@ OUTPUT_TABS = {
         ("adapt_margin", "Margin", lambda d: GAS(d) and d.use_adaptive_domain),
         ("adapt_threshold", "Threshold", lambda d: GAS(d) and d.use_adaptive_domain),
     ]),
-    "PYRO_SCENE": ("Pyro Scene", [
+    "FLUID": ("Fluid", [
         H("Basic Settings"),
         ("@b4d_voxel_size", "Voxel Size", None),
         ("resolution_max", "Resolution Divisions", None),
@@ -695,7 +700,7 @@ OUTPUT_TABS = {
     "GUIDES": ("Guides", [
         ("use_guide", "Guides", None),
         ("guide_source", "Source", lambda d: d.use_guide),
-        ("guide_parent", "Guide Output", lambda d: d.use_guide and d.guide_source == "DOMAIN"),
+        ("guide_parent", "Guide Domain", lambda d: d.use_guide and d.guide_source == "DOMAIN"),
         ("guide_alpha", "Weight", lambda d: d.use_guide),
         ("guide_beta", "Size", lambda d: d.use_guide),
         ("guide_vel_factor", "Velocity Factor", lambda d: d.use_guide),
@@ -748,35 +753,35 @@ OUTPUT_TABS = {
         ("fluid_group", "Emitters", None),
     ]),
 }
-OUTPUT_TABS["LOOK"] = ("Look", [])                # the Pyro material's sliders (drawn by _output_page)
-GAS_TABS = ["PYRO_SCENE", "FORCES_GAS", "FUEL", "LOOK", "CACHE", "DRAW", "GUIDES"]
+OUTPUT_TABS["LOOK"] = ("Look", [])                # the Smoke & Fire material's sliders (drawn by _output_page)
+GAS_TABS = ["FLUID", "FORCES_GAS", "FUEL", "LOOK", "CACHE", "DRAW", "GUIDES"]
 LIQUID_TABS = ["BASIC", "LIQUID", "VISCOSITY", "MESH", "SPRAY", "GUIDES", "CACHE", "DRAW", "SCENE"]
 
-PYRO = lambda f: f.flow_type != "LIQUID"         # noqa: E731
+GASF = lambda f: f.flow_type != "LIQUID"         # noqa: E731
 MESH = lambda f: f.flow_source == "MESH"          # noqa: E731
 FLOW_ROWS = [
     H("Emission"),
-    ("@b4d_pyro_mode", "Mode", PYRO),
-    ("@b4d_pyro_add", "Emission", None),
+    ("@b4d_flow_mode", "Mode", GASF),
+    ("@b4d_flow_add", "Emission", None),
     ("use_inflow", "Emitting", lambda f: f.flow_behavior != "GEOMETRY"),
-    ("surface_distance", "Thickness", lambda f: MESH(f) and (not PYRO(f) or f.volume_density == 0.0 or f.use_plane_init)),
-    ("volume_density", "Volume Amount", lambda f: MESH(f) and not f.use_plane_init and (not PYRO(f) or f.volume_density > 0)),
+    ("surface_distance", "Thickness", lambda f: MESH(f) and (not GASF(f) or f.volume_density == 0.0 or f.use_plane_init)),
+    ("volume_density", "Volume Amount", lambda f: MESH(f) and not f.use_plane_init and (not GASF(f) or f.volume_density > 0)),
     ("use_plane_init", "Open Shape", lambda f: MESH(f)),
     ("subframes", "Object Fidelity", None),
     ("particle_system", "Particles", lambda f: f.flow_source == "PARTICLES"),
     ("use_particle_size", "Set Size", lambda f: f.flow_source == "PARTICLES"),
     ("particle_size", "Size", lambda f: f.flow_source == "PARTICLES" and f.use_particle_size),
-    H("Density", PYRO),
-    ("@b4d_pyro_density", "Density", PYRO),
+    H("Density", GASF),
+    ("@b4d_flow_density", "Density", GASF),
     ("density", "Amount", lambda f: f.flow_type in ("SMOKE", "BOTH")),
     ("smoke_color", "Color", lambda f: f.flow_type in ("SMOKE", "BOTH")),
     ("density_vertex_group", "Map", MESH),
-    H("Temperature", PYRO),
-    ("@b4d_pyro_temp", "Temperature", PYRO),
-    ("temperature", "Amount", lambda f: PYRO(f) and f.temperature != 0.0),
-    ("use_absolute", "Absolute", PYRO),
-    H("Fuel", PYRO),
-    ("@b4d_pyro_fuel", "Fuel", PYRO),
+    H("Temperature", GASF),
+    ("@b4d_flow_temp", "Temperature", GASF),
+    ("temperature", "Amount", lambda f: GASF(f) and f.temperature != 0.0),
+    ("use_absolute", "Absolute", GASF),
+    H("Fuel", GASF),
+    ("@b4d_flow_fuel", "Fuel", GASF),
     ("fuel_amount", "Amount", lambda f: f.flow_type in ("FIRE", "BOTH")),
     H("Velocity"),
     ("use_initial_velocity", "Initial Velocity", None),
@@ -784,13 +789,13 @@ FLOW_ROWS = [
     ("velocity_normal", "Along Normals", lambda f: f.use_initial_velocity and MESH(f)),
     ("velocity_random", "Random", lambda f: f.use_initial_velocity and f.flow_source == "PARTICLES"),
     ("velocity_coord", "Velocity", lambda f: f.use_initial_velocity),
-    H("Texture", lambda f: PYRO(f) and MESH(f)),
-    ("use_texture", "Use Texture", lambda f: PYRO(f) and MESH(f)),
-    ("noise_texture", "Texture", lambda f: f.use_texture and PYRO(f)),
-    ("texture_map_type", "Mapping", lambda f: f.use_texture and PYRO(f)),
-    ("uv_layer", "UV Map", lambda f: f.use_texture and PYRO(f) and f.texture_map_type == "UV"),
-    ("texture_size", "Size", lambda f: f.use_texture and PYRO(f) and f.texture_map_type == "AUTO"),
-    ("texture_offset", "Offset", lambda f: f.use_texture and PYRO(f)),
+    H("Texture", lambda f: GASF(f) and MESH(f)),
+    ("use_texture", "Use Texture", lambda f: GASF(f) and MESH(f)),
+    ("noise_texture", "Texture", lambda f: f.use_texture and GASF(f)),
+    ("texture_map_type", "Mapping", lambda f: f.use_texture and GASF(f)),
+    ("uv_layer", "UV Map", lambda f: f.use_texture and GASF(f) and f.texture_map_type == "UV"),
+    ("texture_size", "Size", lambda f: f.use_texture and GASF(f) and f.texture_map_type == "AUTO"),
+    ("texture_offset", "Offset", lambda f: f.use_texture and GASF(f)),
 ]
 EFFECTOR_ROWS = [
     ("use_effector", "Enabled", None),
@@ -840,7 +845,7 @@ def _output_page(col, ob, tab):
     draw_rows(col, d, OUTPUT_TABS[tab][1])
     if tab == "CACHE":
         _bake_buttons(col, ob, d)
-    elif tab in ("BASIC", "PYRO_SCENE"):
+    elif tab in ("BASIC", "FLUID"):
         col.separator()
         col.operator("blenda4d.fluid_fit", text="Fit to Emitters Now", icon="FULLSCREEN_ENTER").name = ob.name
 
@@ -848,8 +853,8 @@ def _output_page(col, ob, tab):
 def _look_page(col, ob):
     rows = look_nodes(ob)
     if not rows:
-        col.label(text="The box's material has no Pyro sliders")
-        col.operator("blenda4d.pyro_look", text="Use the Pyro Material", icon="MATERIAL").name = ob.name
+        col.label(text="The box's material has no Smoke & Fire sliders")
+        col.operator("blenda4d.smoke_fire_look", text="Use the Smoke & Fire Material", icon="MATERIAL").name = ob.name
         return
     for label, sock, _tip, _lo, _hi in rows:
         col.prop(sock, "default_value", text=label)
@@ -860,7 +865,35 @@ def _look_page(col, ob):
         col.label(text="Flame Colors")
         col.template_color_ramp(ramp, "color_ramp", expand=False)
     col.separator()
-    _draw_render_pyro(col, bpy.context.scene)
+    _draw_render_smoke_fire(col, bpy.context.scene)
+
+
+def draw_sim_tab(col, context):
+    """Project Settings > Simulation > Fluid: the scene's Fluid Domains, and the main rows of each one (the same
+    settings as on the Domain's own Fluid tab; nothing is kept twice)."""
+    sc = context.scene
+    obs = outputs(sc)
+    if not obs:
+        col.label(text="No Fluid Domain in the scene: put a Fluid Flow tag on an object")
+        r = col.row(align=True)
+        r.operator("blenda4d.fluid_output", text="Fluid Domain (Smoke & Fire)", icon="VOLUME_DATA").gas = True
+        r.operator("blenda4d.fluid_output", text="Fluid Domain (Liquid)", icon="MOD_FLUIDSIM").gas = False
+        return
+    for ob in obs:
+        d = domain(ob)
+        col.separator()
+        col.label(text=f"{ob.name} ({'Smoke & Fire' if d.domain_type == 'GAS' else 'Liquid'})",
+                  icon="VOLUME_DATA" if d.domain_type == "GAS" else "MOD_FLUIDSIM")
+        col.prop(ob, "b4d_voxel_size", text="Voxel Size")
+        for name, label in (("resolution_max", "Resolution Divisions"), ("time_scale", "Time Scale"),
+                            ("cfl_condition", "Expected Advect Distance (CFL)"), ("timesteps_min", "Min Substeps"),
+                            ("timesteps_max", "Max Substeps"), ("use_adaptive_domain", "Grow with the Smoke")):
+            if name == "use_adaptive_domain" and d.domain_type != "GAS":
+                continue
+            col.prop(d, name, text=label)
+        if d.domain_type == "GAS":
+            col.prop(ob, "b4d_auto_size", text="Auto Size")
+        _bake_buttons(col, ob, d)
 
 
 def _bake_buttons(col, ob, d):
@@ -904,7 +937,7 @@ def _op(col, ob, what, text):
 
 
 def page_tag(col, ob, key):
-    if key == "FLUID_COLLIDER":
+    if key == "FLUID_EFFECTOR":
         m = fluid_mod(ob, "EFFECTOR")
         if m is not None:
             draw_rows(col, m.effector_settings, EFFECTOR_ROWS)
@@ -917,7 +950,7 @@ def page_tag(col, ob, key):
     outs = outputs(bpy.context.scene, gas)
     col.separator()
     r = col.row()
-    r.label(text=("Output: " + outs[0].name) if outs else "No Output box: it simulates nowhere",
+    r.label(text=("Fluid Domain: " + outs[0].name) if outs else "No Fluid Domain: it simulates nowhere",
             icon="CHECKMARK" if outs else "ERROR")
 
 
@@ -985,22 +1018,22 @@ class BLENDA4D_OT_fluid_fit(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class BLENDA4D_OT_render_pyro(bpy.types.Operator):
+class BLENDA4D_OT_render_smoke_fire(bpy.types.Operator):
     """Cycles with the settings fire and smoke need: 32 samples and denoising, more volume bounces, a finer volume
     step, no light tree, persistent data, and the world's light off so the fire lights the scene"""
-    bl_idname = "blenda4d.render_pyro"
-    bl_label = "Render Pyro"
+    bl_idname = "blenda4d.render_smoke_fire"
+    bl_label = "Render Smoke & Fire"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        render_pyro(context.scene)
+        render_smoke_fire(context.scene)
         return {"FINISHED"}
 
 
-class BLENDA4D_OT_pyro_look(bpy.types.Operator):
-    """Give the box the Pyro material, with its look as a few sliders"""
-    bl_idname = "blenda4d.pyro_look"
-    bl_label = "Pyro Material"
+class BLENDA4D_OT_smoke_fire_look(bpy.types.Operator):
+    """Give the box the Smoke & Fire material, with its look as a few sliders"""
+    bl_idname = "blenda4d.smoke_fire_look"
+    bl_label = "Smoke & Fire Material"
     bl_options = {"REGISTER", "UNDO"}
     name: bpy.props.StringProperty(options={"SKIP_SAVE"})
 
@@ -1008,7 +1041,7 @@ class BLENDA4D_OT_pyro_look(bpy.types.Operator):
         ob = bpy.data.objects.get(self.name)
         if ob is None or ob.type != "MESH":
             return {"CANCELLED"}
-        mat = pyro_material(ob)
+        mat = smoke_fire_material(ob)
         if ob.data.materials:
             ob.data.materials[0] = mat
         else:
@@ -1017,9 +1050,9 @@ class BLENDA4D_OT_pyro_look(bpy.types.Operator):
 
 
 class BLENDA4D_OT_fluid_output(bpy.types.Operator):
-    """Make a Pyro Output or Liquid Output box"""
+    """Make a Fluid Domain (gas or liquid)"""
     bl_idname = "blenda4d.fluid_output"
-    bl_label = "Output"
+    bl_label = "Fluid Domain"
     bl_options = {"REGISTER", "UNDO"}
     gas: bpy.props.BoolProperty(options={"SKIP_SAVE"})
 
@@ -1033,15 +1066,16 @@ class BLENDA4D_OT_fluid_output(bpy.types.Operator):
 
 
 def _resolve(ob):
-    if ob.get("b4d_type") or ob.type != "MESH":
+    from . import kinds
+    if ob.get("b4d_type") in kinds.KINDS or ob.type != "MESH":
         return None
     d = domain(ob)
-    return None if d is None else (PYRO_OUT if d.domain_type == "GAS" else LIQUID_OUT)
+    return None if d is None else (GAS_DOMAIN if d.domain_type == "GAS" else LIQUID_DOMAIN)
 
 
 @bpy.app.handlers.persistent
 def _on_update(scene, depsgraph=None):
-    """A Collider or Rigid Body tag put on while the scene has an Output: it pushes gas and liquid aside too."""
+    """A Collider or Rigid Body tag put on while the scene has a Fluid Domain: it pushes gas and liquid aside too."""
     if depsgraph is None or not any(isinstance(u.id, bpy.types.Object) for u in depsgraph.updates):
         return
     if not outputs(scene):
@@ -1059,10 +1093,10 @@ def _on_update(scene, depsgraph=None):
         bpy.app.timers.register(run, first_interval=0.0)
 
 
-classes = (BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output, BLENDA4D_OT_render_pyro,
-           BLENDA4D_OT_pyro_look)
-_OB_PROPS = ("b4d_voxel_size", "b4d_auto_size", "b4d_pyro_density", "b4d_pyro_temp", "b4d_pyro_fuel", "b4d_pyro_mode",
-             "b4d_pyro_add")
+classes = (BLENDA4D_OT_fluid_bake, BLENDA4D_OT_fluid_fit, BLENDA4D_OT_fluid_output, BLENDA4D_OT_render_smoke_fire,
+           BLENDA4D_OT_smoke_fire_look)
+_OB_PROPS = ("b4d_voxel_size", "b4d_auto_size", "b4d_flow_density", "b4d_flow_temp", "b4d_flow_fuel", "b4d_flow_mode",
+             "b4d_flow_add")
 _saved = {}
 
 
@@ -1079,21 +1113,21 @@ def register():
         name="Auto Size", default=False,
         description="The box fits itself round every emitter over the whole animation when a tag goes on and before "
                     "each bake (written as the box's own place and size)")
-    O.b4d_pyro_density = P.BoolProperty(name="Density", get=_dens_get, set=_dens_set,
+    O.b4d_flow_density = P.BoolProperty(name="Density", get=_dens_get, set=_dens_set,
                                         description="Gives off smoke (Blender: Flow Type Smoke or Fire + Smoke)")
-    O.b4d_pyro_temp = P.BoolProperty(name="Temperature", get=_temp_get, set=_temp_set,
+    O.b4d_flow_temp = P.BoolProperty(name="Temperature", get=_temp_get, set=_temp_set,
                                      description="Gives off heat, which rises (Blender: Temperature Difference)")
-    O.b4d_pyro_fuel = P.BoolProperty(name="Fuel", get=_fuel_get, set=_fuel_set,
+    O.b4d_flow_fuel = P.BoolProperty(name="Fuel", get=_fuel_get, set=_fuel_set,
                                      description="Gives off fuel, which burns into fire (Blender: Flow Type Fire)")
-    O.b4d_pyro_mode = P.EnumProperty(name="Mode", items=_MODES, get=_mode_get, set=_mode_set)
-    O.b4d_pyro_add = P.EnumProperty(name="Emission", items=_ADDS, get=_add_get, set=_add_set,
+    O.b4d_flow_mode = P.EnumProperty(name="Mode", items=_MODES, get=_mode_get, set=_mode_set)
+    O.b4d_flow_add = P.EnumProperty(name="Emission", items=_ADDS, get=_add_get, set=_add_set,
                                     description="Blender: Flow Behavior")
     from . import render_settings
-    if _draw_render_pyro not in render_settings.ENGINE_EXTRA:
-        render_settings.ENGINE_EXTRA.append(_draw_render_pyro)
-    for kind, label, tabs in ((PYRO_OUT, "Pyro Output", GAS_TABS), (LIQUID_OUT, "Liquid Output", LIQUID_TABS)):
-        kinds.add(kind, label, "VOLUME_DATA" if kind == PYRO_OUT else "MOD_FLUIDSIM",
-                  create=(lambda gas: lambda context: make_output(context, gas))(kind == PYRO_OUT),
+    if _draw_render_smoke_fire not in render_settings.ENGINE_EXTRA:
+        render_settings.ENGINE_EXTRA.append(_draw_render_smoke_fire)
+    for kind, label, tabs in ((GAS_DOMAIN, "Fluid Domain", GAS_TABS), (LIQUID_DOMAIN, "Fluid Domain", LIQUID_TABS)):
+        kinds.add(kind, label, "VOLUME_DATA" if kind == GAS_DOMAIN else "MOD_FLUIDSIM",
+                  create=(lambda gas: lambda context: make_output(context, gas))(kind == GAS_DOMAIN),
                   tabs=[("FL_" + t, OUTPUT_TABS[t][0]) for t in tabs],
                   pages={"FL_" + t: _page_maker(t) for t in tabs},
                   titles={"FL_" + t: OUTPUT_TABS[t][0] for t in tabs},
@@ -1130,11 +1164,11 @@ def unregister():
         om_menu.TAGS.update(_saved)
     if _resolve in kinds.RESOLVERS:
         kinds.RESOLVERS.remove(_resolve)
-    kinds.KINDS.pop(PYRO_OUT, None)
-    kinds.KINDS.pop(LIQUID_OUT, None)
+    kinds.KINDS.pop(GAS_DOMAIN, None)
+    kinds.KINDS.pop(LIQUID_DOMAIN, None)
     from . import render_settings
-    if _draw_render_pyro in render_settings.ENGINE_EXTRA:
-        render_settings.ENGINE_EXTRA.remove(_draw_render_pyro)
+    if _draw_render_smoke_fire in render_settings.ENGINE_EXTRA:
+        render_settings.ENGINE_EXTRA.remove(_draw_render_smoke_fire)
     for n in _OB_PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)

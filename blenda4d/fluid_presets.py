@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Pyro presets: ready-made fire and smoke from the Asset Browser's Presets tab (Presets > Pyro).
+"""Smoke and fire presets: ready-made fire and smoke from the Asset Browser's Presets tab (Presets > Smoke & Fire).
 
-Dropped onto an object, a preset puts a Pyro Emitter tag on it (or uses the one it has) and sets the tag, the Pyro
-Output and its Look for that effect. Dropped into empty space, it brings a simple stand-in to emit from (a rocket that
+Dropped onto an object, a preset puts a Fluid Flow tag on it (or uses the one it has) and sets the tag, the Fluid
+Domain and its Look for that effect. Dropped into empty space, it brings a simple stand-in to emit from (a rocket that
 lifts off, a fire pit, a torch...), which you can swap for your own model by dropping the preset on it instead.
-Everything a preset sets is one of Blender's own fluid settings or a node value in the Pyro material, so the result is
-a plain Mantaflow set-up in plain Blender. These are Pyro (grid) presets, apart from the particle presets."""
+Everything a preset sets is one of Blender's own fluid settings or a node value in the Smoke & Fire material, so the result is
+a plain Mantaflow set-up in plain Blender. These are fluid-simulation presets, apart from the particle presets."""
 import math
 import os
 
@@ -14,19 +14,19 @@ from mathutils import Vector
 
 from . import fluids
 
-FOLDER = "Presets/Pyro"
+FOLDER = "Presets/Smoke & Fire"
 LIBRARY = "@presets"
 TYPE = "presets"
 PREVIEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")
 
-# Each preset: what the emitter gives off (flow), the Pyro Output's settings (domain), its look (the Pyro material's
+# Each preset: what the emitter gives off (flow), the Fluid Domain's settings (domain), its look (the Smoke & Fire material's
 # sliders), the stand-in it brings into empty space, and what more it needs (extra).
 PRESETS = {
-    "pyro_rocket_launch": {
+    "fire_rocket_launch": {
         "name": "Rocket Launch",
         "description": "A rocket engine's fire with billowing smoke rolling along the ground. Drop it on the engine "
                        "(or its nozzle); the box covers the whole flight",
-        "tags": ("rocket", "launch", "engine", "fire", "smoke", "exhaust", "thrust", "pyro"),
+        "tags": ("rocket", "launch", "engine", "fire", "smoke", "exhaust", "thrust"),
         "flow": {"flow_type": "BOTH", "fuel_amount": 1.5, "temperature": 2.0, "density": 1.0,
                  "smoke_color": (0.55, 0.55, 0.55), "use_plane_init": True, "surface_distance": 1.5, "subframes": 2,
                  "use_initial_velocity": True, "velocity_coord": (0.0, 0.0, -8.0)},
@@ -38,10 +38,10 @@ PRESETS = {
                  "smoke_color": (0.85, 0.85, 0.85, 1.0)},
         "standin": "rocket",
     },
-    "pyro_campfire": {
+    "fire_campfire": {
         "name": "Campfire",
         "description": "A steady wood fire with flickering flames and a thin smoke. Drop it on the logs or fire pit",
-        "tags": ("campfire", "fire", "flames", "wood", "camp", "bonfire", "pyro"),
+        "tags": ("campfire", "fire", "flames", "wood", "camp", "bonfire"),
         "flow": {"flow_type": "BOTH", "fuel_amount": 1.0, "temperature": 1.5, "density": 0.3,
                  "smoke_color": (0.35, 0.35, 0.35), "use_plane_init": False, "surface_distance": 1.0, "subframes": 1},
         "domain": {"resolution_max": 96, "vorticity": 0.4, "burning_rate": 0.75, "flame_smoke": 0.6,
@@ -51,10 +51,10 @@ PRESETS = {
                  "smoke_color": (0.4, 0.4, 0.4, 1.0)},
         "standin": "campfire",
     },
-    "pyro_torch": {
+    "fire_torch": {
         "name": "Torch",
         "description": "A small, tall flame for a torch, a candle or a burner. Drop it on the torch head",
-        "tags": ("torch", "flame", "candle", "burner", "fire", "pyro"),
+        "tags": ("torch", "flame", "candle", "burner", "fire"),
         "flow": {"flow_type": "FIRE", "fuel_amount": 1.2, "temperature": 1.0, "use_plane_init": False,
                  "surface_distance": 0.6, "subframes": 1},
         "domain": {"resolution_max": 64, "vorticity": 0.15, "burning_rate": 0.8, "flame_smoke": 0.3,
@@ -63,10 +63,10 @@ PRESETS = {
                  "smoke_color": (0.3, 0.3, 0.3, 1.0)},
         "standin": "torch",
     },
-    "pyro_explosion": {
+    "fire_explosion": {
         "name": "Explosion",
         "description": "A fireball that bursts out and rolls up into dark smoke. Drop it where the blast should be",
-        "tags": ("explosion", "blast", "fireball", "bomb", "boom", "fire", "smoke", "pyro"),
+        "tags": ("explosion", "blast", "fireball", "bomb", "boom", "fire", "smoke"),
         "flow": {"flow_type": "BOTH", "fuel_amount": 4.0, "temperature": 3.0, "density": 1.0,
                  "smoke_color": (0.2, 0.2, 0.2), "use_plane_init": False, "volume_density": 1.0,
                  "surface_distance": 1.0, "subframes": 2},
@@ -79,10 +79,10 @@ PRESETS = {
         "burst": 5,                                   # the fuel goes in for 5 frames, then stops
         "push": 6,                                    # Mantaflow has no expanding pressure: a short outward push
     },
-    "pyro_smoke_plume": {
+    "fire_smoke_plume": {
         "name": "Smoke Plume",
         "description": "A tall column of grey smoke, from a chimney, a wreck or a signal fire. Drop it on the source",
-        "tags": ("smoke", "plume", "column", "chimney", "signal", "pyro"),
+        "tags": ("smoke", "plume", "column", "chimney", "signal"),
         "flow": {"flow_type": "SMOKE", "density": 1.5, "temperature": 1.2, "smoke_color": (0.7, 0.7, 0.7),
                  "use_plane_init": False, "surface_distance": 1.0, "subframes": 1},
         "domain": {"resolution_max": 96, "vorticity": 0.3, "use_dissolve_smoke": True, "dissolve_speed": 150,
@@ -153,12 +153,12 @@ def _set_all(data, values):
 
 
 def apply(context, ob, pid):
-    """Make ob a Pyro emitter with the preset's settings; returns the Pyro Output."""
+    """Make ob a Fluid Flow with the preset's settings; returns the Fluid Domain."""
     from . import om_menu
     p = PRESETS[pid]
     sc = context.scene
     if fluids.flow(ob) is None:
-        om_menu.add(context, ob, "PYRO")
+        om_menu.add(context, ob, "FLUID_FLOW")
     f = fluids.flow(ob)
     _set_all(f, p["flow"])
     out = fluids.outputs(sc, gas=True)[0]
@@ -166,13 +166,13 @@ def apply(context, ob, pid):
         fluids.auto_size(sc, out, keep_voxel=False)   # first the box round the emitters' whole animation...
     _set_all(fluids.domain(out), p["domain"])         # ...then the preset's own detail
     if not fluids.look_nodes(out):
-        bpy.ops.blenda4d.pyro_look(name=out.name)
+        bpy.ops.blenda4d.smoke_fire_look(name=out.name)
     fluids.set_look(out, **p["look"])
     if p.get("burst"):
         _burst(f, ob, sc.frame_start, p["burst"])
     if p.get("push"):
         _push(context, ob, sc.frame_start, p["push"])
-    ob["b4d_pyro_preset"] = pid
+    ob["b4d_fluid_preset"] = pid
     return out
 
 
@@ -196,7 +196,7 @@ def _push(context, ob, start, frames):
     for fr, v in ((start, 0.0), (start + 1, 60.0), (start + frames, 0.0)):
         fd.strength = v
         fd.keyframe_insert("strength", frame=fr)
-    fx["b4d_pyro_push"] = ob.name
+    fx["b4d_fluid_push"] = ob.name
     return fx
 
 

@@ -2502,7 +2502,7 @@ def _flicker(src, scale, speed):
 
 def _smoke_vent(context, root, name, r, density, temp, vort, dissolve, color, look_density, box, res, smoke):
     out, d = _fluid_output(context, root, True, *box, res)
-    src = _fluid_source(context, root, name, _disc(r, 0.05), (0, 0, 0.025), "PYRO")
+    src = _fluid_source(context, root, name, _disc(r, 0.05), (0, 0, 0.025), "FLUID_FLOW")
     from . import fluids
     f = fluids.flow(src)
     f.flow_type = "SMOKE"                             # smoke only, whatever the tag's default

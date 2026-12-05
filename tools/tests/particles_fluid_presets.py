@@ -83,7 +83,7 @@ def common(pid, root, out):
     check(p.get("folder") in presets.FOLDERS and p["folder"] != presets.FOLDER, f"{pid}: in its own folder")
     src = presets.part(root, "source")
     check(src is not None and fluids.flow(src) is not None, f"{pid}: a source with a Fluid Flow tag")
-    check(kinds.kind_of(out) in (fluids.PYRO_OUT, fluids.LIQUID_OUT) and out.parent == root,
+    check(kinds.kind_of(out) in (fluids.GAS_DOMAIN, fluids.LIQUID_DOMAIN) and out.parent == root,
           f"{pid}: its own Output box, under the effect")
     check(src.hide_render, f"{pid}: the source itself does not render")
     n = len(fluids.outputs(bpy.context.scene))
