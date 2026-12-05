@@ -754,7 +754,9 @@ def page_shaper(col, ob):
                 nm.alignment = "LEFT"
                 for _d in range(depth):
                     nm.label(text="", icon="BLANK1")
-                op = nm.operator("blenda4d.vol_pick", text=short_name(o.name), emboss=ob.b4d_vs_pick == o.name)
+                if ob.b4d_vs_pick != o.name:            # a plain name in full-brightness text (grey means off)
+                    nm.emboss = "PULLDOWN_MENU"
+                op = nm.operator("blenda4d.vol_pick", text=short_name(o.name))
                 op.owner, op.name = ob.name, o.name
                 sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
                 continue
@@ -774,7 +776,9 @@ def page_shaper(col, ob):
             nm.alignment = "LEFT"                       # names read from the left edge, like the Object Manager
             for _d in range(depth):                     # inside a folder: the name indented under it, the columns stay
                 nm.label(text="", icon="BLANK1")
-            op = nm.operator("blenda4d.vol_pick", text=short_name(o.name), emboss=ob.b4d_vs_pick == o.name)
+            if ob.b4d_vs_pick != o.name:            # a plain name in full-brightness text (grey means off)
+                nm.emboss = "PULLDOWN_MENU"
+            op = nm.operator("blenda4d.vol_pick", text=short_name(o.name))
             op.owner, op.name = ob.name, o.name
             rest = sp.row(align=True)
             mode = o.b4d_vc_mode
