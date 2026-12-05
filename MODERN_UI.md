@@ -351,6 +351,9 @@ Joseph: drag one of the Attribute Manager's tabs to the bottom and give it a par
 Joseph: tabs have no ≡ of their own; that is overkill. Each page has one big ≡, at the start of its menu row
 (Attributes: Mode / Edit / User Data; Layers: Layers / Edit / View; Variations: File / View / Changes). Switch to a
 tab and its ≡ is there. Grab it to move that tab; right-click it to undock or move it.
+- One tab or the whole group (Joseph, 5 December 2026: "if you mean an individual tab then the hamburger if you mean
+  a group of tabs then the gripper"): the ≡ moves the tab shown; the ⠿ grip moves the whole manager with all its tabs.
+  A page split off under the Attribute Manager is a group of its own. The Object and Attribute Managers stay put.
 - Drag a page's ≡ (or the tab itself) along the tab row: over another tab's left half it goes in front, over its right
   half after (as Cinema 4D does). An upright line shows where. Drop it in the manager's lower part to split it off.
   The order is kept on the workspace (`b4d_tab_order`) and through a rebuild.

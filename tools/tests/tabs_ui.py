@@ -1,6 +1,6 @@
 # UI run of tab groups (tabs.py, dock.py), Modern: drag the Material Manager's grip onto the Attribute Manager's title row
-# and it becomes a tab there; its tabs switch pages; Variations, dragged by the grip while it is shown, joins the Asset
-# Browser's group; the Material Manager dragged out to the viewport's edge is a column again; the groups stay when the
+# and it becomes a tab there; its tabs switch pages; Variations, dragged by its menu icon (one tab) while it is shown, joins
+# the Asset Browser's group; the Asset Browser's grip moves its whole group, Variations with it; the Material Manager dragged out to the viewport's edge is a column again; the groups stay when the
 # layout is laid out again; closing the Asset Browser sends Variations home; Classic keeps working.
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> Blender --factory-startup --enable-event-simulate --window-geometry 100 60 1700 1000 \
 #       --python tools/tests/tabs_ui.py
@@ -53,6 +53,16 @@ def grip_xy(role):
     return int(r.x + grip._drawn.get(r.as_pointer(), 0)) + build.px(14), a.y + a.height - build.px(14)
 
 
+def icon_xy(role):
+    """The shown page's menu icon (≡), at the start of its menu row: the handle that moves one tab (Joseph)."""
+    from blenda4d import grip, tabs
+    a = area(role)
+    r = next(r for r in a.regions if r.type == "WINDOW")
+    rs = tabs.tab_rects(r)
+    s = bpy.context.preferences.system.ui_scale
+    return int(r.x + grip._drawn.get(r.as_pointer(), 0) + 10 * s), int(r.y + rs[0][2] - 12 * s)
+
+
 def title_xy(role):
     from blenda4d import build
     a = area(role)
@@ -65,10 +75,10 @@ def edge_xy(side):
     return (v.x + v.width - 30, v.y + v.height // 2) if side == "RIGHT" else (v.x + 30, v.y + v.height // 2)
 
 
-def drag(src, to):
-    """Press on src's grip, move in steps to the point to() gives, let go."""
+def drag(src, to, tab=False):
+    """Press on src's grip (or, for one tab, on the shown page's menu icon), move in steps to the point to() gives."""
     def go():
-        x0, y0 = grip_xy(src)
+        x0, y0 = icon_xy(src) if tab else grip_xy(src)
         x1, y1 = to()
         w = win()
         w.event_simulate("MOUSEMOVE", "NOTHING", x=x0, y=y0)
@@ -136,22 +146,30 @@ PLAN += [drag("MATERIALS", lambda: title_xy("ATTRIBUTES"))] + W[:2] + [let_go] +
     lambda: check("the layout is whole", intact()), lambda: shot("tabs_mm_in_am")]
 PLAN += [pick("ATTRIBUTES", "ATTRIBUTES")] + W[:2] + [lambda: check("the Attributes tab shows the Attribute Manager", page("ATTRIBUTES") == "ATTRIBUTES")]
 PLAN += [pick("ATTRIBUTES", "VARIATIONS")] + W[:2] + [lambda: check("the Variations tab shows Variations", page("ATTRIBUTES") == "VARIATIONS")]
-# Variations, dragged by the grip while shown, onto the Asset Browser's top row
+# Variations, dragged by its menu icon (≡: one tab) while shown, onto the Asset Browser's top row
 PLAN += [lambda: toggle("ASSETS")] + W * 4
-PLAN += [drag("ATTRIBUTES", lambda: title_xy("ASSETS"))] + W[:2] + [let_go] + W * 3 + [
+PLAN += [drag("ATTRIBUTES", lambda: title_xy("ASSETS"), tab=True)] + W[:2] + [let_go] + W * 3 + [
     lambda: check("Variations is now the Asset Browser's tab", groups().get("ASSETS") == ["VARIATIONS"]),
     lambda: check("the Asset Browser shows it", page("ASSETS") == "VARIATIONS"),
     lambda: check("the Attribute Manager keeps the Material Manager only", groups().get("ATTRIBUTES") == ["MATERIALS"]),
     lambda: shot("tabs_var_in_ab")]
-# the Material Manager out again, to the viewport's right edge
+# the Material Manager out again by its menu icon (one tab), to the viewport's right edge
 PLAN += [pick("ATTRIBUTES", "MATERIALS")] + W[:2]
-PLAN += [drag("ATTRIBUTES", lambda: edge_xy("RIGHT"))] + W[:2] + [let_go] + W * 4 + [
+PLAN += [drag("ATTRIBUTES", lambda: edge_xy("RIGHT"), tab=True)] + W[:2] + [let_go] + W * 4 + [
     lambda: check("dragged out: the Material Manager is a column again", area("MATERIALS") is not None),
     lambda: check("dragged out: no longer a tab", "MATERIALS" not in groups().get("ATTRIBUTES", [])),
     lambda: check("dragged out: the layout is whole", intact()), lambda: shot("tabs_mm_out")]
 # laid out again: the groups stay
 PLAN += [renew] + W * 4 + [lambda: check("laid out again: Variations still the Asset Browser's tab", groups().get("ASSETS") == ["VARIATIONS"]),
                            lambda: check("laid out again: whole", intact())]
+# the grip moves the whole group (Joseph: "if you mean a group of tabs then the gripper"): the Asset Browser's grip,
+# dragged while its Variations tab is shown, takes the Asset Browser to the right with Variations still its tab
+PLAN += [pick("ASSETS", "VARIATIONS")] + W[:2]
+PLAN += [drag("ASSETS", lambda: edge_xy("RIGHT"))] + W[:2] + [let_go] + W * 4 + [
+    lambda: check("grip: the Asset Browser moved as a whole, to the right", area("ASSETS") is not None
+                  and area("ASSETS").x > __import__("blenda4d.dock").dock._view(win()).x),
+    lambda: check("grip: Variations is still its tab", groups().get("ASSETS") == ["VARIATIONS"]),
+    lambda: check("grip: the layout is whole", intact()), lambda: shot("tabs_group_moved")]
 # the Asset Browser closed: Variations goes home
 PLAN += [close_assets] + W * 4 + [lambda: check("Asset Browser closed: Variations is home", groups().get("ATTRIBUTES") == ["VARIATIONS"]),
                                   lambda: shot("tabs_home")]

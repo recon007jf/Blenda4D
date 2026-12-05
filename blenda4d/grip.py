@@ -101,7 +101,7 @@ def _hit(region, x, y):
 
 class BLENDA4D_OT_grip(bpy.types.Operator):
     """Click: Undock, Close, Make Tab, Fill Window, Fixed Width / Height for this manager.
-Drag (Material Manager, Asset Browser): to the viewport's other side"""
+Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)"""
     bl_idname = "blenda4d.grip"
     bl_label = "Grip"
     bl_options = {"INTERNAL"}
@@ -156,8 +156,12 @@ Drag (Material Manager, Asset Browser): to the viewport's other side"""
             if tab is None and not _hit(region, x, y):
                 return {"PASS_THROUGH"}
             self.tab = (tabs._rows[region.as_pointer()][0], tab) if tab else None   # a press on a tab: click or drag it
-            shown = tab or tabs.page(area)                 # the grip drags the page shown; a tab, its own page
-            self.which = tab if tab else shown if dock.movable(shown) else manager(area)   # any tab moves along its row
+            shown = tab or tabs.page(area)
+            # Joseph: "if you mean an individual tab then the hamburger if you mean a group of tabs then the gripper".
+            # A tab pressed moves that tab; the grip moves the whole group (the manager with all its tabs). A page split
+            # off under the Attribute Manager is a group of its own.
+            group = shown if roles.role(area) == "SPLIT" else manager(area)
+            self.which = tab if tab else group
             self.win, self.area, self.region = win, area, region
             self.x, self.y, self.dragging = x, y, False
             context.window_manager.modal_handler_add(self)
