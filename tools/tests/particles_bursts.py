@@ -5,8 +5,7 @@
 # Ground and Mid-Air Explosion (propane tank footage at 1000 fps; fuel fireballs ~20 m across burning ~1.7 s): the
 # fireball reaches full size within a second, burns (gives light) only at first, then is smoke that rises; on the
 # ground it is a half ball going up, in the air a whole ball.
-# Nuclear Explosion (declassified test films): the cap rises fast and spreads wider than it is tall, a stem of dust
-# climbs under it, a skirt of dust spreads out low along the ground.
+# (Nuclear Explosion is a smoke simulation now: tools/tests/particles_fluid_presets.py.)
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/particles_bursts.py
 import os
 import sys
@@ -134,39 +133,6 @@ def blast(name, up_only):
             check(owner is not None and (hasattr(owner, row[1]) or row[1].startswith("@")), f"{name}: control {row[2]} has its setting")
 
 
-def nuclear():
-    clear()
-    root = drop("Nuclear Explosion")
-    cap, stem, skirt = presets.part(root, "group"), presets.part(root, "stem_group"), presets.part(root, "skirt_group")
-    check(None not in (cap, stem, skirt), "Nuclear Explosion: a cap, a stem and a ground skirt")
-    from blenda4d import particles_nodes as pn
-    els = pn.ramp_group(presets.part(root, "heat")).nodes["Gradient"].color_ramp.elements
-    check(len(els) == 6 and els[0].color[2] > 0.9,
-          "its colours are its own, not those of the deleted explosion before it (a mapper of the same name)")
-    sc = bpy.context.scene
-    seen = {}
-    for f in range(1, 241):
-        sc.frame_set(f)
-        if f in (72, 240):
-            seen[f] = [points(g)[0] for g in (cap, stem, skirt)]
-    def mid(ps):
-        return sum(ps, Vector()) / len(ps)
-    c72, c240 = mid(seen[72][0]), mid(seen[240][0])
-    speed = (c240.z - c72.z) / 7.0
-    print(f"     cap: {c72.z:.0f} m at 3 s, {c240.z:.0f} m at 10 s", flush=True)
-    check(25.0 < speed < 60.0, f"the cap climbs fast ({speed:.0f} m/s; the films show tens of m/s)")
-    capp = seen[240][0]
-    wide = sorted((p - c240).xy.length for p in capp)[int(len(capp) * 0.8)]
-    tall = sorted(abs(p.z - c240.z) for p in capp)[int(len(capp) * 0.8)]
-    check(wide > 1.5 * tall, f"and spreads far wider than it is tall ({wide:.0f} m across the middle, {tall:.0f} m up and down)")
-    stemp = seen[240][1]
-    check(max(p.z for p in stemp) > min(p.z for p in capp) - 60.0, "the stem reaches up to the cap")
-    check(max((p.xy - c240.xy).length for p in stemp) < wide, "and is narrower than it")
-    skp = seen[240][2]
-    check(sorted(p.z for p in skp)[int(len(skp) * 0.8)] < 40.0, "the skirt stays low along the ground")
-    check(sorted(p.xy.length for p in skp)[int(len(skp) * 0.8)] > 100.0, "and spreads out wide")
-
-
 def main():
     menus.register(); bars.register(); managers.register()
     bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
@@ -176,7 +142,6 @@ def main():
     fireworks()
     blast("Ground Explosion", True)
     blast("Mid-Air Explosion", False)
-    nuclear()
     print("PARTICLE BURSTS", "PASSED" if not FAIL else f"FAILED {len(FAIL)}: {FAIL}", flush=True)
 
 

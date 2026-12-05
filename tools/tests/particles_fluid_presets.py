@@ -17,7 +17,7 @@ import blenda4d  # noqa: E402
 
 FAIL = []
 TMP = tempfile.mkdtemp(prefix="b4d_fluidfx_")
-IDS = ("sim_steam", "sim_pour", "sim_fountain", "sim_water_block")
+IDS = ("sim_steam", "explosion_nuclear", "sim_pour", "sim_fountain", "sim_water_block")
 
 
 def check(cond, what):
@@ -116,6 +116,77 @@ def gas_checks():
 
 
 
+def shape(out):
+    """The cloud's side outline from its density grid (the box grows with the smoke, so cells are counted at the
+    preset's own size): (top in m, widest in the top half in m, narrowest across the stem in m, across at the ground)."""
+    import numpy as np
+    oe = out.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    de = oe.modifiers[0].domain_settings
+    rx, ry, rz = de.domain_resolution
+    a = np.array(de.density_grid)
+    if not len(a):
+        return 0.0, 0.0, 0.0, 0.0
+    n = round((len(a) / (rx * ry * rz)) ** (1 / 3))   # the Turbulence grid is n times finer
+    rx, ry, rz = rx * n, ry * n, rz * n
+    cell = 2 * max(out.scale) / (de.resolution_max * n)
+    lo = (oe.matrix_world @ Vector(oe.bound_box[0])).z
+    side = a.reshape(rz, ry, rx).max(axis=1) > 0.05
+    rows = []
+    for k in range(rz):
+        xs = np.nonzero(side[k])[0]
+        rows.append((xs[-1] - xs[0] + 1) * cell if len(xs) else 0.0)
+    filled = [k for k in range(rz) if rows[k] > 0]
+    if not filled:
+        return 0.0, 0.0, 0.0, 0.0
+    ktop = filled[-1]
+    top = lo + (ktop + 1) * cell
+    stem = min(rows[max(1, int(ktop * 0.15)):int(ktop * 0.45) + 1] or [0.0])
+    return top, max(rows[ktop // 2:ktop + 1]), stem, rows[int(1.0 / cell)]
+
+
+def nuke_checks():
+    sc = fresh()
+    sc.frame_end = 150
+    from blenda4d import fluids, particles_presets as presets
+    root = presets.build(bpy.context, "explosion_nuclear", location=(0, 0, 0))
+    out = presets.part(root, "output")               # played as it comes (a coarse cloud is chaotic: a coarser test
+    fluids.domain(out).cache_directory = os.path.join(TMP, "explosion_nuclear")  # would test some other cloud)
+    common("explosion_nuclear", root, out)
+    parts = [presets.part(root, r) for r in ("source", "stem", "skirt")]
+    check(all(p is not None and fluids.flow(p) is not None and fluids.flow(p).flow_type == "SMOKE" for p in parts),
+          "nuclear: a fireball, a stem and a ground skirt, each giving off smoke")
+    check(all(p.hide_get() and p.hide_render for p in parts), "nuclear: no source shows, in the viewport or the render")
+    check(not out.data.edges and not out.data.polygons, "nuclear: the box draws nothing either (only its corners)")
+    check(out.display_type != "WIRE", "nuclear: no wire frame round the smoke in the viewport")
+    check(presets.part(root, "flash") is not None and presets.part(root, "flash").type == "LIGHT",
+          "nuclear: the flash is a light that lights the ground")
+    cap = presets.part(root, "spread")
+    check(cap is not None and cap.hide_get() and cap.field and cap.field.type == "FORCE"
+          and fluids.domain(out).effector_weights.collection and cap.name in fluids.domain(out).effector_weights.collection.objects,
+          "nuclear: the cap's sideways push is a hidden Force field that only this cloud listens to")
+    mat = out.data.materials[0] if out.data.materials else None
+    pv = next((n for n in mat.node_tree.nodes if n.type == "PRINCIPLED_VOLUME"), None) if mat else None
+    em = pv.inputs["Emission Strength"] if pv else None
+    glow = []
+    for f in (sc.frame_start, sc.frame_start + 100):
+        sc.frame_set(f)
+        glow.append(em.default_value if em else 0.0)
+    check(em is not None and glow[0] > 20 * glow[1], "nuclear: blinding at first, a dull glow once it has cooled")
+    seen = {}
+    for f in range(sc.frame_start, sc.frame_start + 101):
+        sc.frame_set(f)
+        if f - sc.frame_start in (40, 100):
+            seen[f - sc.frame_start] = shape(out)
+    (t40, cap40, stem40, g40), (t100, cap100, stem100, g100) = seen[40], seen[100]
+    print(f"     top {t40:.1f} m at frame 40, {t100:.1f} m at 100; cap {cap100:.1f} m, stem {stem100:.1f} m, "
+          f"ground {g100:.1f} m across", flush=True)
+    check(cap100 > 25.0, "nuclear: by frame 100 the cap is some 1 km across (1:40)")
+    check(t40 > 15.0 and t100 > t40 * 1.3, "nuclear: the cloud climbs (1:40 model: some 0.8 km up at frame 40, 1.2 km at 100)")
+    check(t100 < t40 * 2.6, "nuclear: and slows as it climbs, as a buoyant thermal does (height ~ t^0.5)")
+    check(cap100 > 2.0 * stem100, "nuclear: a mushroom: the cap far wider than the stem")
+    check(g100 > stem100, "nuclear: and a skirt of dust out along the ground")
+
+
 def liquid_checks():
     fresh()
     root, out = make("sim_pour", 48)
@@ -158,7 +229,8 @@ def liquid_checks():
 SHOTS = {"sim_steam": ((1.4, -1.4, 0.7), (0, 0, 0.55), 50, (0.05, 0.06, 0.08), 0.6),
          "sim_pour": ((1.8, -2.2, 1.2), (0.0, 0, 0.4), 50, (0.5, 0.55, 0.62), 1.0),
          "sim_fountain": ((1.6, -1.9, 1.0), (0, 0, 0.4), 20, (0.5, 0.55, 0.62), 1.0),
-         "sim_water_block": ((1.9, -2.3, 1.3), (0.1, 0, 0.25), 13, (0.5, 0.55, 0.62), 1.0)}
+         "sim_water_block": ((1.9, -2.3, 1.3), (0.1, 0, 0.25), 13, (0.5, 0.55, 0.62), 1.0),
+         "explosion_nuclear": ((0, -75, 2.0), (0, 0, 18), 100, (0.45, 0.52, 0.62), 0.7)}
 
 
 def shots():
@@ -179,7 +251,12 @@ def shots():
         root = presets.build(bpy.context, pid, location=(0, 0, 0))
         out = presets.part(root, "output")
         out.modifiers[0].domain_settings.cache_directory = os.path.join(TMP, "shot_" + pid)
-        if pid != "sim_steam":                        # a tank floor to catch the water
+        if pid == "explosion_nuclear":                # desert ground under it
+            bpy.ops.mesh.primitive_plane_add(size=4000, location=(0, 0, 0))
+            fm = bpy.data.materials.new("ground"); fm.use_nodes = True
+            fm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.2, 0.16, 0.11, 1)
+            bpy.context.active_object.data.materials.append(fm)
+        elif pid != "sim_steam":                      # a tank floor to catch the water
             bpy.ops.mesh.primitive_plane_add(size=12, location=(0, 0, -0.002))
             fm = bpy.data.materials.new("floor"); fm.use_nodes = True
             fm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.25, 0.27, 0.3, 1)
@@ -207,6 +284,8 @@ def main():
             only = os.environ.get("B4D_PART", "")
             if only in ("", "gas"):
                 gas_checks()
+            if only in ("", "gas", "nuclear"):
+                nuke_checks()
             if only in ("", "liquid"):
                 liquid_checks()
     finally:

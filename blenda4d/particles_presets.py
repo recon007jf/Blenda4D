@@ -217,16 +217,17 @@ PRESETS = {
     },
     "explosion_nuclear": {
         "name": "Nuclear Explosion",
-        "description": "A mushroom cloud: a blinding white fireball that turns to a rising, rolling cap, the stem "
-                       "of dust drawn up under it and a skirt of dust racing out along the ground. At its real size "
-                       "(a small yield): the cap is some 500 m up after 10 s",
-        "tags": ("nuclear", "atomic", "mushroom cloud", "explosion", "blast", "bomb"),
+        "folder": "Presets/Smoke & Fire",
+        "description": "A mushroom cloud, simulated as the timeline plays: a blinding flash, a white-hot fireball "
+                       "that rises, rolls over into a cap with fire still glowing inside it and cools from red-brown "
+                       "to grey, a stem of dust drawn up under it and a skirt of dust rolling out along the ground",
+        "tags": ("nuclear", "atomic", "mushroom cloud", "explosion", "blast", "bomb", "fireball", "simulation"),
         "attach": False,
-        "controls": [("source", "b4d_pe_start", "Detonation Frame"), ("source", "b4d_pe_speed", "Fireball Speed"),
-                     ("rise", "b4d_pf_accel", "Cap Rise"), ("swirl", "b4d_pf_strength", "Billows"), None,
-                     ("stem", "b4d_pe_rate", "Stem Dust"), ("skirt", "b4d_pe_count", "Ground Skirt"), None,
-                     ("group", "b4d_pg_density", "Density"), ("heat", "@ramp", "Color over Life"),
-                     ("fire", "b4d_pm_upper", "Fireball Glow"), ("group", "b4d_pg_vol_view", "Show in Viewport")],
+        "controls": [("output", _DOM + "time_scale", "Speed"), ("source", _FLOW + "temperature", "Fireball Heat"),
+                     ("output", _DOM + "beta", "Rise"), ("output", _DOM + "vorticity", "Billows"), None,
+                     ("stem", _FLOW + "density", "Stem Dust"), ("skirt", _FLOW + "density", "Ground Skirt"), None,
+                     ("output", _DOM + "resolution_max", "Detail"), ("output", _DOM + "noise_scale", "Fine Detail"),
+                     ("output", _DOM + "cache_frame_end", "Last Frame")],
     },
     "rain_objects": {
         "name": "Rain on Objects",
@@ -1373,84 +1374,206 @@ def _explosion_air(context, root):
     return made
 
 
+# A ~20 kt surface burst (Trinity 1945: 21 kt on a 30 m tower; Upshot-Knothole Grable 1953: 15 kt; Glasstone & Dolan,
+# The Effects of Nuclear Weapons, 1977, ch. 2), built as a 1:40 scale model in Blender's smoke simulation:
+#   - the fireball: Taylor-Sedov, R = 1.03 (E t^2 / rho)^(1/5): 130 m at 25 ms for E = 8.8e13 J, rho = 1.2 kg/m3,
+#     as measured off the Trinity films; Glasstone's breakaway radius 110 W^0.4 ft = 111 m. Too bright to look at for
+#     about 2 s, then a dull red glow for a few seconds more, the cloud red-brown with nitrogen oxides;
+#   - the rise: a buoyant thermal (Morton, Taylor & Turner 1956; Scorer 1957), z = c (B t^2)^(1/4), widening as
+#     r ~ 0.25 z. For the heat left in the fireball, B = g Q / (rho cp T) ~ 1e9 m4/s2 and c ~ 1.9 (fitted to Glasstone's
+#     table for 1 Mt scaled by W^(1/4)): about 1 km up at 10 s, 1.7 km at 25 s, 2.1 km at 40 s, rising ~90 m/s at
+#     first. The rising hot gas rolls into a ring (the cap) and draws a stem of dust up under it (Rayleigh-Taylor);
+#     a skirt of dust is thrown out along the ground by the blast;
+#   - the model: a 3 m fireball (1:40). A buoyant flow at 1:N runs sqrt(N) faster (Froude scaling): ~6x faster than
+#     the real thing, the time-lapse test films are shown at. Measured in this simulation (96 voxels + Turbulence):
+#     the cloud top is 21 m up at frame 40, 26 m at 70, 31 m at 100, 36 m at 130, i.e. 0.8 to 1.4 km at full size;
+#     it grows as t^0.46, near the thermal's t^0.5; by frame 100 the cap is ~37 m across over a stem ~9 m across.
+#   A mushroom from about frame 40, the cap grey by 130. Bake (or play) time on an M-series Mac: ~50 s for 150
+#   frames. (A coarse simulation is chaotic: a different Detail gives a different cloud, not always as round.)
+_NUKE_R = 3.0                                         # the fireball's radius in m (a 1:40 model of ~120 m)
+
+
+def _ring(r, depth):
+    import bmesh
+
+    def make(bm):
+        bmesh.ops.create_cone(bm, cap_ends=False, segments=48, radius1=r, radius2=r, depth=depth)
+    return make
+
+
+def _ico(r):
+    import bmesh
+
+    def make(bm):                                     # an even ball, shaded smooth, to push its gas out evenly
+        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r)
+        for f in bm.faces:
+            f.smooth = True
+    return make
+
+
+def _inflow(f, frames):
+    """Give off only over these frames (Blender: Use Flow, keyframed)."""
+    a, b = frames
+    for fr, on in ((a - 1, False), (a, True), (b, False)):
+        f.use_inflow = on
+        f.keyframe_insert("use_inflow", frame=fr)
+
+
+def _keys(socket, keys, f0):
+    for fr, v in keys:
+        socket.default_value = v
+        socket.keyframe_insert("default_value", frame=f0 + fr)
+
+
+def _nuke_look(out, f0):
+    """The cloud's volume material: thick, sunlit smoke; fire glowing inside the fireball's own gas (its colour tells it
+    from the dust's), white-hot at first and cooling; the cap turning from red-brown towards grey as it cools. Read
+    from the smoke's own grids (density and colour), so the Rendered viewport shows it as the final render does."""
+    mat = bpy.data.materials.new("Mushroom Cloud")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    o = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    for n in [n for n in nt.nodes if n.type != "OUTPUT_MATERIAL"]:
+        nt.nodes.remove(n)
+    L = nt.links.new
+    vi = nt.nodes.new("ShaderNodeVolumeInfo")
+    pv = nt.nodes.new("ShaderNodeVolumePrincipled")
+    thick = nt.nodes.new("ShaderNodeMath"); thick.operation = "MULTIPLY"; thick.label = "Thickness"
+    thick.inputs[1].default_value = 120.0             # thick enough to show its billows as solid shapes
+    L(vi.outputs["Density"], thick.inputs[0]); L(thick.outputs[0], pv.inputs["Density"])
+    floor_ = nt.nodes.new("ShaderNodeMath"); floor_.operation = "MAXIMUM"; floor_.inputs[1].default_value = 0.001
+    L(vi.outputs["Density"], floor_.inputs[0])
+    col = nt.nodes.new("ShaderNodeVectorMath"); col.operation = "DIVIDE"      # the colour grid holds colour x density
+    L(vi.outputs["Color"], col.inputs[0]); L(floor_.outputs[0], col.inputs[1])
+    cool = nt.nodes.new("ShaderNodeMix"); cool.data_type = "RGBA"; cool.label = "Cools to Grey"
+    L(col.outputs[0], cool.inputs["A"]); cool.inputs["B"].default_value = (0.78, 0.76, 0.74, 1.0)
+    _keys(cool.inputs["Factor"], [(0, 0.0), (40, 0.0), (130, 0.2)], f0)
+    L(cool.outputs["Result"], pv.inputs["Color"])
+    # the fireball's share of each voxel: its gas is redder (R - B) than the dust's
+    sep = nt.nodes.new("ShaderNodeSeparateColor"); L(col.outputs[0], sep.inputs[0])
+    rb = nt.nodes.new("ShaderNodeMath"); rb.operation = "SUBTRACT"
+    L(sep.outputs[0], rb.inputs[0]); L(sep.outputs[2], rb.inputs[1])
+    share = nt.nodes.new("ShaderNodeMapRange"); share.clamp = True
+    share.inputs[1].default_value, share.inputs[2].default_value = 0.1, 0.3
+    L(rb.outputs[0], share.inputs[0])
+    hot = nt.nodes.new("ShaderNodeMath"); hot.operation = "MULTIPLY"
+    L(share.outputs[0], hot.inputs[0]); L(vi.outputs["Density"], hot.inputs[1])
+    ramp = nt.nodes.new("ShaderNodeValToRGB"); ramp.label = "Fire Color"
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.15, (0.0, 0.0, 0.0, 1.0)
+    els[1].position, els[1].color = 1.0, (1.0, 0.75, 0.45, 1.0)
+    els.new(0.3).color = (0.6, 0.12, 0.01, 1.0)
+    els.new(0.55).color = (1.0, 0.4, 0.08, 1.0)
+    L(hot.outputs[0], ramp.inputs[0])
+    flash = nt.nodes.new("ShaderNodeMix"); flash.data_type = "RGBA"; flash.label = "Flash"
+    L(ramp.outputs[0], flash.inputs["A"]); flash.inputs["B"].default_value = (1.0, 0.97, 0.9, 1.0)
+    _keys(flash.inputs["Factor"], [(0, 1.0), (3, 0.8), (10, 0.0)], f0)
+    there = nt.nodes.new("ShaderNodeMapRange"); there.clamp = True          # light only where there is gas: a volume
+    there.inputs[1].default_value, there.inputs[2].default_value = 0.0, 0.1  # glows by its colour whatever its density
+    L(vi.outputs["Density"], there.inputs[0])
+    lit = nt.nodes.new("ShaderNodeVectorMath"); lit.operation = "SCALE"
+    L(flash.outputs["Result"], lit.inputs[0]); L(there.outputs[0], lit.inputs["Scale"])
+    L(lit.outputs[0], pv.inputs["Emission Color"])
+    # brightness over time (Trinity: blinding for ~2 s, then a dull red glow; ~6x time-lapse)
+    _keys(pv.inputs["Emission Strength"], [(0, 120.0), (2, 48.0), (7, 27.0), (19, 13.0), (39, 6.6), (69, 3.3),
+                                           (109, 1.5), (159, 0.6)], f0)
+    L(pv.outputs[0], o.inputs["Volume"])
+    out.data.materials.clear()
+    out.data.materials.append(mat)
+    return mat
+
+
 def _explosion_nuclear(context, root):
-    # declassified test films (a small yield): a white fireball swelling to some 70 m across in a second, going
-    # orange then dirty brown-grey as it rises (a buoyant cloud, ~40 m/s); the cap spreading and rolling; a stem of
-    # dust sucked up under it; a skirt of dust racing out along the ground from the blast
-    from . import particles
-    grp, src = _start(context, root, "Cap", "Fireball")
-    src.location = (0.0, 0.0, 60.0)
-    src.rotation_euler = (math.pi / 2, 0.0, 0.0)     # a level disc: the fireball spreads out sideways as it rises, into
-    src.b4d_pe_mode = "SHOT"                          # a cap far wider than it is tall
-    src.b4d_pe_count = 1200
-    src.b4d_pe_start = 1
-    src.b4d_pe_shape = "CIRCLE"
-    src.b4d_pe_radius = 3500.0
-    src.b4d_pe_direction = "RADIAL"
-    src.b4d_pe_speed = 13000.0
-    src.b4d_pe_speed_var = 9000.0
-    src.b4d_pe_life = 600.0
-    src.b4d_pe_pradius = 1400.0
-    src.b4d_pe_pradius_var = 500.0
-    _cloud(context, grp, density=4.0, voxel=400.0, noise_scale=6000.0, drag=80.0, rise=-6000.0,
-           swirl=(2500.0, 9000.0, 0.15),
-           spread=(100.0, 300.0, [(0.0, 0.0), (0.1, 0.4), (1.0, 1.0)]),
-           colors=[(0.0, (1.0, 1.0, 0.97)), (0.03, (1.0, 0.85, 0.5)), (0.08, (0.95, 0.4, 0.12)),
-                   (0.18, (0.4, 0.25, 0.17)), (0.35, (0.5, 0.42, 0.36)), (1.0, (0.62, 0.58, 0.54))],
-           fire=(80.0, [(0.0, 1.0), (0.04, 0.7), (0.12, 0.0), (1.0, 0.0)]),
-           fade=[(0.0, 1.0), (0.85, 0.9), (1.0, 0.0)])
-    # the stem: dust drawn up by the updraft under the cap, as fast as the cap rises
-    stem_grp = _part(context, particles.GROUP, "stem_group", root, "Stem")
-    stem = _part(context, particles.EMITTER, "stem", root, "Stem Source")
-    stem.b4d_pe_group = stem_grp
-    stem.rotation_euler = (math.pi / 2, 0.0, 0.0)
-    stem.b4d_pe_shape = "CIRCLE"
-    stem.b4d_pe_radius = 1200.0
-    stem.b4d_pe_rate = 70.0
-    stem.b4d_pe_start = 24                              # drawn up once the fireball has lifted
-    stem.b4d_pe_stop = 480
-    stem.b4d_pe_speed = 3000.0
-    stem.b4d_pe_speed_var = 1000.0
-    stem.b4d_pe_spread = math.radians(5.0)
-    stem.b4d_pe_life = 300.0
-    stem.b4d_pe_pradius = 800.0
-    stem.b4d_pe_pradius_var = 250.0
-    stem.b4d_pe_color = (0.5, 0.42, 0.34)
-    _cloud(context, stem_grp, density=3.0, voxel=400.0, noise_scale=5000.0, drag=80.0, rise=-5500.0,
-           swirl=(1200.0, 6000.0, 0.2),
-           spread=(100.0, 200.0, [(0.0, 0.0), (1.0, 1.0)]),
-           colors=[(0.0, (0.5, 0.42, 0.34)), (1.0, (0.6, 0.55, 0.5))],
-           fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
-           fade=[(0.0, 0.0), (0.08, 1.0), (0.8, 0.8), (1.0, 0.0)])
-    # the skirt: dust thrown out along the ground by the blast, rising only a little
-    skirt_grp = _part(context, particles.GROUP, "skirt_group", root, "Ground Skirt")
-    skirt = _part(context, particles.EMITTER, "skirt", root, "Skirt Source")
-    skirt.b4d_pe_group = skirt_grp
-    skirt.rotation_euler = (math.pi / 2, 0.0, 0.0)   # a level disc on the ground: the dust goes out along it
-    skirt.b4d_pe_mode = "SHOT"
-    skirt.b4d_pe_count = 1600
-    skirt.b4d_pe_start = 6                              # the blast reaching the ground
-    skirt.b4d_pe_shape = "CIRCLE"
-    skirt.b4d_pe_radius = 3000.0
-    skirt.b4d_pe_direction = "RADIAL"
-    skirt.b4d_pe_speed = 9000.0
-    skirt.b4d_pe_speed_var = 12000.0
-    skirt.b4d_pe_life = 480.0
-    skirt.b4d_pe_pradius = 800.0
-    skirt.b4d_pe_pradius_var = 250.0
-    skirt.b4d_pe_color = (0.55, 0.46, 0.38)
-    _cloud(context, skirt_grp, density=3.0, voxel=300.0, noise_scale=4000.0, drag=60.0, rise=-25.0,
-           swirl=(1500.0, 7000.0, 0.2),
-           spread=(100.0, 220.0, [(0.0, 0.0), (0.2, 0.5), (1.0, 1.0)]),
-           colors=[(0.0, (0.55, 0.46, 0.38)), (1.0, (0.62, 0.57, 0.52))],
-           fire=(0.0, [(0.0, 0.0), (1.0, 0.0)]),
-           fade=[(0.0, 0.0), (0.06, 1.0), (0.8, 0.8), (1.0, 0.0)])
-    for g, tag in ((stem_grp, "stem_"), (skirt_grp, "skirt_")):   # (the page's controls are the cap's parts)
-        for o in g.children:
-            r = o.get("b4d_fx_role")
-            if r in ("drag", "rise", "swirl", "spread", "heat", "fire", "fade"):
-                o["b4d_fx_role"] = tag + r
-    return [grp, stem_grp, skirt_grp]
+    from . import fluids
+    R = _NUKE_R
+    sc = context.scene
+    f0 = sc.frame_start                               # detonation on the first frame
+    out, d = _fluid_output(context, root, True, (-7 * R, -7 * R, 0.0), (7 * R, 7 * R, 20 * R), 96, frames=150)
+    # no box on screen: the box is only its eight corners (the simulation and the render use its bounds)
+    me = bpy.data.meshes.new("Mushroom Cloud Box")
+    me.from_pydata([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], [], [])
+    old = out.data
+    out.data = me
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    out.display_type = "TEXTURED"                     # the smoke without the box's wire frame round it
+    d.alpha, d.beta = 0.0, 4.5                        # it rises on its heat, not its thickness
+    d.vorticity = 0.05
+    d.time_scale = 4.0                                # (the model's own clock, see above)
+    d.timesteps_max = 8                               # room for the fast first moments at that clock
+    d.use_dissolve_smoke = False                      # the cloud stays; it only thins as it spreads
+    d.use_adaptive_domain, d.adapt_margin, d.adapt_threshold = True, 4, 0.005
+    d.use_collision_border_bottom = True
+    d.use_noise, d.noise_scale, d.noise_strength = True, 2, 1.0
+    d.noise_pos_scale, d.noise_time_anim = 2.0, 0.1
+    d.cache_frame_start = f0
+    # the fireball: hot gas let go 80 m up (the tower and the fireball's own lift), rising and swelling
+    ball = _fluid_source(context, root, "Fireball", _ico(R), (0.0, 0.0, 2.0 * R), "FLUID_FLOW")
+    # the stem: dust drawn up off the ground under the cloud, barely warm
+    stem = _fluid_source(context, root, "Stem Dust", _disc(0.3 * R, 0.15 * R), (0.0, 0.0, 0.08 * R), "FLUID_FLOW",
+                         role="stem")
+    # the skirt: dust thrown out along the ground by the blast
+    skirt = _fluid_source(context, root, "Ground Skirt", _ring(1.2 * R, 0.12 * R), (0.0, 0.0, 0.07 * R), "FLUID_FLOW",
+                          role="skirt")
+    for ob, temp, dens, color, frames in (
+            (ball, 4.0, 1.0, (0.55, 0.3, 0.2), (f0, f0 + 7)),           # red-brown (nitrogen oxides)
+            (stem, 0.1, 0.8, (0.78, 0.68, 0.55), (f0 + 5, f0 + 150)),   # desert dust
+            (skirt, 0.0, 0.8, (0.78, 0.68, 0.55), (f0 + 1, f0 + 7))):
+        f = fluids.flow(ob)
+        f.flow_type, f.flow_behavior, f.flow_source = "SMOKE", "INFLOW", "MESH"
+        f.use_plane_init, f.volume_density, f.surface_distance = False, 1.0, 1.5
+        f.temperature, f.density, f.smoke_color = temp, dens, color
+        f.use_initial_velocity = True
+        f.velocity_factor = 0.0                       # (the sources never move: none of their own motion, which the
+        _inflow(f, frames)                            # build's placing would otherwise add as a lopsided first kick)
+    fb = fluids.flow(ball)
+    fb.velocity_coord, fb.velocity_normal = (0.0, 0.0, 4.0), 4.0  # a push up and out as it lets go
+    fb.surface_distance = 0.5                         # (the ball itself, clear of the ground)
+    fluids.flow(stem).velocity_coord = (0.0, 0.0, 2.0)          # the afterwind drawing dust up into the cap
+    fluids.flow(skirt).velocity_normal = 7.0
+    _nuke_look(out, f0)
+    # the cap: in the real cloud the hot core rises faster than its rim, so the top rolls outward and over into a ring
+    # (the toroidal cap) while the stem stays narrow. At this grid size the simulation cannot resolve that roll, so a
+    # gentle sideways push (a Force field along the cloud's axis, acting only in a band 1.3 R high round the cap's
+    # middle) spreads the cap as it rises; its keys follow the cap's measured height. The cloud's own Output listens to
+    # this field alone (its Effector collection), so other fields in the scene leave it be; the field reaches 4 R out.
+    fcol = bpy.data.collections.new("Mushroom Cloud Forces")  # (not in the scene's tree: only the Output reads it)
+    fcol.use_fake_user = True
+    cap = bpy.data.objects.new("Cap Spread", None)
+    cap["b4d_fx_role"] = "spread"
+    context.collection.objects.link(cap)
+    fcol.objects.link(cap)
+    cap.parent = root
+    with context.temp_override(object=cap, active_object=cap, selected_objects=[cap]):
+        bpy.ops.object.forcefield_toggle()            # (an empty's field slot only comes from Blender's own toggle)
+    cap.field.type = "FORCE"
+    cap.field.shape = "LINE"
+    cap.field.strength = 1.0
+    cap.field.falloff_type = "TUBE"
+    cap.field.use_max_distance, cap.field.distance_max = True, 1.33 * R
+    cap.field.use_radial_max, cap.field.radial_max = True, 4.0 * R
+    for fr, z in ((0, 7.0), (19, 14.0), (39, 20.0), (69, 26.0), (99, 30.0), (129, 33.0)):
+        cap.location = (0.0, 0.0, z * R / 3.0)
+        cap.keyframe_insert("location", index=2, frame=f0 + fr)
+    d.effector_weights.collection = fcol
+    # the flash lights the ground for the first moments (a light inside the fireball; dark once it has cooled)
+    lt = bpy.data.lights.new("Blast Light", "POINT")
+    lt.shadow_soft_size = R
+    lamp = bpy.data.objects.new("Blast Light", lt)
+    lamp["b4d_fx_role"] = "flash"
+    context.collection.objects.link(lamp)
+    lamp.parent = root
+    for fr, w, z, c in ((0, 4e7, 1.6, (1.0, 1.0, 1.0)), (2, 1.2e7, 1.7, (1.0, 0.95, 0.85)),
+                        (7, 3e6, 2.4, (1.0, 0.8, 0.55)), (19, 3e5, 3.6, (1.0, 0.6, 0.3)), (39, 0.0, 6.0, (1.0, 0.5, 0.22))):
+        lt.energy, lt.color = w, c
+        lamp.location = (0.0, 0.0, z * R)
+        lt.keyframe_insert("energy", frame=f0 + fr)
+        lt.keyframe_insert("color", frame=f0 + fr)
+        lamp.keyframe_insert("location", frame=f0 + fr)
+    context.view_layer.update()
+    for ob in (ball, stem, skirt, cap):               # only the cloud shows (Joseph, Dec 5): the sources are hidden
+        ob.hide_set(True)                             # and still give off their gas; the field still pushes
+    return []
 
 
 def _funnel_mesh(name, r0, r1, height, segs=32, rings=12, flare=3.0):

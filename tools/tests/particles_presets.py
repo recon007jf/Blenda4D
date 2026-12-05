@@ -158,7 +158,6 @@ SHOTS = {"tracer_fire": ((4, -3, 1.2), (0, 10, 0), 30, (0.02, 0.022, 0.03), 1.0,
          "fireworks": ((0, -190, 70), (0, 0, 135), 146, (0.004, 0.005, 0.012), 1.0, False),
          "explosion_ground": ((0, -48, 8), (0, 0, 11), 36, (0.35, 0.42, 0.55), 0.6, True),
          "explosion_air": ((0, -48, 18), (0, 0, 20), 36, (0.35, 0.42, 0.55), 0.6, True),
-         "explosion_nuclear": ((0, -1500, 25), (0, 0, 250), 200, (0.45, 0.52, 0.62), 0.7, True),
          "tornado": ((0, -1300, 40), (0, 0, 290), 120, (0.3, 0.33, 0.33), 0.7, True),
          "tire_smoke": ((6.5, 0.6, 1.5), (0, -1.6, 0.6), 96, (0.3, 0.34, 0.4), 0.6, True),
          "rain_objects": ((0.7, -1.7, 1.15), (0.05, 0, 0.5), 96, (0.05, 0.06, 0.08), 1.0, True),
@@ -198,7 +197,7 @@ def shots():
         for o in list(sc.objects):
             bpy.data.objects.remove(o)
         cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
-        cam.data.clip_end = 20000.0                  # (the mushroom cloud is seen from over a kilometre)
+        cam.data.clip_end = 20000.0                  # (the tornado is seen from over a kilometre)
         root = presets.build(bpy.context, pid, location=(0, 0, 0))
         if pid == "tracer_fire":
             presets.part(root, "target").location = (0, 40, 0)
