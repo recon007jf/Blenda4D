@@ -146,7 +146,7 @@ def _enum(prop, name, items, desc=""):
                                   **_proxy(prop, 0, items))
 
 
-PROPS = tuple(SOCKETS) + ("b4d_vs_pick", "b4d_vs_show_inputs")
+PROPS = tuple(SOCKETS) + ("b4d_vs_pick", "b4d_vs_show_inputs", "b4d_vc_color")
 
 
 def _props():
@@ -175,6 +175,9 @@ def _props():
     O.b4d_vc_shape = _enum("b4d_vc_shape", "Blend", [
         ("ROUND", "Round", "Where the object meets the volume above, it is rounded over the Blend Radius"),
         ("CHAMFER", "Chamfer", "Where the object meets the volume above, it is cut at 45 degrees over the Blend Radius")])
+    O.b4d_vc_color = P.FloatVectorProperty(name="Color", subtype="COLOR", size=3, get=lambda self: vn.color_of(self),
+                                           description="The object's colour in the Skin: its material's Base Color, or its "
+                                                       "Display Color without a material")
     O.b4d_vc_radius = P.FloatProperty(name="Blend Radius", min=0.0, soft_max=200.0, precision=1, **_proxy("b4d_vc_radius", 0.0),
                                       description="How far (cm) the blend reaches where this object meets the volume above it: 0 is a hard edge")
     O.b4d_vc_point_radius = P.FloatProperty(name="Radius", min=0.0, soft_max=200.0, **_proxy("b4d_vc_point_radius", 10.0),
@@ -266,7 +269,10 @@ def _values(mod):
         if it.item_type == "SOCKET" and it.in_out == "INPUT" and it.socket_type != "NodeSocketGeometry":
             slot = getattr(mod.properties.inputs, it.identifier, None)
             if slot is not None:
-                out[(owners.get(it.parent.name) if it.parent.name else None, it.name)] = slot.value
+                v = slot.value
+                if not isinstance(v, (str, bool, int, float)):      # a colour: a copy, not a view of the old input
+                    v = tuple(v)
+                out[(owners.get(it.parent.name) if it.parent.name else None, it.name)] = v
     return out
 
 
@@ -565,9 +571,40 @@ def create(context, k):
 
 # --- Attribute Manager pages -------------------------------------------------------------------------------------
 
+DOES = {"ADD": "Adds", "SUBTRACT": "Cuts", "INTERSECT": "Overlap"}   # the list's plain words for Mode
+_NEXT = {"ADD": "SUBTRACT", "SUBTRACT": "INTERSECT", "INTERSECT": "ADD"}
+
+
+def _mode_icon(mode):
+    """icon_value of the Mode's coloured picture (gold Adds, red Cuts, blue Overlap), or 0."""
+    from . import icons
+    p = icons._load().get("vol_mode_" + mode.lower())
+    return p.icon_id if p is not None else 0
+
+
+class BLENDA4D_OT_vol_mode_next(bpy.types.Operator):
+    """Mode: Adds (joins the object), Cuts (Subtract) or Overlap (Intersect: keeps only the overlap). Click for the next one"""
+    bl_idname = "blenda4d.vol_mode_next"
+    bl_label = "Mode"
+    bl_options = {"UNDO", "INTERNAL"}
+    name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        o = bpy.data.objects.get(self.name)
+        if o is None:
+            return {"CANCELLED"}
+        o.b4d_vc_mode = _NEXT.get(o.b4d_vc_mode, "ADD")
+        return {"FINISHED"}
+
+
 class BLENDA4D_OT_vol_pick(bpy.types.Operator):
     """Show this object's volume settings below the list"""
     bl_idname = "blenda4d.vol_pick"
+
+    @classmethod
+    def description(cls, context, properties):
+        return f"{properties.name}: show its volume settings below the list"
+
     bl_label = "Pick"
     bl_options = {"INTERNAL"}
     owner: bpy.props.StringProperty()
@@ -640,6 +677,19 @@ def _label_split(c, text):
     return r
 
 
+NAME_U = 4.2        # the Objects list: the name column, in UI units (fixed, so a wide panel widens only the slider)
+PILL_W = 3.8        # the Does pill, in UI units: wide enough for "Overlap", no wider
+SHORT = 7           # names longer than this show abbreviated in the list (Cylinder -> Cylndr); the tooltip has the full name
+
+
+def short_name(name):
+    """A long name cut down for the list: vowels after the first letter dropped, at most SHORT letters."""
+    if len(name) <= SHORT:
+        return name
+    s = name[0] + "".join(ch for ch in name[1:] if ch.lower() not in "aeiou ")
+    return s[:SHORT]
+
+
 def page_shaper(col, ob):
     c = col.column()
     c.prop(ob, "b4d_vs_type")
@@ -658,41 +708,81 @@ def page_shaper(col, ob):
     lst.use_property_split = False      # list rows use the full width, not the label column
     lst.use_property_decorate = False
 
-    if kids:                                    # the columns, named once above the rows
+    if kids:                                    # the columns, named once above the rows, small and muted
         hd = lst.row(align=True)
-        hd.label(text="", icon="BLANK1")
-        hs = hd.split(factor=0.42, align=True)
-        hs.label(text="Object")
-        hr = hs.split(factor=0.55, align=True)
-        hr.label(text="Mode")
+        hd.active = False
+        for _i in range(2):                     # the eye and colour dot cells, the same width as in the rows
+            cell = hd.row(align=True)
+            cell.ui_units_x = 1.0
+            cell.label(text="")
+        hs = hd.row(align=True)
+        hn = hs.row(align=True)
+        hn.ui_units_x = NAME_U
+        hn.alignment = "LEFT"
+        hn.label(text="   Object")                # sits over the names, which start inside their buttons
+        hr = hs.row(align=True)
+        hp = hr.row(align=True)
+        hp.ui_units_x = PILL_W
+        hp.alignment = "LEFT"                   # sized like the pills below it
+        hp.label(text="Does")
         if not fog:
-            hr.label(text="Blend Radius")
+            hr.label(text="Melts in by")
 
     def rows(parent, depth):
         for o in kids_of(parent):
             ik = vn.input_kind(o)
+            lst.separator(type="LINE")                  # plain rows with thin lines between
             r = lst.row(align=True)
             if kind(o) == FILTER:
-                if depth:
-                    r.separator(factor=2.0 * depth)
-                r.prop(o, "b4d_vf_on", text="")
-                sp = r.split(factor=0.5, align=True)
-                op = sp.operator("blenda4d.vol_pick", text=o.name, icon=ICONS[FILTER], emboss=ob.b4d_vs_pick == o.name)
+                eye = r.row(align=True)
+                eye.ui_units_x = 1.0
+                eye.prop(o, "b4d_vf_on", text="", emboss=False, icon="HIDE_OFF" if o.b4d_vf_on else "HIDE_ON")
+                dot = r.row(align=True)
+                dot.ui_units_x = 1.0
+                dot.label(text="", icon=ICONS[FILTER])  # in the colour dot's place: the columns line up
+                sp = r
+                nm = sp.row(align=True)
+                nm.ui_units_x = NAME_U
+                nm = nm.row(align=True)                 # inside the fixed column: name and indent flush left
+                nm.alignment = "LEFT"
+                for _d in range(depth):
+                    nm.label(text="", icon="BLANK1")
+                op = nm.operator("blenda4d.vol_pick", text=short_name(o.name), emboss=ob.b4d_vs_pick == o.name)
                 op.owner, op.name = ob.name, o.name
                 sp.label(text="Smooth" if o.b4d_vf_type == "SMOOTH" else o.bl_rna.properties["b4d_vf_reshape"].enum_items[o.b4d_vf_reshape].name)
                 continue
-            r.prop(o, "b4d_vc_on", text="")
-            sp = r.split(factor=0.42, align=True)    # the name gets enough of the row to be readable
-            icon = ICONS[FOLDER] if ik == "folder" else "OBJECT_DATA" if ik else "ERROR"
+            eye = r.row(align=True)
+            eye.ui_units_x = 1.0
+            eye.prop(o, "b4d_vc_on", text="", emboss=False, icon="HIDE_OFF" if o.b4d_vc_on else "HIDE_ON")
+            dot = r.row(align=True)
+            dot.ui_units_x = 1.0
+            if ik == "folder":
+                dot.label(text="", icon=ICONS[FOLDER])
+            else:                                       # its colour, as the Skin shows it
+                dot.prop(o, "b4d_vc_color", text="")
+            sp = r
             nm = sp.row(align=True)
-            if depth:
-                nm.separator(factor=2.0 * depth)        # inside a folder: the name indented under it, the columns stay
-            op = nm.operator("blenda4d.vol_pick", text=o.name, icon=icon, emboss=ob.b4d_vs_pick == o.name)
+            nm.ui_units_x = NAME_U
+            nm = nm.row(align=True)                 # inside the fixed column: name and indent flush left
+            nm.alignment = "LEFT"                       # names read from the left edge, like the Object Manager
+            for _d in range(depth):                     # inside a folder: the name indented under it, the columns stay
+                nm.label(text="", icon="BLANK1")
+            op = nm.operator("blenda4d.vol_pick", text=short_name(o.name), emboss=ob.b4d_vs_pick == o.name)
             op.owner, op.name = ob.name, o.name
-            rest = sp.split(factor=0.55, align=True)    # Mode with its icon and name, Blend Radius in full
-            rest.prop(o, "b4d_vc_mode", text="")
+            rest = sp.row(align=True)
+            mode = o.b4d_vc_mode
+            pill = rest.row(align=True)                 # the current Mode only, in its own colour; a click moves on
+            pill.ui_units_x = PILL_W                    # narrow and fixed: the slider gets the rest
+            pill.alignment = "LEFT"
+            pill.alert = mode == "SUBTRACT"
+            iv = _mode_icon(mode)
+            op = pill.operator("blenda4d.vol_mode_next", text=DOES[mode], emboss=False,
+                               **({"icon_value": iv} if iv else {"icon": "DOT"}))
+            op.name = o.name
             if not fog:
-                rest.prop(o, "b4d_vc_radius", text="")
+                rr = rest.row(align=True)
+                rr.prop(o, "b4d_vc_radius", text="", slider=True)
+                rr.label(text="cm")
             if ik == "folder":
                 rows(o, depth + 1)
 
@@ -929,7 +1019,7 @@ def make_editable(context, ob):
 
 
 def register():
-    for c in (BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
+    for c in (BLENDA4D_OT_vol_mode_next, BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_filter, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_field,
               BLENDA4D_MT_vol_field_add):
         bpy.utils.register_class(c)
     from . import managers
@@ -972,6 +1062,6 @@ def unregister():
     if _om_drop in managers.OM_DROP:
         managers.OM_DROP.remove(_om_drop)
     for c in (BLENDA4D_MT_vol_field_add, BLENDA4D_OT_vol_field, BLENDA4D_OT_vol_folder, BLENDA4D_OT_vol_filter,
-              BLENDA4D_OT_vol_pick):
+              BLENDA4D_OT_vol_pick, BLENDA4D_OT_vol_mode_next):
         if getattr(c, "is_registered", False):
             bpy.utils.unregister_class(c)
