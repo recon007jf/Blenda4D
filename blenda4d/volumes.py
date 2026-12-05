@@ -93,7 +93,7 @@ SOCKETS = {
     "b4d_vm_threshold": ("own", "Voxel Range Threshold", None), "b4d_vm_absolute": ("own", "Use Absolute Value", None),
     "b4d_vm_surface": ("own", "Surface Distance", 100.0), "b4d_vm_adaptive": ("own", "Adaptive", None),
     "b4d_vm_sharp": ("own", "Sharp Edges", None), "b4d_vm_sharpness": ("own", "Edge Detection", None),
-    "b4d_vm_polys": ("own", "Polygons", None)}
+    "b4d_vm_polys": ("own", "Polygons", None), "b4d_vm_materials": ("own", "Materials", None)}
 
 
 def _slot(ob, prop):
@@ -222,6 +222,12 @@ def _props():
         ("QUADS", "Quads", "Four-sided polygons: clean rows that are easy to edit, subdivide and select in loops"),
         ("TRIS", "Triangles", "Every polygon split into triangles (Triangulate): for exports, games and other apps that want them")],
         "Which polygons the surface is made of")
+    O.b4d_vm_materials = _enum("b4d_vm_materials", "Materials", [
+        ("BLEND", "Blend Colors", "One material for the whole surface, its colour blended softly from each object's over "
+                                  "the Blend Radius. The Skin's own material if it has one: give its Base Color the Color attribute"),
+        ("EACH", "Each Object's", "Each object keeps its own material where it wins; the colours still blend in the Color "
+                                  "attribute")],
+        "How the objects' colours and materials reach the surface")
     O.b4d_vm_sharpness = P.FloatProperty(name="Edge Detection", min=0.0, max=100.0, subtype="PERCENTAGE",
                                          **_proxy("b4d_vm_sharpness", 95.0),
                                          description="Sharp Edges: higher finds weaker edges, lower smooths noise")
@@ -233,7 +239,8 @@ def _signature(ob):
     """What the nodes are built from: which objects, in which order, and what kind. Settings are modifier inputs."""
     if kind(ob) == SHAPER:
         sk = skin_of(ob)
-        sig = [f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}"]
+        sig = [f"skin:{sk.name if sk else ''}:{bool(sk and sk.b4d_vm_sharp)}", f"join:{vn.JOIN_VERSION}",
+               "materials:" + ",".join(m.name if m else "" for m in vn.materials(tree_of(ob), None))]
         for o, ik in layers_of(ob):
             extra = f"{o.get('b4d_type')}:{vn.axis_of(o)}" if ik == "formula" else ""
             if ik == "filter":                              # its fields: each gets inputs of its own
@@ -241,7 +248,10 @@ def _signature(ob):
             sig.append(f"{ik}:{o.name}:{o.parent.name}:{extra}")
         return sig
     sh = shaper_of(ob)
-    return [f"shaper:{sh.name if sh else ''}"]
+    mats = vn.materials(tree_of(sh), ob) if sh is not None else []
+    own = ob.active_material
+    return [f"shaper:{sh.name if sh else ''}", "materials:" + ",".join(m.name if m else "" for m in mats),
+            f"own:{own.name if own else ''}"]
 
 
 def _values(mod):
@@ -326,7 +336,8 @@ def rebuild(ob):
     if kind(ob) == SHAPER:
         mod.node_group = vn.build_shaper(ob, tree_of(ob), skin_of(ob))
     else:
-        mod.node_group = vn.build_skin(ob, shaper_of(ob))
+        sh = shaper_of(ob)
+        mod.node_group = vn.build_skin(ob, sh, tree_of(sh) if sh is not None else ())
     _restore(mod, values)
     if legacy:
         _migrate(ob)
@@ -376,6 +387,9 @@ def _sync_fields(sh):
         return
     want = {}
     for o, ik in layers_of(sh):
+        if ik not in ("filter", "folder"):              # an object: its colour (material base colour or Display Color)
+            want[o.name, "Color"] = vn.color_of(o) + (1.0,)
+            continue
         if ik != "filter":
             continue
         for row, f in vn.fields_in(o):
@@ -393,7 +407,11 @@ def _sync_fields(sh):
         slot = getattr(mod.properties.inputs, it.identifier, None) if v is not None else None
         if slot is None:
             continue
-        if (abs(slot.value - v) > 1e-6) if isinstance(v, float) else (slot.value != v):
+        if isinstance(v, tuple):
+            same = all(abs(a - c) < 1e-6 for a, c in zip(slot.value, v))
+        else:
+            same = (abs(slot.value - v) <= 1e-6) if isinstance(v, float) else (slot.value == v)
+        if not same:
             slot.value = v
             changed = True
     if changed:
@@ -804,6 +822,7 @@ def page_skin(col, ob):
     if sh is None:
         col.label(text="Put a Volume Shaper under the Volume Skin", icon="INFO")
     c.prop(ob, "b4d_vm_polys")
+    c.prop(ob, "b4d_vm_materials")
     c.prop(ob, "b4d_vm_absolute")
     if ob.b4d_vm_absolute:
         c.prop(ob, "b4d_vm_surface")

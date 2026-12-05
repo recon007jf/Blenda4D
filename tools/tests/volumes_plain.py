@@ -17,7 +17,8 @@ def make():
     root = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
     sys.path.insert(0, root)
     ns = {"__file__": os.path.join(root, "tools", "tests", "volumes_engine.py")}
-    exec(open(ns["__file__"]).read().split("def mesh_of")[0], ns)
+    src = open(ns["__file__"]).read()
+    exec(src.split("def mesh_of")[0] + "\n" + "def _mat" + src.split("def _mat")[1].split("def painted")[0], ns)
     ns["setup"]()
     from blenda4d import primitives
     cube = primitives.add_primitive(bpy.context, "cube")
@@ -39,6 +40,7 @@ def make():
     bpy.context.view_layer.objects.active = sh
     bpy.ops.blenda4d.add_kind(kind="volskin")
     sh.b4d_vs_voxel, monkey.b4d_vc_radius = 4.0, 10.0
+    monkey.active_material = ns["_mat"]("T Blue", (0.0, 0.0, 1.0)) if "_mat" in ns else None
     ns["refresh"]()
     bpy.ops.wm.save_as_mainfile(filepath=FILE)
     r = subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", FILE, "--python", HERE, "--", "--plain"],
@@ -83,6 +85,29 @@ def plain():
     check(abs(si[("", "Voxel Size")].value - 0.04) < 1e-6 and abs(si[("Suzanne", "Blend Radius")].value - 0.1) < 1e-6
           and abs(si[("Smooth", "Spherical Field: Radius")].value - 0.5) < 1e-6,
           "settings made in Blenda are on the modifier, in metres, a child's (and a filter field's) in its own panel")
+    def colors():
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        e = skin.evaluated_get(dg)
+        me = e.to_mesh()
+        a = me.attributes.get("Color")
+        out = ([tuple(a.data[i].color[:3]) for i in range(len(me.vertices))] if a else [],
+               sorted({m.name for m in me.materials if m}))
+        e.to_mesh_clear()
+        return out
+
+    cols, mats = colors()
+    check(cols and any(c[2] > 0.95 and c[0] < 0.05 for c in cols) and mats == ["Volume Color"],
+          f"plain Blender: the Skin carries each object's colour, blended in one material ({mats})")
+    ki[("", "Materials")].value = "Each Object's"
+    skin.update_tag()
+    _c, mats = colors()
+    check("T Blue" in mats and "Volume Color" in mats, f"plain Blender: Materials Each Object's ({mats})")
+    si[("Suzanne", "Color")].value = (1.0, 0.0, 0.0, 1.0)
+    sh.update_tag()
+    cols, _m = colors()
+    check(not any(c[2] > 0.95 and c[0] < 0.05 for c in cols) and any(c[0] > 0.95 and c[1] < 0.05 for c in cols),
+          "plain Blender: a child's Color input changes the Skin's colours live")
     for what, slot, val, ob in (("Voxel Size", si[("", "Voxel Size")], 0.02, sh),
                                 ("a child's Mode", si[("Suzanne", "Mode")], "Subtract", sh),
                                 ("a child's Blend Radius", si[("Suzanne", "Blend Radius")], 0.0, sh),

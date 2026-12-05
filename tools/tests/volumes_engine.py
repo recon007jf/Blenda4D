@@ -614,8 +614,113 @@ def test_field_masks():
           f"the field's row Off: the filter works everywhere again ({v[:, 0].min():.3f} .. {v[:, 0].max():.3f})")
 
 
+def _mat(name, rgb):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
+    return m
+
+
+def painted(ob):
+    """(vertices in world space, their Color (N, 3), face centres in world space, each face's material name)."""
+    dg = refresh()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    try:
+        n = len(me.vertices)
+        v = np.empty(n * 3)
+        me.vertices.foreach_get("co", v)
+        a = me.attributes.get("Color")
+        col = np.zeros(n * 4)
+        if a is not None:
+            a.data.foreach_get("color", col)
+        f = np.empty(len(me.polygons) * 3)
+        me.polygons.foreach_get("center", f)
+        idx = np.empty(len(me.polygons), np.int64)
+        me.polygons.foreach_get("material_index", idx)
+        names = [m.name if m else "" for m in me.materials]
+        fm = [names[i] if i < len(names) else "" for i in idx]
+    finally:
+        ev.to_mesh_clear()
+    m = np.array(ob.matrix_world)
+    to_w = lambda p: p.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    return to_w(v), col.reshape(-1, 4)[:, :3], to_w(f), fm, a is not None
+
+
+def _near(v, col, p):
+    return col[np.argmin(np.linalg.norm(v - np.array(p), axis=1))]
+
+
+def test_colors():
+    """Each object's colour and material reach the Skin: colours mixed over the Blend Radius, materials where an
+    object wins outright, a cutter's on its cut, Display Color for an object without a material."""
+    clear()
+    red, blue, yel = _mat("T Red", (1.0, 0.0, 0.0)), _mat("T Blue", (0.0, 0.0, 1.0)), _mat("T Yellow", (1.0, 1.0, 0.0))
+    c = prim("cube", {"cube.size": (200.0, 200.0, 200.0)})
+    c.active_material = red
+    s = prim("sphere", {"sphere.radius": 60.0}, loc=(1.0, 0, 0))
+    s.active_material = blue
+    g = prim("sphere", {"sphere.radius": 40.0}, loc=(-1.0, 0, 0))
+    g.color = (0.0, 1.0, 0.0, 1.0)                           # no material: its Display Color
+    deselect()
+    for o in (c, s, g):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = c
+    skin = volumes.create(bpy.context, volumes.SKIN)
+    sh = volumes.shaper_of(skin)
+    sh.b4d_vs_voxel = 4.0
+    s.b4d_vc_radius = 30.0
+    v, col, fc, fm, has = painted(skin)
+    check(skin.b4d_vm_materials == "BLEND" and set(fm) == {"Volume Color"},
+          f"Materials Blend Colors (default): one material, the blended colours ({sorted(set(fm))})")
+    skin.b4d_vm_materials = "EACH"
+    v, col, fc, fm, has = painted(skin)
+    check(has, "the Skin has a Color attribute")
+    r, b_, gg = _near(v, col, (0, 1.0, 0)), _near(v, col, (1.6, 0, 0)), _near(v, col, (-1.4, 0, 0))
+    check(np.allclose(r, (1, 0, 0), atol=0.02), f"the cube's top is its material's red: {np.round(r, 3)}")
+    check(np.allclose(b_, (0, 0, 1), atol=0.02), f"the far side of the ball is blue: {np.round(b_, 3)}")
+    check(np.allclose(gg, (0, 1, 0), atol=0.02), f"an object without a material shows its Display Color: {np.round(gg, 3)}")
+    seam = col[(np.abs(v[:, 0] - 1.0) < 0.4) & (np.abs(np.linalg.norm(v - np.array([1.0, 0, 0]), axis=1) - 0.6) < 0.3)]
+    mixed = seam[(seam[:, 0] > 0.15) & (seam[:, 2] > 0.15)]
+    check(len(mixed) > 5, f"over the Blend Radius the colours mix: {len(mixed)} vertices between red and blue")
+    def face_mat(p):
+        return fm[int(np.argmin(np.linalg.norm(fc - np.array(p), axis=1)))]
+    check(face_mat((0, 1.0, 0)) == "T Red" and face_mat((1.6, 0, 0)) == "T Blue",
+          f"each object's material where it wins: {face_mat((0, 1.0, 0))}, {face_mat((1.6, 0, 0))}")
+    check(face_mat((-1.4, 0, 0)) == "Volume Color", f"no material: the blended colours' material ({face_mat((-1.4, 0, 0))})")
+    # a cutter's colour and material on its cut
+    k = prim("sphere", {"sphere.radius": 50.0}, loc=(0, 1.0, 0))
+    k.active_material = yel
+    managers.place([k], sh)
+    refresh()
+    k.b4d_vc_mode = "SUBTRACT"
+    v, col, fc, fm, _h = painted(skin)
+    cut = _near(v, col, (0, 0.5, 0))
+    check(np.allclose(cut, (1, 1, 0), atol=0.02) and face_mat((0, 0.5, 0)) == "T Yellow",
+          f"a Subtract object paints its cut: {np.round(cut, 3)}, {face_mat((0, 0.5, 0))}")
+    # the colour follows the material; Off takes the object's colour away
+    bsdf = next(n for n in red.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (1.0, 0.5, 0.0, 1.0)
+    v, col, *_r = painted(skin)
+    o_ = _near(v, col, (0, -1.0, 0))
+    check(np.allclose(o_, (1, 0.5, 0), atol=0.02), f"a new base colour reaches the Skin: {np.round(o_, 3)}")
+    s.b4d_vc_on = False
+    v, col, *_r = painted(skin)
+    check(not np.any(col[:, 2] > 0.5), "an object switched Off leaves no colour")
+    s.b4d_vc_on = True
+    # the Shaper on its own shows the colours in the viewport too
+    sk = skin
+    managers.place([sh], None) if hasattr(managers, "place") else None
+    refresh()
+    if volumes.skin_of(sh) is None:
+        v, col, _fc, _fm, has = painted(sh)
+        check(has and np.allclose(_near(v, col, (1.6, 0, 0)), (0, 0, 1), atol=0.02), "a Shaper on its own shows the colours")
+
+
 setup()
-for fn in (test_registered, test_old_files, test_folders, test_field_masks, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
+for fn in (test_registered, test_colors, test_old_files, test_folders, test_field_masks, test_modes, test_shapes, test_voxel_size, test_filters, test_fog, test_skin, test_particles, test_polys_and_editable, test_timings):
     try:
         fn()
     except Exception:

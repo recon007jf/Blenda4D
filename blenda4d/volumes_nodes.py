@@ -236,6 +236,9 @@ RESHAPES = (("Dilate", "Grows the surface outwards by Offset"), ("Erode", "Shrin
             ("Open", "Shrinks then grows by Offset: removes joins thinner than twice Offset"))
 POLYS = (("Quads", "Four-sided polygons: clean rows that are easy to edit and subdivide"),
          ("Triangles", "Every polygon split into triangles: for exports and games"))
+MATS = (("Blend Colors", "One material for the whole surface, its colour blended from each object's over the Blend "
+                         "Radius (the Skin's own material if it has one: give its Base Color the Color attribute)"),
+        ("Each Object's", "Each object's own material where it wins; the colours still blend in the Color attribute"))
 PANEL_KEY = "b4d_panel:"        # tree[PANEL_KEY + panel name] = the object whose settings the panel holds
 
 
@@ -274,6 +277,11 @@ class Ins:
         if hi is not None:
             item.max_value = hi
         item.default_value = default
+        return self._out(item)
+
+    def color(self, name, default, desc=""):
+        item = self._new(name, "NodeSocketColor", desc)
+        item.default_value = tuple(default[:3]) + (1.0,)
         return self._out(item)
 
     def flag(self, name, default, desc=""):
@@ -372,7 +380,7 @@ def from_spline(b, ob, pos, voxel, s):
 # --- joining a child to the result so far: one node group, used once per child ------------------------------------
 
 JOIN = "Blenda Volume Join"
-JOIN_VERSION = 2
+JOIN_VERSION = 3
 
 
 def join_group():
@@ -387,9 +395,13 @@ def join_group():
     t.interface.clear()
     t["b4d_version"] = JOIN_VERSION
     t.description = ("Joins one object to the volume above it. SDF: distances (metres), Add takes the nearer, Subtract "
-                     "and Intersect the farther, blended over Blend Radius. Fog: densities from 0 to 1 (a folder hands in its own as Density)")
+                     "and Intersect the farther, blended over Blend Radius. Fog: densities from 0 to 1 (a folder hands in its own as Density). "
+                     "Color and Material: the object's colour mixed in over the Blend Radius where its surface wins, and its "
+                     "material number where it wins outright")
     sock = {}
     for name, typ, sub in (("SDF", "NodeSocketFloat", "DISTANCE"), ("Fog", "NodeSocketFloat", "FACTOR"),
+                           ("Color", "NodeSocketColor", None), ("Material", "NodeSocketFloat", None),
+                           ("Object Color", "NodeSocketColor", None), ("Object Material", "NodeSocketFloat", None),
                            ("Distance", "NodeSocketFloat", "DISTANCE"), ("Falloff", "NodeSocketFloat", "DISTANCE"),
                            ("Blend Radius", "NodeSocketFloat", "DISTANCE"), ("Density", "NodeSocketFloat", "FACTOR"),
                            ("Use Density", "NodeSocketBool", None), ("On", "NodeSocketBool", None),
@@ -402,6 +414,8 @@ def join_group():
     sock["On"].default_value = True
     t.interface.new_socket("SDF", in_out="OUTPUT", socket_type="NodeSocketFloat")
     t.interface.new_socket("Fog", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    t.interface.new_socket("Color", in_out="OUTPUT", socket_type="NodeSocketColor")
+    t.interface.new_socket("Material", in_out="OUTPUT", socket_type="NodeSocketFloat")
     b = B(t, bpy.context.scene)
     gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
     g = {s.name: s for s in gi.outputs if s.name}
@@ -417,6 +431,13 @@ def join_group():
               b.math("MAXIMUM", b.math("MAXIMUM", acc, dd), b.math("MULTIPLY", b.math("ADD", b.math("ADD", acc, dd), k), root)),
               b.math("SMOOTH_MAX", acc, dd, k))
     b.put(go.inputs["SDF"], _sw(b, on, _sw(b, _or(b, sub, inter), cut, add), acc))
+    # Color: how much this object's surface wins here, 0 to 1, rising over the Blend Radius (a step without one)
+    lead = _sw(b, _or(b, sub, inter), b.math("SUBTRACT", dd, acc), b.math("SUBTRACT", acc, d))
+    w = b.math("MULTIPLY_ADD", b.math("DIVIDE", lead, b.math("MAXIMUM", k, 1e-5)), 0.5, 0.5)
+    w = b.math("MULTIPLY", b.math("MINIMUM", b.math("MAXIMUM", w, 0.0), 1.0), on)
+    mix = b.vmath("ADD", g["Color"], b.vmath("SCALE", b.vmath("SUBTRACT", g["Object Color"], g["Color"]), scale=w))
+    b.put(go.inputs["Color"], mix)
+    b.put(go.inputs["Material"], _sw(b, b.math("GREATER_THAN", w, 0.5), g["Object Material"], g["Material"]))
     # Fog: the distance becomes a density that rises over Falloff inside the surface
     acc = g["Fog"]
     f = b.math("MINIMUM", b.math("MAXIMUM", b.math("DIVIDE", b.math("MULTIPLY", d, -1.0), g["Falloff"]), 0.0), 1.0)
@@ -469,12 +490,103 @@ def _flat(tree):
     return out
 
 
+def children(items):
+    """The objects a Shaper is made of, in the order of their material numbers (folders and filters left out)."""
+    return [o for o, k in _flat(items) if k not in (None, "filter", "folder")]
+
+
+def color_of(o):
+    """An object's colour: its material's base colour, or its Display Color without a material (RGB)."""
+    mat = o.active_material
+    if mat is not None:
+        nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None) if nt is not None else None
+        if bsdf is not None and not bsdf.inputs["Base Color"].is_linked:
+            return tuple(bsdf.inputs["Base Color"].default_value[:3])
+        return tuple(mat.diffuse_color[:3])
+    return tuple(o.color[:3])
+
+
+def color_material():
+    """Skin parts of objects without a material: the blended colours (the Color attribute) as a plain surface."""
+    name = "Volume Color"
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        nt = mat.node_tree if mat.node_tree is not None else None
+        if nt is None:
+            mat.use_nodes = True
+            nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+            out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+            nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
+        at = nt.nodes.new("ShaderNodeAttribute")
+        at.attribute_name = "Color"
+        at.location = (bsdf.location.x - 260, bsdf.location.y)
+        nt.links.new(at.outputs["Color"], bsdf.inputs["Base Color"])
+    return mat
+
+
+def materials(items, owner):
+    """One material per object number: the object's own, else the owner's (the Skin's), else None (blended colours)."""
+    own = owner.active_material if owner is not None else None
+    return [o.active_material or own for o in children(items)]
+
+
+def paint(b, geo, colors, numbers, mats, blend=True, own=None):
+    """The Skin's polygons take the volume's colours (the Color attribute, blended) and each object's material where
+    it wins: colors / numbers are the Shaper's color and material grids, mats one material per object number (None:
+    the blended colours). blend: one material for all (own, else the blended colours') instead."""
+    sg = b.new("GeometryNodeSampleGrid", data_type="VECTOR")
+    b.put(sg.inputs["Grid"], colors)
+    b.put(sg.inputs["Position"], b.new("GeometryNodeInputPosition").outputs[0])
+    st = b.new("GeometryNodeStoreNamedAttribute", data_type="FLOAT_COLOR", domain="POINT")
+    b.put(st.inputs["Geometry"], geo)
+    st.inputs["Name"].default_value = "Color"
+    b.put(st.inputs["Value"], sg.outputs[0])
+    geo = st.outputs[0]
+    if not mats:
+        return geo
+    # the number at the nearest voxel centre (between two voxels a blend of two numbers would name a third object)
+    info = b.new("GeometryNodeGridInfo", data_type="FLOAT")
+    b.put(info.inputs[0], numbers)
+    tf = b.new("FunctionNodeSeparateTransform")
+    b.put(tf.inputs[0], info.outputs["Transform"])
+    h, o = tf.outputs["Scale"], tf.outputs["Translation"]
+    idx = b.vmath("FLOOR", b.vmath("ADD", b.vmath("DIVIDE", b.vmath("SUBTRACT", b.new("GeometryNodeInputPosition").outputs[0], o), h), b.xyz(0.5, 0.5, 0.5)))
+    sn = b.new("GeometryNodeSampleGrid", data_type="FLOAT")
+    b.put(sn.inputs["Grid"], numbers)
+    b.put(sn.inputs["Position"], b.vmath("ADD", b.vmath("MULTIPLY", idx, h), o))
+    number = sn.outputs[0]
+    one = b.new("GeometryNodeSetMaterial")                   # Blend Colors
+    b.put(one.inputs["Geometry"], geo)
+    one.inputs["Material"].default_value = own or color_material()
+    first = b.new("GeometryNodeSetMaterial")                 # no object here, or one without a material
+    b.put(first.inputs["Geometry"], geo)
+    first.inputs["Material"].default_value = color_material()
+    geo = first.outputs[0]
+    for i, m in enumerate(mats):
+        if m is None:
+            continue
+        sm = b.new("GeometryNodeSetMaterial")
+        sm.label = m.name
+        b.put(sm.inputs["Geometry"], geo)
+        sm.inputs["Material"].default_value = m
+        b.put(sm.inputs["Selection"], b.math("LESS_THAN", b.math("ABSOLUTE", b.math("SUBTRACT", number, float(i))), 0.5))
+        geo = sm.outputs[0]
+    return _sw(b, blend, one.outputs[0], geo, "GEOMETRY")
+
+
 def _child_panel(ins, o, k):
     ins.open(o)
     s = {"on": ins.flag("On", True, "This object takes part in the volume"),
          "mode": ins.menu("Mode", MODES, "How the object joins the volume above it"),
          "blend": ins.menu("Blend", BLENDS, "The shape of the blend where it meets the volume above (SDF)"),
-         "radius": ins.num("Blend Radius", 0.0, "DISTANCE", 0.0, desc="How far the blend reaches: 0 is a hard edge (SDF)")}
+         "radius": ins.num("Blend Radius", 0.0, "DISTANCE", 0.0, desc="How far the blend reaches: 0 is a hard edge (SDF)"),
+         "color": ins.color("Color", color_of(o), "The object's colour on the Skin, mixed over the Blend Radius: its "
+                                                 "material's base colour, or its Display Color without one")}
     if k in ("spline", "points"):
         s["point_radius"] = ins.num("Radius", 0.1, "DISTANCE", 0.0, desc="The radius of the tube or the ball each point becomes")
     if k == "points":
@@ -723,8 +835,11 @@ def build_shaper(shaper, items, skin):
     falloff = b.math("MAXIMUM", falloff_set, voxel)
     jg = join_group()
 
+    number = {o: float(i) for i, o in enumerate(children(items))}
+
     def chain(items):
         sdf, dens = FAR, 0.0                                # nothing yet: far outside, no density
+        col, mat = (0.8, 0.8, 0.8, 1.0), -1.0               # and no object's colour or material
         for o, k, sub in items:
             if k is None:
                 continue
@@ -734,8 +849,9 @@ def build_shaper(shaper, items, skin):
                 dens = _filter(b, s, dens, True, pos, voxel, topology)
                 continue
             if k == "folder":
-                d, fd = chain(sub or [])
+                d, fd, oc, om = chain(sub or [])
             else:
+                oc, om = s["color"], number[o]
                 d = {"formula": lambda: formula(b, o, pos), "mesh": lambda: from_mesh(b, o, pos, voxel, s),
                      "points": lambda: from_points(b, o, pos, voxel, s), "spline": lambda: from_spline(b, o, pos, voxel, s)}[k]()
                 fd = None
@@ -744,28 +860,46 @@ def build_shaper(shaper, items, skin):
             node.label = o.name
             for name, v in (("SDF", sdf), ("Fog", dens), ("Distance", d), ("Falloff", falloff), ("Blend Radius", s["radius"]),
                             ("On", s["on"]), ("Subtract", s["mode"]["Subtract"]), ("Intersect", s["mode"]["Intersect"]),
-                            ("Chamfer", s["blend"]["Chamfer"])):
+                            ("Chamfer", s["blend"]["Chamfer"]), ("Color", col), ("Material", mat),
+                            ("Object Color", oc), ("Object Material", om)):
                 b.put(node.inputs[name], v)
             if fd is not None:
                 b.put(node.inputs["Density"], fd)
                 node.inputs["Use Density"].default_value = True
             sdf, dens = node.outputs["SDF"], node.outputs["Fog"]
-        return sdf, dens
+            col, mat = node.outputs["Color"], node.outputs["Material"]
+        return sdf, dens, col, mat
 
-    sdf, dens = chain(items)
+    sdf, dens, col, mat = chain(items)
     grid = _to_grid(b, topology, _sw(b, fog, dens, sdf), _sw(b, fog, 0.0, FAR))
     vol = b.new("GeometryNodeStoreNamedGrid", data_type="FLOAT")
     b.put(vol.inputs["Name"], _sw(b, fog, "density", "sdf", "STRING"))
     b.put(vol.inputs["Grid"], grid)
+    # each voxel's blended colour and the number of the object that wins there: the Skin paints its polygons from them
+    ftg = b.new("GeometryNodeFieldToGrid", data_type="FLOAT")
+    ftg.grid_items.new("VECTOR", "Color")
+    ftg.grid_items.new("FLOAT", "Material")
+    b.put(ftg.inputs["Topology"], topology)
+    b.put(ftg.inputs["Color"], col)
+    b.put(ftg.inputs["Material"], mat)
+    colors, numbers = ftg.outputs["Color"], ftg.outputs["Material"]
+    geo = vol.outputs[0]
+    for name, typ, g in (("color", "VECTOR_FLOAT", colors), ("material", "FLOAT", numbers)):
+        st = b.new("GeometryNodeStoreNamedGrid", data_type=typ)
+        b.put(st.inputs[0], geo)
+        st.inputs["Name"].default_value = name
+        b.put(st.inputs["Grid"], g)
+        geo = st.outputs[0]
     sm = b.new("GeometryNodeSetMaterial")
-    b.put(sm.inputs["Geometry"], vol.outputs[0])
+    b.put(sm.inputs["Geometry"], geo)
     sm.inputs["Material"].default_value = fog_material()
-    volume = _sw(b, fog, sm.outputs[0], vol.outputs[0], "GEOMETRY")
+    volume = _sw(b, fog, sm.outputs[0], geo, "GEOMETRY")
     if skin is None:                                         # on its own: Fog renders; SDF shows its surface in the viewport only
         gm = b.new("GeometryNodeGridToMesh")
         b.put(gm.inputs["Grid"], grid)
         gm.inputs["Threshold"].default_value = 0.0
-        preview = _sw(b, b.new("GeometryNodeIsViewport").outputs[0], gm.outputs[0], _empty(b), "GEOMETRY")
+        shown = paint(b, gm.outputs[0], colors, numbers, materials(items, None))
+        preview = _sw(b, b.new("GeometryNodeIsViewport").outputs[0], shown, _empty(b), "GEOMETRY")
         out = _sw(b, fog, volume, preview, "GEOMETRY")
     elif skin.b4d_vm_sharp:                                  # Sharp Edges: the voxels near the surface too, for volumes_sharp
         j = b.new("GeometryNodeJoinGeometry")
@@ -810,7 +944,7 @@ def _empty(b):
 
 # --- the Skin -----------------------------------------------------------------------------------------------------
 
-def build_skin(skin, shaper):
+def build_skin(skin, shaper, items=()):
     tree = _new_tree(f"Blenda Volume Skin [{skin.name}]", skin)
     tree.description = "Volume Skin: turns the Volume Shaper's grid into polygons"
     b = B(tree, bpy.context.scene)
@@ -826,6 +960,7 @@ def build_skin(skin, shaper):
     surf_f = ins.num("Surface Density", 0.0, "PERCENTAGE", desc="Fog with Use Absolute Value: the density the surface sits at")
     adaptive = b.math("MULTIPLY", ins.num("Adaptive", 0.0, "PERCENTAGE", 0.0, 100.0,
                                           "Fewer polygons where the surface is flat: 0 keeps every one"), 0.01)
+    blend = ins.menu("Materials", MATS, "How the objects' materials reach the surface")["Blend Colors"]
     sharp = ins.flag("Sharp Edges", False, "Keeps corners and edges crisp (made by Blenda: plain Blender keeps the "
                                            "last result)")
     ins.num("Edge Detection", 95.0, "PERCENTAGE", 0.0, 100.0, "Sharp Edges: higher finds weaker edges, lower smooths noise")
@@ -874,6 +1009,13 @@ def build_skin(skin, shaper):
     tri = b.new("GeometryNodeTriangulate")
     b.put(tri.inputs[0], out)
     out = _sw(b, tris, tri.outputs[0], out, "GEOMETRY")
+    grids = {}
+    for name, typ in (("color", "VECTOR"), ("material", "FLOAT")):
+        gg = b.new("GeometryNodeGetNamedGrid", data_type=typ)
+        b.put(gg.inputs[0], oi.outputs["Geometry"])
+        gg.inputs["Name"].default_value = name
+        grids[name] = next(s for s in gg.outputs if s.type != "GEOMETRY")
+    out = paint(b, out, grids["color"], grids["material"], materials(items, skin), blend, skin.active_material)
     from .primitives import _phong
     out = _phong(tree, out)
     b.put(go.inputs[0], out)
