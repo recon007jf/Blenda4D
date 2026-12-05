@@ -589,6 +589,13 @@ class BLENDA4D_OT_vol_mode_next(bpy.types.Operator):
     bl_options = {"UNDO", "INTERNAL"}
     name: bpy.props.StringProperty()
 
+    @classmethod
+    def description(cls, context, properties):
+        o = bpy.data.objects.get(properties.name)
+        m = o.b4d_vc_mode if o else "ADD"
+        full = {"ADD": "Adds (Mode Add)", "SUBTRACT": "Cuts (Mode Subtract)", "INTERSECT": "Overlap (Mode Intersect: keeps only the overlap)"}
+        return f"{full.get(m, m)}. Click for {DOES[_NEXT.get(m, 'ADD')]}"
+
     def execute(self, context):
         o = bpy.data.objects.get(self.name)
         if o is None:
@@ -678,7 +685,7 @@ def _label_split(c, text):
 
 
 NAME_U = 4.2        # the Objects list: the name column, in UI units (fixed, so a wide panel widens only the slider)
-PILL_W = 3.8        # the Does pill, in UI units: wide enough for "Overlap", no wider
+PILL_W = 2.0        # the Does column, in UI units: one icon (and the header word), no wider
 SHORT = 7           # names longer than this show abbreviated in the list (Cylinder -> Cylndr); the tooltip has the full name
 
 
@@ -774,9 +781,8 @@ def page_shaper(col, ob):
             pill = rest.row(align=True)                 # the current Mode only, in its own colour; a click moves on
             pill.ui_units_x = PILL_W                    # narrow and fixed: the slider gets the rest
             pill.alignment = "LEFT"
-            pill.alert = mode == "SUBTRACT"
-            iv = _mode_icon(mode)
-            op = pill.operator("blenda4d.vol_mode_next", text=DOES[mode], emboss=False,
+            iv = _mode_icon(mode)                       # the row's own Mode only, as its icon; the word is in the tooltip
+            op = pill.operator("blenda4d.vol_mode_next", text="", emboss=False,
                                **({"icon_value": iv} if iv else {"icon": "DOT"}))
             op.name = o.name
             if not fog:
