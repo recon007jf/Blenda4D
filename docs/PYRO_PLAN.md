@@ -73,6 +73,11 @@ parts. Nothing is kept in custom properties that plain Blender can't see.
 | Guides (Blender only) | Guides | own tab on the Output |
 | Liquid mesh, particles (Blender only) | for the Liquids object | the same Domain code |
 
+## Gravity
+
+Mantaflow's gas buoyancy works against the scene's gravity, and Blenda keeps scene gravity at 0 until a Gravity
+object exists. So the first Pyro tag also adds a Gravity object, as the first Rigid Body tag does.
+
 ## The one real difference: the box
 
 C4D's Pyro space has no edges. Mantaflow needs a Domain box. Blenda hides the work, not the box:
