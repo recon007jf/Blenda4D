@@ -41,7 +41,7 @@ Each owner reports what is left and the earliest date for it (asked Dec 4, about
 | nothing-hidden | 2nd modifier tags (Dec 4), Drivers tag (Dec 5), plain-Blender collections (Dec 6; look needs Joseph) | Sun Dec 6 |
 | volume-builder | ALL done Dec 4: core f428b0e, folders f4707b0, field masks bf2f74c | done Dec 4 |
 | particles | batch 2 done Dec 4 (b109269); 9 Looks + thumbnails Dec 4 ~7 PM; tuning Sat Dec 5; Smoke & Fire / Liquid versions 1 day after dynamics lands them | Sat Dec 5 (+Smoke & Fire / Liquid) |
-| dynamics | Connector done (a21f554); Smoke & Fire done (0eb212a, renamed 7a1ea10); Liquids C4D-style Dec 6; Rope Dec 8; Target Length Dec 9; cloth-rigid coupling Dec 10 | Thu Dec 10 |
+| dynamics | Connector done (a21f554); Smoke & Fire done (0eb212a, renamed 7a1ea10); Liquids done Dec 4 (946333b); Rope Dec 8; Target Length Dec 9; cloth-rigid coupling Dec 10 | Thu Dec 10 |
 | modern-ui | customization done (palettes_ui 21/21, layout_arrange_ui 19/19); regression today, again after freeze | Fri Dec 4 |
 | tags-1-0 | nothing: approved list done and committed | done Dec 4 |
 
