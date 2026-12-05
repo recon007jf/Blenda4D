@@ -20,6 +20,29 @@ LABEL = "Particle Effect"
 ICON = "PARTICLES"
 FOLDER = "Presets/Particles"
 FOLDERS = (FOLDER, "Presets/Smoke & Fire", "Presets/Liquids")   # a preset's "folder", else FOLDER
+OTHERS = ("fluid_presets",)                           # other preset modules shown with these: rows(), find(), place(),
+                                                      # PRESETS and FOLDER each (the dynamics session's smoke and fire)
+
+
+def _others():
+    import importlib
+    out = []
+    for name in OTHERS:
+        try:
+            out.append(importlib.import_module("." + name, __package__))
+        except ImportError:
+            pass
+    return out
+
+
+def folders():
+    """Every Asset Browser folder the presets go in, these and the other modules'."""
+    out = list(FOLDERS)
+    for m in _others():
+        f = getattr(m, "FOLDER", None)
+        if f and f not in out:
+            out.append(f)
+    return out
 LIBRARY = "@presets"
 TYPE = "presets"
 PREVIEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")
@@ -441,7 +464,7 @@ PRESETS = {
                      ("shrink", "b4d_pm_upper", "Core Size")],
     },
     # --- Steam and Liquids: Blender's own fluid simulation (fluids.py), worked out as it plays. The other smoke and
-    # fire presets are pyro_presets.py's ---
+    # fire presets are fluid_presets.py's ---
     "sim_steam": {
         "name": "Steam (Simulated)",
         "folder": "Presets/Smoke & Fire",
@@ -500,6 +523,8 @@ def rows():
                     "catalog": p.get("folder", FOLDER),
                     "tags": list(p["tags"]), "description": p["description"], "id": pid,
                     "preview": png if os.path.exists(png) else "", "mtime": 0})
+    for m in _others():
+        out += m.rows()
     return out
 
 
@@ -2555,6 +2580,9 @@ BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------
 
 def place(context, a, location=None, target=None):
+    for m in _others():
+        if a["id"] in m.PRESETS:
+            return m.place(context, a, location=location, target=target)
     return build(context, a["id"], location=location, target=target)
 
 

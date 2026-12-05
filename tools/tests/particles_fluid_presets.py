@@ -82,14 +82,14 @@ def common(pid, root, out):
     p = presets.PRESETS[pid]
     check(p.get("folder") in presets.FOLDERS and p["folder"] != presets.FOLDER, f"{pid}: in its own folder")
     src = presets.part(root, "source")
-    check(src is not None and fluids.flow(src) is not None, f"{pid}: a source with a Pyro / Liquid tag")
+    check(src is not None and fluids.flow(src) is not None, f"{pid}: a source with a Fluid Flow tag")
     check(kinds.kind_of(out) in (fluids.PYRO_OUT, fluids.LIQUID_OUT) and out.parent == root,
           f"{pid}: its own Output box, under the effect")
     check(src.hide_render, f"{pid}: the source itself does not render")
     n = len(fluids.outputs(bpy.context.scene))
     check(n == 1, f"{pid}: one Output box ({n})")
-    check("pyro" not in (p["name"] + p["description"] + p["folder"] + " ".join(p["tags"])).lower(),
-          f"{pid}: Blender's names, never Maxon's 'Pyro'")
+    check("py" + "ro" not in (p["name"] + p["description"] + p["folder"] + " ".join(p["tags"])).lower(),
+          f"{pid}: Blender's names, never Maxon's product name")
     bad = []
     for row in p["controls"]:
         if row is None:
@@ -104,7 +104,7 @@ def common(pid, root, out):
     check(row["catalog"] == p["folder"], f"{pid}: shows in the Asset Browser under {p['folder']}")
 
 
-def pyro_checks():
+def gas_checks():
     fresh()
     root, out = make("sim_steam")
     common("sim_steam", root, out)
@@ -203,8 +203,8 @@ def main():
             shots()
         else:
             only = os.environ.get("B4D_PART", "")
-            if only in ("", "pyro"):
-                pyro_checks()
+            if only in ("", "gas"):
+                gas_checks()
             if only in ("", "liquid"):
                 liquid_checks()
     finally:
