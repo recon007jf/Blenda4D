@@ -100,6 +100,12 @@ def drag(role, to):
     return [press, move, lambda: None, let_go]
 
 
+def R(win):
+    """Pixels per screen unit of a window (2 on a Retina display)."""
+    from blenda4d import floatmove
+    return floatmove.ratio(win)
+
+
 def fwin(name):
     from blenda4d import floating
     return floating.window_of(name)
@@ -119,7 +125,7 @@ def float_drag(name, to):
     def press():
         fw = fwin(name)
         x, y = icon()
-        _k["fw"], _k["at"] = fw, (fw.x + x, fw.y + y)      # the pointer on the screen
+        _k["fw"], _k["at"], _k["px"] = fw, (fw.x + x / R(fw), fw.y + y / R(fw)), (x, y)   # the pointer on the screen
         _k["org"] = (fw.x, fw.y)
         fw.event_simulate("MOUSEMOVE", "NOTHING", x=x, y=y)
         fw.event_simulate("LEFTMOUSE", "PRESS", x=x, y=y)
@@ -129,12 +135,13 @@ def float_drag(name, to):
         # window follows the pointer, so that is the press point plus this step's movement)
         fw = _k["fw"]
         sx0, sy0 = _k["at"]
-        px, py = sx0 - _k["org"][0], sy0 - _k["org"][1]
+        px, py = _k["px"]
+        r = R(fw)
         sx1, sy1 = _k["dest"] = to()
         last = (sx0, sy0)
         for i in range(1, 11):
-            sx, sy = sx0 + (sx1 - sx0) * i // 10, sy0 + (sy1 - sy0) * i // 10
-            fw.event_simulate("MOUSEMOVE", "NOTHING", x=int(px + sx - last[0]), y=int(py + sy - last[1]))
+            sx, sy = sx0 + (sx1 - sx0) * i / 10, sy0 + (sy1 - sy0) * i / 10
+            fw.event_simulate("MOUSEMOVE", "NOTHING", x=int(px + (sx - last[0]) * r), y=int(py + (sy - last[1]) * r))
             last = (sx, sy)
         _k["rel"] = (px, py)
 
@@ -150,7 +157,7 @@ def on_screen(local):
     """A point in the main window as a point on the screen."""
     def go():
         x, y = local()
-        return w().x + x, w().y + y
+        return w().x + x / R(w()), w().y + y / R(w())
     return go
 
 
@@ -180,11 +187,11 @@ PLAN += [lambda: __import__("blenda4d.style").style.choose("MODERN")] + W
 PLAN += [lambda: __import__("blenda4d.build").build.toggle(w(), "MATERIALS", True),
          until(lambda: area("MATERIALS") is not None and not __import__("blenda4d.build").build.busy())] + W
 # the Material Manager's ≡ dragged into the middle of the viewport: it floats
-PLAN += [lambda: _k.update(mm=(area("MATERIALS").width, area("MATERIALS").height))]
+PLAN += [lambda: _k.update(mm=(area("MATERIALS").width / R(w()), area("MATERIALS").height / R(w())))]
 PLAN += drag("MATERIALS", middle) + [until(lambda: floats("MATERIALS"))] + W * 2 + [
     lambda: check("dropped: it opens where it was let go, about its docked size (%s)" % frame_ok(
-        "MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1], _k["mm"])[1],
-        frame_ok("MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1], _k["mm"])[0]),
+        "MATERIALS", w().x + _k["to"][0] / R(w()), w().y + _k["to"][1] / R(w()), _k["mm"])[1],
+        frame_ok("MATERIALS", w().x + _k["to"][0] / R(w()), w().y + _k["to"][1] / R(w()), _k["mm"])[0]),
     lambda: check("Material Manager: its ≡ dragged into open space floats it", floats("MATERIALS")),
     lambda: check("Material Manager: its column left the layout", area("MATERIALS") is None),
     lambda: shot("fd_mm_floating")] + W * 3 + [lambda: shot_float("MATERIALS", "fd_mm_window")]
@@ -225,7 +232,7 @@ def other_screen_point():
     for sc in floatmove._screens():
         sx, sy, sw, sh = sc
         if not (sx <= m.x + m.width // 2 < sx + sw and sy <= m.y + m.height // 2 < sy + sh):
-            return int(sx + sw // 3 - m.x), int(sy + sh * 2 // 3 - m.y)
+            return int((sx + sw // 3 - m.x) * R(m)), int((sy + sh * 2 // 3 - m.y) * R(m))
     return None
 
 
@@ -235,7 +242,15 @@ def moved_by():
     return sx1 - sx0, sy1 - sy0
 
 
-PLAN += float_drag("MATERIALS", on_screen(middle)) + W + [
+def beside():
+    """A spot 200 points right of where the floating ≡ was grabbed: the window moves sideways and stays on its display
+    (the ≡ is at the window's top, so dragging it down to the viewport's middle would push a tall window off the
+    screen's foot, where macOS nudges it back)."""
+    sx, sy = _k["at"]
+    return sx + 200, sy - 20
+
+
+PLAN += float_drag("MATERIALS", beside) + W + [
     lambda: check("floating: its ≡ moved the window (x %d -> %d, y %d -> %d, pointer moved %s)" % (
         _k["org"][0], fwin("MATERIALS").x, _k["org"][1], fwin("MATERIALS").y, moved_by()),
         abs(fwin("MATERIALS").x - _k["org"][0] - moved_by()[0]) <= 6 and abs(fwin("MATERIALS").y - _k["org"][1] - moved_by()[1]) <= 6),
@@ -256,12 +271,12 @@ PLAN += [lambda: _k.update(other=other_screen_point())]
 PLAN += [lambda: None if _k["other"] else check("one display only: the other-display drop is not tried", True)]
 PLAN += drag("MATERIALS", lambda: _k["other"] or middle()) + [until(lambda: floats("MATERIALS"))] + W * 2 + [
     lambda: check("other display: it opens there, where it was let go (%s)" % frame_ok(
-        "MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1])[1],
-        frame_ok("MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1])[0])]
+        "MATERIALS", w().x + _k["to"][0] / R(w()), w().y + _k["to"][1] / R(w()))[1],
+        frame_ok("MATERIALS", w().x + _k["to"][0] / R(w()), w().y + _k["to"][1] / R(w()))[0])]
 PLAN += [dock_back("MATERIALS"), until(lambda: not floats("MATERIALS") and area("MATERIALS") is not None)] + W
 # its menu's Undock: it opens where it was docked, at that size
-PLAN += [lambda: _k.update(dk=(w().x + area("MATERIALS").x, w().y + area("MATERIALS").y + area("MATERIALS").height,
-                                area("MATERIALS").width, area("MATERIALS").height)),
+PLAN += [lambda: _k.update(dk=(w().x + area("MATERIALS").x / R(w()), w().y + (area("MATERIALS").y + area("MATERIALS").height) / R(w()),
+                                area("MATERIALS").width / R(w()), area("MATERIALS").height / R(w()))),
          lambda: __import__("blenda4d.floating").floating.undock(w(), "MATERIALS"), until(lambda: floats("MATERIALS"))] + W * 2 + [
     lambda: check("Undock: it opens where it was docked, at that size (%s)" % frame_ok("MATERIALS", _k["dk"][0], _k["dk"][1], _k["dk"][2:])[1],
                   frame_ok("MATERIALS", _k["dk"][0], _k["dk"][1], _k["dk"][2:])[0]),

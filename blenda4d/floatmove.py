@@ -9,8 +9,9 @@ docks there. Let go anywhere else and it stays where you put it.
 Blender has no call that moves a window, so on macOS the window is moved through Cocoa (its NSWindow's frame origin).
 Elsewhere the window stays put while you drag (its title bar still moves it) and a drop on an edge still docks it.
 
-Coordinates: a Blender window's x, y is its bottom-left corner on the screen, in the units of the pointer's
-window-relative position (event.mouse_x), so screen = window origin + pointer, the same on every window."""
+Coordinates: a Blender window's x, y, width and height are on the screen's scale (points on macOS), while its areas
+and the pointer (event.mouse_x) are in its own pixels, two to a point on a Retina display. ratio() is that factor for a
+window: screen = window origin + pointer / ratio."""
 import ctypes
 import ctypes.util
 import sys
@@ -18,6 +19,15 @@ import sys
 import bpy
 
 _drag = {}                   # name, win, origin (x, y: where this module last put the window), start (screen x, y), ns
+
+
+def ratio(win):
+    """A window's pixels per screen unit (2 on a Retina display, else 1), from Blender's own numbers."""
+    try:
+        ext = max(a.x + a.width for a in win.screen.areas)
+        return max(1.0, round(ext / max(1, win.width) * 2) / 2)
+    except (ValueError, AttributeError, ReferenceError):
+        return 1.0
 
 
 # --- macOS: the window's NSWindow -------------------------------------------------------------------------------------
@@ -139,7 +149,8 @@ def place(win, left, top, width, height):
 # --- the drag -----------------------------------------------------------------------------------------------------
 def begin(win, name, mx, my):
     _drag.clear()
-    _drag.update(name=name, win=win, origin=(win.x, win.y), start=(win.x + mx, win.y + my), ns=_ns_window(win), hit=None)
+    r = ratio(win)
+    _drag.update(name=name, win=win, r=r, origin=(win.x, win.y), start=(win.x + mx / r, win.y + my / r), ns=_ns_window(win), hit=None)
     win.cursor_modal_set("HAND")
 
 
@@ -151,7 +162,8 @@ def to(mx, my):
         return None
     win, name = _drag["win"], _drag["name"]
     ox, oy = _drag["origin"]
-    sx, sy = ox + mx, oy + my                              # the pointer on the screen
+    r = _drag["r"]
+    sx, sy = ox + mx / r, oy + my / r                      # the pointer on the screen
     if _drag["ns"] is not None:
         x0, y0 = _drag["start"]
         base = _drag.setdefault("base", (ox, oy))
@@ -168,7 +180,8 @@ def to(mx, my):
         if 0 <= lx < main.width and 0 <= ly < main.height:
             if not dock._drag:
                 dock.drag_begin(main, name)
-            hit = dock.drag_to(main, lx, ly)
+            rm = ratio(main)
+            hit = dock.drag_to(main, int(lx * rm), int(ly * rm))      # in the main window's pixels
         elif dock._drag:
             dock.drag_end(main)
     _drag["hit"] = hit

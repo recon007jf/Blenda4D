@@ -77,7 +77,9 @@ def _docked_place(window, name):
     a = next(iter(roles.areas(window.screen, host)), None) if host else None
     if a is None:
         return None
-    return window.x + a.x, window.y + a.y + a.height, a.width, a.height
+    from .floatmove import ratio
+    r = ratio(window)                                    # the areas are in pixels, the window on the screen's scale
+    return window.x + a.x / r, window.y + (a.y + a.height) / r, a.width / r, a.height / r
 
 
 def can_undock(name):

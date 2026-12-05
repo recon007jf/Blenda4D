@@ -191,7 +191,9 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
         if not self.tab and tabs.groups(self.win).get(name):
             return False
         a = self.area                                      # it opens where it was let go, about the size it had
-        floating.place_next(name, self.win.x + self._at[0], self.win.y + self._at[1], a.width, a.height)
+        from .floatmove import ratio
+        r = ratio(self.win)                                # the pointer and areas in pixels, the window in screen units
+        floating.place_next(name, self.win.x + self._at[0] / r, self.win.y + self._at[1] / r, a.width / r, a.height / r)
         return floating.undock(self.win, name)
 
     def modal(self, context, event):
