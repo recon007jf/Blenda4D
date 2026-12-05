@@ -66,7 +66,8 @@ def shot_float(name, n):
         return
     with bpy.context.temp_override(window=fw):            # a temporary screen: no screen override
         bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=2)
-        bpy.ops.screen.screenshot(filepath=os.path.join(OUT, n + ".png"))
+        for _ in range(2):                                  # the first can be the frame before the window drew (blank)
+            bpy.ops.screen.screenshot(filepath=os.path.join(OUT, n + ".png"))
 
 
 def icon_xy(role):
