@@ -154,7 +154,8 @@ def _m(label, which, icon):
 
 MAIN = {
     "File": [item("New", "wm.read_homefile", "FILE_NEW"), item("Open...", "wm.open_mainfile", "FILE_FOLDER"),
-             sub("Open Recent", "TOPBAR_MT_file_open_recent"), SEP,
+             sub("Open Recent", "TOPBAR_MT_file_open_recent"),
+             item("Open Scene File (.c4d)...", "scenefile.open_scene", "FILE_FOLDER"), SEP,
              item("Save", "wm.save_mainfile", "FILE_TICK"), item("Save As...", "wm.save_as_mainfile"),
              item("Save Copy...", "wm.save_as_mainfile", copy=True), item("Revert", "wm.revert_mainfile"), SEP,
              sub("Import", "TOPBAR_MT_file_import", "IMPORT"), sub("Export", "TOPBAR_MT_file_export", "EXPORT"), SEP,

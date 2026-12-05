@@ -15,7 +15,7 @@ latest dates, not targets. Publishing still needs his typed go. Owner of this li
 | Volume Shaper / Skin / Filter | Built | volume-builder |
 | Layers, Variations | Built (Layers shipped in 0.1.58.7) | done |
 | Tags: Vertex painting, the 16 extra tags, Pose Morph | Built | tags-1-0 |
-| Open .c4d files, read-only, clean-room (brief: ~/Documents/AI_Experiemnts/c4d_cleanroom/BRIEF.md): meshes, hierarchy, primitives, cameras, lights, basic materials, keyframes | Started Dec 4 (session local_cda2a9e3, fresh, in c4d_cleanroom); target Dec 11; its tests by the freeze decide the film's "Opens .c4d files" line | c4d-cleanroom |
+| Open .c4d files, read-only, clean-room (brief: ~/Documents/AI_Experiemnts/c4d_cleanroom/BRIEF.md): meshes, hierarchy, primitives, cameras, lights, basic materials, keyframes | In modern-ui Dec 4: File › Open Scene File (.c4d)… and File › Import › Scene File (.c4d); all 208 test files open, 0 failures (reader repo 67f8b2e) | c4d-cleanroom |
 | Nothing hidden: plain Blender data shown in the Object Manager | Built | nothing-hidden |
 | Render Viewer Color tab: color correction, effects, movies | Built (1d5ec1e) | MAIN |
 
