@@ -1588,6 +1588,7 @@ def _cloud_base(context, root):
     ob["b4d_fx_role"] = "cloud_base"
     ob.location = (0.0, 0.0, 690.0)
     ob.display_type = "WIRE"
+    ob.hide_viewport = True                           # the deck renders as cloud; its box is never on screen
     context.collection.objects.link(ob)
     ob.parent = root
     m = bpy.data.materials.new("Cloud Base")
@@ -1646,6 +1647,7 @@ def _tornado(context, root):
     shape["b4d_fx_role"] = "funnel"
     shape.display_type = "WIRE"
     shape.hide_render = True
+    shape.hide_viewport = True                        # only the smoke shows (Joseph, Dec 5): the emitter still reads it
     context.collection.objects.link(shape)
     shape.parent = root
     grp = _part(context, particles.GROUP, "group", root, "Funnel Cloud")
@@ -1729,6 +1731,8 @@ def _tornado(context, root):
     context.collection.objects.link(ground)
     ground.parent = root
     collider(ground)
+    ground["b4d_hidden_collider"] = True              # no floor plate on screen either; the debris still lands on it
+    ground.hide_set(True)                             # (after the collider is set up: a hidden object takes no body)
     return [grp, dust, debris]
 
 

@@ -954,8 +954,9 @@ def solid(o):
 def colliders(scene):
     """The objects particles hit, shown in the viewport: every mesh with a Collider Body (or Rigid Body) tag, and
     other objects with a surface (3D text, extruded curves) marked as particle colliders (b4d_collider, set by a
-    preset dropped on them: Blender's bodies take only meshes)."""
-    return sorted((o for o in scene.objects if not o.hide_viewport and o.visible_get() and (
+    preset dropped on them: Blender's bodies take only meshes). A preset's own floor (b4d_hidden_collider) is hit while
+    out of sight: a preset shows nothing but its effect."""
+    return sorted((o for o in scene.objects if ((not o.hide_viewport and o.visible_get()) or o.get("b4d_hidden_collider")) and (
         (o.type == "MESH" and o.rigid_body is not None) or (o.type in SURFACE_TYPES and o.get("b4d_collider")))),
         key=lambda o: o.name)
 
