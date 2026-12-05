@@ -90,6 +90,52 @@ def _put(ns, x, y):
     _send(nw, "setFrameOrigin:", None, (_Point,), _Point(x / k, y / k))
 
 
+def _screens():
+    """The displays' visible frames (points, Cocoa's bottom-left origin): [(x, y, w, h)]."""
+    lib = _lib()
+    out = []
+    try:
+        arr = _send(lib.objc_getClass(b"NSScreen"), "screens")
+        for i in range(_send(arr, "count", ctypes.c_ulong)):
+            f = _send(_send(arr, "objectAtIndex:", ctypes.c_void_p, (ctypes.c_ulong,), i), "visibleFrame", _Rect)
+            out.append((f.origin.x, f.origin.y, f.size.x, f.size.y))
+    except (OSError, AttributeError, TypeError, ValueError):
+        pass
+    return out
+
+
+def place(win, left, top, width, height):
+    """Put a window's top-left corner at screen point (left, top) with its content about width x height (Blender's
+    window units), on the display that point is on and kept inside it (Joseph's film: a floated panel opens where it
+    was let go, never on another display). macOS only; elsewhere Blender places it."""
+    ns = _ns_window(win)
+    if ns is None:
+        return False
+    nw, k = ns
+    x, y = left / k, top / k
+    screens = _screens()
+    if screens:
+        def dist(s):
+            sx, sy, sw, sh = s
+            return max(sx - x, 0, x - sx - sw) + max(sy - y, 0, y - sy - sh)
+        sx, sy, sw, sh = min(screens, key=dist)            # the display the point is on (or nearest to it)
+    else:
+        sx, sy, sw, sh = x - 1e5, y - 1e5, 2e5, 2e5
+    try:
+        frame = _send(nw, "frame", _Rect)
+        content = _send(_send(nw, "contentView"), "frame", _Rect)
+        bar = frame.size.y - content.size.y                # the title bar
+        w = max(240.0, min(width / k, sw))
+        h = max(160.0, min(height / k, sh - bar))
+        _send(nw, "setContentSize:", None, (_Point,), _Point(w, h))
+        left_pt = min(max(x, sx), sx + sw - w)
+        top_pt = max(min(y, sy + sh), sy + h + bar)
+        _send(nw, "setFrameTopLeftPoint:", None, (_Point,), _Point(left_pt, top_pt))
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 # --- the drag -----------------------------------------------------------------------------------------------------
 def begin(win, name, mx, my):
     _drag.clear()

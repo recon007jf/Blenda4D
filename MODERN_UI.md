@@ -362,6 +362,9 @@ tab and its ≡ is there. Grab it to move that tab; right-click it to undock or 
   there again (Joseph, 5 December 2026: "One ≡ handle does everything: float, move and re-dock"). The band shows in
   the main window while you drag (`floatmove.py`). Blender can't move a window, so macOS moves it through Cocoa;
   elsewhere the window stays put during the drag, and a drop on an edge still docks it.
+- Where a floating window opens: dragged out, its top-left at the point where it was let go, on that display, about
+  the size it had docked; from its menu's Undock, where it was docked, at that size. Either way it is kept inside the
+  display (pushed left or up if it would run off). macOS (`floatmove.place`); elsewhere Blender places it.
 - Drag a page's ≡ (or the tab itself) along the tab row: over another tab's left half it goes in front, over its right
   half after (as Cinema 4D does). An upright line shows where. Drop it in the manager's lower part to split it off.
   The order is kept on the workspace (`b4d_tab_order`) and through a rebuild.

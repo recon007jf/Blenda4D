@@ -22,6 +22,7 @@ KEY = "b4d_float"                                        # on the workspace: "MA
 EVERY = 0.5                                              # seconds between looks at the windows
 _seen = set()                                            # floating managers whose window has been open: gone now, closed
 _opening = set()                                         # a window asked for, not yet dressed
+_place = {}                                              # name -> (left, top, width, height) on the screen for its window
 _opened = {}                                             # name -> that window while it is dressed (not yet window_of)
 _restore = set()                                         # windows to open once: newly asked to float (Undock, a layout
 _last = [None]                                           # switched, a file loaded), or the style switched; never otherwise
@@ -63,6 +64,22 @@ def _keep(ws, names):
         del ws[KEY]
 
 
+def place_next(name, left, top, width, height):
+    """Where the next window of this panel opens: its top-left at screen point left, top (Blender's window units),
+    about width x height. Without it, it opens where the panel was docked."""
+    _place[name] = (left, top, width, height)
+
+
+def _docked_place(window, name):
+    """Where the panel is in the layout now (its area, or the manager it is a tab of), as a place for its window."""
+    from . import tabs
+    host = name if roles.areas(window.screen, name) else tabs.host_of(window, name) or ("ATTRIBUTES" if name in PAGES else None)
+    a = next(iter(roles.areas(window.screen, host)), None) if host else None
+    if a is None:
+        return None
+    return window.x + a.x, window.y + a.y + a.height, a.width, a.height
+
+
 def can_undock(name):
     return name in NAMES
 
@@ -73,6 +90,10 @@ def undock(window, name):
     from . import build, tabs
     if name not in NAMES or build.busy():
         return False
+    if name not in _place:
+        got = _docked_place(window, name)                # from its menu: it opens where it was docked
+        if got is not None:
+            _place[name] = got
     ws = window.workspace
     _keep(ws, floating(ws) + [name])
     _seen.discard(name)
@@ -181,6 +202,10 @@ def open_window(name):
                 return 0.02
             roles.hide_nav(area, win)
             _dress(win, area, name)
+            at = _place.pop(name, None)
+            if at is not None:                           # where it was let go, or where it was docked
+                from . import floatmove
+                floatmove.place(win, *at)
             for a in win.screen.areas:
                 a.tag_redraw()
         except (ReferenceError, RuntimeError) as ex:

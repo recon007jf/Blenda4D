@@ -180,11 +180,55 @@ PLAN += [lambda: __import__("blenda4d.style").style.choose("MODERN")] + W
 PLAN += [lambda: __import__("blenda4d.build").build.toggle(w(), "MATERIALS", True),
          until(lambda: area("MATERIALS") is not None and not __import__("blenda4d.build").build.busy())] + W
 # the Material Manager's ≡ dragged into the middle of the viewport: it floats
-PLAN += drag("MATERIALS", middle) + [until(lambda: floats("MATERIALS"))] + W + [
+PLAN += [lambda: _k.update(mm=(area("MATERIALS").width, area("MATERIALS").height))]
+PLAN += drag("MATERIALS", middle) + [until(lambda: floats("MATERIALS"))] + W * 2 + [
+    lambda: check("dropped: it opens where it was let go, about its docked size (%s)" % frame_ok(
+        "MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1], _k["mm"])[1],
+        frame_ok("MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1], _k["mm"])[0]),
     lambda: check("Material Manager: its ≡ dragged into open space floats it", floats("MATERIALS")),
     lambda: check("Material Manager: its column left the layout", area("MATERIALS") is None),
     lambda: shot("fd_mm_floating")] + W * 3 + [lambda: shot_float("MATERIALS", "fd_mm_window")]
 # floating, its own ≡ moves its window (Joseph: "One ≡ handle does everything: float, move and re-dock")
+def screen_of(x, y):
+    from blenda4d import floatmove
+    for sc in floatmove._screens():
+        sx, sy, sw, sh = sc
+        if sx <= x < sx + sw and sy <= y < sy + sh:
+            return sc
+    return None
+
+
+def frame_ok(name, sx, sy, size=None):
+    """The floating window's top-left is at screen point sx, sy (kept inside its display), on that display, and about
+    the docked size."""
+    fw = fwin(name)
+    if fw is None:
+        return False, "no window"
+    top = fw.y + fw.height                                 # the content's top; the title bar is above it
+    sc = screen_of(sx, sy)
+    inside = sc is not None and sc[0] - 2 <= fw.x and fw.x + fw.width <= sc[0] + sc[2] + 2 and sc[1] - 2 <= fw.y
+    if sc is not None:                                      # kept inside its display: pushed left or up if it would run off
+        left = min(max(sx, sc[0]), sc[0] + sc[2] - fw.width)
+        frame_top = max(min(sy, sc[1] + sc[3]), sc[1] + fw.height + (sy - top if 0 <= sy - top <= 60 else 32))
+    else:
+        left, frame_top = sx, sy
+    near = abs(fw.x - left) <= 10 and 0 <= frame_top - top <= 60
+    sized = size is None or (abs(fw.width - max(240, size[0])) <= 12 and abs(fw.height - max(160, size[1])) <= 12)
+    return inside and near and sized, "window %d,%d %dx%d, drop %d,%d, expected left %d top %d, screen %s, size %s" % (
+        fw.x, fw.y, fw.width, fw.height, sx, sy, left, frame_top, sc, size)
+
+
+def other_screen_point():
+    """The middle of a display the main window is not on, in the main window's pixels (None with one display)."""
+    from blenda4d import floatmove
+    m = w()
+    for sc in floatmove._screens():
+        sx, sy, sw, sh = sc
+        if not (sx <= m.x + m.width // 2 < sx + sw and sy <= m.y + m.height // 2 < sy + sh):
+            return int(sx + sw // 3 - m.x), int(sy + sh * 2 // 3 - m.y)
+    return None
+
+
 def moved_by():
     sx0, sy0 = _k["at"]
     sx1, sy1 = _k["dest"]
@@ -207,6 +251,22 @@ PLAN += float_drag("MATERIALS", on_screen(right_edge)) + [until(lambda: not floa
 PLAN += drag("MATERIALS", bottom_edge) + [until(lambda: __import__("blenda4d.dock").dock.side(w(), "MATERIALS") == "BOTTOM")] + W + [
     lambda: check("near an edge: it docks there (bottom)", __import__("blenda4d.dock").dock.side(w(), "MATERIALS") == "BOTTOM"),
     lambda: check("near an edge: no floating window", not floats("MATERIALS")), lambda: shot("fd_mm_bottom")]
+# dropped on the other display: it opens there, where it was let go (the film's take: it opened on another one)
+PLAN += [lambda: _k.update(other=other_screen_point())]
+PLAN += [lambda: None if _k["other"] else check("one display only: the other-display drop is not tried", True)]
+PLAN += drag("MATERIALS", lambda: _k["other"] or middle()) + [until(lambda: floats("MATERIALS"))] + W * 2 + [
+    lambda: check("other display: it opens there, where it was let go (%s)" % frame_ok(
+        "MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1])[1],
+        frame_ok("MATERIALS", w().x + _k["to"][0], w().y + _k["to"][1])[0])]
+PLAN += [dock_back("MATERIALS"), until(lambda: not floats("MATERIALS") and area("MATERIALS") is not None)] + W
+# its menu's Undock: it opens where it was docked, at that size
+PLAN += [lambda: _k.update(dk=(w().x + area("MATERIALS").x, w().y + area("MATERIALS").y + area("MATERIALS").height,
+                                area("MATERIALS").width, area("MATERIALS").height)),
+         lambda: __import__("blenda4d.floating").floating.undock(w(), "MATERIALS"), until(lambda: floats("MATERIALS"))] + W * 2 + [
+    lambda: check("Undock: it opens where it was docked, at that size (%s)" % frame_ok("MATERIALS", _k["dk"][0], _k["dk"][1], _k["dk"][2:])[1],
+                  frame_ok("MATERIALS", _k["dk"][0], _k["dk"][1], _k["dk"][2:])[0]),
+    lambda: shot("fd_mm_undocked")]
+PLAN += [dock_back("MATERIALS"), until(lambda: not floats("MATERIALS") and area("MATERIALS") is not None)] + W
 # one tab: Variations, shown in the Attribute Manager, dragged by its ≡ into open space
 PLAN += [lambda: __import__("blenda4d.tabs").tabs.pick(w(), "ATTRIBUTES", "VARIATIONS")] + W[:2]
 PLAN += drag("ATTRIBUTES", middle) + [until(lambda: floats("VARIATIONS"))] + W + [

@@ -190,6 +190,8 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
             return False
         if not self.tab and tabs.groups(self.win).get(name):
             return False
+        a = self.area                                      # it opens where it was let go, about the size it had
+        floating.place_next(name, self.win.x + self._at[0], self.win.y + self._at[1], a.width, a.height)
         return floating.undock(self.win, name)
 
     def modal(self, context, event):
@@ -234,6 +236,7 @@ Drag: the whole group, with all its tabs (one tab moves by its page's menu icon)
             name, hit = dock.drag_end(self.win)
             if hit and dock.drop(self.win, name, hit):
                 return {"FINISHED"}
+            self._at = (event.mouse_x, event.mouse_y)
             if hit is None and self._open_space(event) and self._float(name):
                 return {"FINISHED"}
             return {"CANCELLED"}
