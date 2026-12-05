@@ -61,5 +61,13 @@ The features have to be ready early so the video gets time. Joseph approves the 
 - Dec 13-15: notes fixed, final cut; YouTube listing, site and Discord copy staged
 - Publish with 1.0 on Dec 25, only on his typed go
 
+## New logo and opening animation (Joseph, Dec 4)
+
+Marden Blake (Bluerei) redesigns the Blenda 4D logo and makes a new opening animation for it.
+- Needed by about Dec 11 to make the launch film's first cut, and the splash, add-on icon, site and Discord need it too.
+- Licence: his GPL OK covers the icons only. Get his written OK for the logo and the animation as well, with how they
+  may be used (add-on, site, video).
+- Owner of contact with Marden: the launch-video session.
+
 ## Held for 1.0 (Joseph, Dec 4)
 - Tags menu icon fix for Blender 5.2: committed on modern-ui (1d24ee8) and main (7fad2d7); no 0.1.58.x patch release, it ships with 1.0.
