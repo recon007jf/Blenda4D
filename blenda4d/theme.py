@@ -115,6 +115,7 @@ def apply():
         _set(w, "roundness", 0.1)
     _set(ui.wcol_numslider, "inner", (0.11, 0.11, 0.11, 1.0))
     _set(ui.wcol_numslider, "item", (0.329, 0.353, 0.60, 1.0))
+    _set(ui.wcol_numslider, "inner_sel", (0.16, 0.16, 0.16, 1.0))   # while dragged: dark, so the blue fill stays seen
     _set(ui, "widget_emboss", (0, 0, 0, 0))
     _set(ui, "editor_border", (0.09, 0.09, 0.09))
     _set(ui, "editor_outline", (0.09, 0.09, 0.09))
@@ -200,6 +201,7 @@ M_FIELD = (0.118, 0.118, 0.118, 1.0)    # 1e1e1e: value fields and tab strips, f
 M_PILL = (0.286, 0.336, 0.394, 1.0)     # 495665: steel blue, a pressed tool or toggle
 M_PUSH = (0.239, 0.239, 0.251, 1.0)     # 3d3d40: a plain push button's fill (dialogs, Attribute Manager buttons)
 M_ACCENT = (0.659, 0.753, 0.861, 1.0)   # a8c0dc: steel blue, for what is on: a ticked box, a switch, the text cursor
+M_FILL = (0.302, 0.420, 0.580, 1.0)     # 4d6b94: the accent, deeper: a slider's fill under light text
 M_CHOSEN = OM_ACTIVE + (1.0,)           # f5c74d: Classic's orange, for what is chosen: the shown tab, the picked choice
 M_RAISED = (0.235, 0.235, 0.247, 1.0)   # 3c3c3f: the chosen choice's pill, a little lighter than its strip
 M_TEXT = (0.86, 0.86, 0.86, 1.0)        # dcdcdc
@@ -232,7 +234,7 @@ def _modern(th, ui):
         _fit(w, "inner", M_FIELD)
         _fit(w, "inner_sel", (0.16, 0.16, 0.16, 1.0))
         _fit(w, "text", M_TEXT)
-    _fit(ui.wcol_numslider, "item", (0.30, 0.30, 0.32, 1.0))   # a slider's fill: grey, so a full one is not read as a button
+    _fit(ui.wcol_numslider, "item", M_FILL)             # a slider's fill: the steel-blue accent, deep enough for light text
     _fit(ui.wcol_radio, "inner", M_FIELD)               # page tabs and choice rows: one dark strip, a pill for the chosen
     _fit(ui.wcol_radio, "inner_sel", M_RAISED)         # the chosen one: a raised grey pill, its name in orange
     _fit(ui.wcol_radio, "text", (0.78, 0.78, 0.78))

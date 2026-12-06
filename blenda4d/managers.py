@@ -1804,7 +1804,8 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         layout = self.layout
         wm = context.window_manager
         manager_title(layout, "Attributes", right_tabs="b4d_right_tab")
-        from . import tabs
+        from . import tabs, sliders
+        sliders.begin()                                    # numbers are sliders: the same stand-ins every drawing
         shown = tabs.page(context.area)
         if shown != "ATTRIBUTES":                          # Variations, or a manager grouped here as a tab
             return tabs.draw_page(layout, context, shown)
@@ -1813,6 +1814,7 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         menus.menu_bar(bar, AM_MENUS, avail=menus.panel_width(1.0, _icon_px()))
         ob = context.view_layer.objects.active
         layout.separator(factor=0.3)
+        layout = sliders.wrap(layout)                      # every page below: numbers drawn as sliders
         from . import phong
         if phong.draw_page(layout, context):              # the Phong Break Selection tool's options
             return

@@ -239,7 +239,10 @@ class Layout:
 
 
 def wrap(layout):
-    """The layout to hand to a page: the Modern stand-in in Modern, the layout itself in Classic."""
+    """The layout to hand to a page: numbers drawn as sliders (sliders.py) in both styles, and in Modern the Modern
+    stand-in over that."""
+    from . import sliders
+    layout = sliders.wrap(layout)
     return Layout(layout) if _modern[0] else layout
 
 

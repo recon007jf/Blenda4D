@@ -81,6 +81,25 @@ def _disc(cx, cy, r, color):
     strip._round_rect(cx - r, cy - r, cx + r, cy + r, r, color)
 
 
+def _fill_color():
+    """A slider's fill: the theme's (theme.py sets it to the accent in both styles)."""
+    try:
+        return tuple(bpy.context.preferences.themes[0].user_interface.wcol_numslider.item)
+    except (AttributeError, IndexError):
+        return (0.33, 0.36, 0.6, 1.0)
+
+
+def _track(a, b, y, t):
+    """A slider's track from a to b at height y, filled in the accent up to its knob at t (0 to 1)."""
+    s = _s()
+    t = min(max(t, 0.0), 1.0)
+    x = a + (b - a) * t
+    _button(a, y - 2 * s, b, y + 2 * s, FIELD)
+    if x > a + 1:
+        _button(a, y - 2 * s, x, y + 2 * s, _fill_color())
+    _disc(x, y, 5.5 * s, (0.86, 0.86, 0.90, 1))
+
+
 def _tri(pts, color):
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     batch = batch_for_shader(sh, "TRIS", {"pos": pts})
@@ -171,8 +190,7 @@ def _navigator(region, y, m):
     yz, pc = y - 92 * s, V.zoom_percent()
     _field(V.SIDE, m, yz - 10 * s, m + 62 * s, yz + 10 * s, f"{pc} %", ("menu", "zoom"))
     x0, x1 = m + 74 * s, w - m - 8 * s
-    _button(x0, yz - 1.5 * s, x1, yz + 1.5 * s, FIELD)
-    _disc(x0 + min(max(np.log2(max(pc, 1) / 12.5) / 6.0, 0.0), 1.0) * (x1 - x0), yz, 5 * s, (0.45, 0.45, 0.65, 1))
+    _track(x0, x1, yz, np.log2(max(pc, 1) / 12.5) / 6.0)
     _hit(V.SIDE, (x0 - 5 * s, yz - 10 * s, x1 + 5 * s, yz + 10 * s), ("zoom", x0, x1), True)
 
 
@@ -323,8 +341,7 @@ def _filter(region, y, m):
         _field(V.SIDE, x0, y - 8 * s, x1, y + 8 * s, f"{v:.0f} %" if unit else f"{v:.2f}")
         a, b = x1 + 8 * s, w - m - 8 * s
         if b > a + 10 * s:
-            _button(a, y - 1.5 * s, b, y + 1.5 * s, FIELD)
-            _disc(a + (b - a) * (v - lo) / (hi - lo), y, 5 * s, (0.45, 0.45, 0.65, 1))
+            _track(a, b, y, (v - lo) / (hi - lo))
             _hit(V.SIDE, (a - 5 * s, y - 9 * s, b + 5 * s, y + 9 * s), ("filter", key, lo, hi, a, b), True)
         y -= 20 * s
     x = m + 4 * s
@@ -378,8 +395,7 @@ def _effects(region, y, m):
             _field(V.SIDE, x0, mid - 8 * s, x1, mid + 8 * s, text)
             a, b = x1 + 8 * s, w - m - 8 * s
             if b > a + 10 * s:
-                _button(a, mid - 1.5 * s, b, mid + 1.5 * s, FIELD)
-                _disc(a + (b - a) * (v - lo) / (hi - lo), mid, 5 * s, (0.45, 0.45, 0.65, 1))
+                _track(a, b, mid, (v - lo) / (hi - lo))
                 _hit(V.SIDE, (a - 5 * s, mid - 9 * s, b + 5 * s, mid + 9 * s), ("fx", key, lo, hi, a, b), True)
             _hit(V.SIDE, (x0, mid - 8 * s, x1, mid + 8 * s), ("fxreset", key))
         elif kind == "effect":
