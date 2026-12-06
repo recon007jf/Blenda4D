@@ -841,7 +841,7 @@ def begin(scene, first, last, keep, seq=None):
     prefs = bpy.context.preferences.view
     S.keep_display = prefs.render_display_type
     prefs.render_display_type = "NONE"                     # the render shows here, not in a window of Blender's
-    for h, fn in (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_end)):
+    for h, fn in (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_cancel)):
         hs = getattr(bpy.app.handlers, h)
         if fn not in hs:
             hs.append(fn)
@@ -882,6 +882,45 @@ def _on_end(*_a):
         S.queue.append(("end", 0, time.time(), None))
 
 
+@bpy.app.handlers.persistent
+def _on_cancel(*_a):
+    if S.rendering:
+        S.queue.append(("end", 0, time.time(), "cancel"))
+
+
+def _keep_result(seq):
+    """A render that wrote no file (Blender's F12, Shift+R, Ctrl+R, Render Selection, a script) is kept from Blender's
+    Render Result in this session's files, so every picture rendered goes into History (Joseph, Dec 5)."""
+    last = seq.frames[-1] if seq.frames else None
+    if last is not None and last.state == "done" and last.path:
+        return
+    img = bpy.data.images.get("Render Result")
+    if img is None:
+        return
+    scene = bpy.context.scene
+    r = scene.render
+    if last is None:                                       # the render began before the viewer was following it
+        last = Frame(scene.frame_current)
+        last.size = (r.resolution_x * r.resolution_percentage // 100, r.resolution_y * r.resolution_percentage // 100)
+        seq.frames.append(last)
+    ims, fmt = r.image_settings, r.image_settings.file_format
+    if r.is_movie_format:                                  # one picture: a movie format has no still to write
+        ims.file_format = "PNG"
+    path = os.path.join(seq.folder, "f%04d%s" % (last.number, r.file_extension))
+    try:
+        img.save_render(path, scene=scene)
+    except RuntimeError as e:
+        print("Blenda 4D: Render Viewer could not keep the render", e)
+    finally:
+        ims.file_format = fmt
+    if os.path.isfile(path):
+        last.path, last.state, last.saved = path, "done", False
+        last.seconds = time.time() - last.seconds if last.seconds else 0.0
+        S.goal = last.number                               # a still: nothing more to render later
+        if len(seq.frames) == 1:
+            seq.kept = False                               # a file of this session's, not the user's own
+
+
 def _drain():
     while S.queue:
         kind, number, now, paths = S.queue.pop(0)
@@ -905,6 +944,8 @@ def _drain():
             if OWN["on"]:
                 _own_want()
         elif kind == "end":
+            if paths != "cancel":
+                _keep_result(seq)
             _ended(seq)
             return None
     if S.rendering and S.live:
@@ -1238,6 +1279,9 @@ def _adopt():
         begin(scene, now, last, keep=True)            # Blender writes where the scene says: nothing is moved
     except Exception as e:
         print("Blenda 4D: Render Viewer could not follow the render", e)
+        return None
+    if not bpy.app.is_job_running("RENDER"):          # a script's render that held Blender until done: it has ended
+        S.queue.append(("end", 0, time.time(), None))
     return None
 
 
@@ -1276,7 +1320,7 @@ def register():
 def unregister():
     from . import viewer_ui
     viewer_ui.unregister()
-    for name, fn in HANDLERS + (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_end)):
+    for name, fn in HANDLERS + (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_cancel)):
         h = getattr(bpy.app.handlers, name)
         if fn in h:
             h.remove(fn)
