@@ -350,7 +350,10 @@ def _list(col, ob, which):
         split = line.split(factor=0.62, align=True)
         left, row = split.row(align=True), split.row(align=True)
         left.alignment = "LEFT"
-        if it.obj is None:
+        drawn = which == "field" and any([fn(left, row, ob, i, it) for fn in FIELD_ROWS])
+        if drawn:
+            pass
+        elif it.obj is None:
             left.label(text="(gone)", icon="ERROR")
         else:
             left.prop(it, "on", text="")
@@ -367,6 +370,12 @@ def _list(col, ob, which):
     col.separator()
     col.menu("BLENDA4D_MT_field_add" if which == "field" else "BLENDA4D_MT_fx_add",
              text="Add Field" if which == "field" else "Add Effector", icon="ADD")
+    for fn in FIELD_EXTRAS if which == "field" else ():
+        fn(col, ob)
+
+
+FIELD_ROWS = []      # fn(left, right, effector, index, entry) -> True when it drew the row's name (moclone_field_layers.py)
+FIELD_EXTRAS = []    # fn(layout, effector): more under the fields list
 
 
 def page_cloner_effectors(col, ob):
