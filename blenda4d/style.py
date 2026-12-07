@@ -181,6 +181,8 @@ def switch(layout, data, prop, text=None, **kw):
         sw.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)
         if layout.use_property_decorate:
             row.prop_decorator(data, prop)
+    elif text == "":                                 # no name (a list row's on/off): the switch alone, at its own
+        layout.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)    # width, so the row's name keeps its room
     else:                                            # a row of its own: the switch, then the name
         row = layout.row(align=True)
         row.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)
