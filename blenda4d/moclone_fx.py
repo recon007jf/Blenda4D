@@ -106,7 +106,7 @@ def signature(gen):
     return out
 
 
-GEN_SIG = []         # fn(generator) -> [str]: more of what shapes a Cloner's nodes (moclone_multishader.py)
+GEN_SIG = []         # fn(generator) -> [str]: more of what shapes a Cloner's nodes (moclone_multishader.py, moclone_cache.py)
 
 
 def _sig_one(i, ob, pad, depth=0):

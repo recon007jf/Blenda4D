@@ -29,6 +29,7 @@ CLONE_STEPS = []      # fn(nodes, links, o, n_children, geo) -> geo, after the e
 PICK_ATTRS = []       # point attributes (INT) holding the child for each Clones entry after Iterate and Random
 SHAPE_STEPS = []      # fn(nodes, links, o, shapes, pick) -> (shapes, pick): more shapes to clone, and which one each
                       # clone shows (moclone_multishader.py: one copy of each child per material)
+POINT_STEPS = []      # fn(nodes, links, o, geo) -> geo: the clone points after the effectors (moclone_cache.py: a Bake node)
 PLANES = [("XY", 0), ("ZY", 1), ("XZ", 2)]
 PER = [("Per Step", 0), ("End Point", 1)]
 STEP_MODES = [("Single Value", 0), ("Cumulative", 1)]
@@ -505,6 +506,8 @@ def build_cloner(nodes, links, o, kids, effect=None):
     geo = clone_points(nodes, links, o)
     if effect is not None:
         geo = effect(nodes, links, geo)
+    for step in POINT_STEPS:
+        geo = step(nodes, links, o, geo)
     shapes = []
     bare = clone_color_material()
     for child, rel in kids:
