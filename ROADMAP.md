@@ -6,10 +6,11 @@ own file under `blenda4d/` and plugs in through `kinds.py`, so most items touch 
 ## Next up
 1. **Cloning tools (MoClone)**, the rest (`moclone*.py`): the Cloner, Matrix, Fracture, Voronoi Fracture, MoText,
    MoExtrude, PolyFX, MoSpline, Tracer and MoInstance are in, with the first seven effectors plus Formula, Inheritance,
-   Push Apart, ReEffector, Sound, Spline, Volume and Group, nine fields, clone physics and the field tags.
-   Still to come: Blend and Sort clone modes (with Modify Clone); the field-layer stack (Time, Step, Delay, Decay,
-   Freeze, Remap, Curve...); Weight Paint and the Selection tool for clones; a MoClone Cache; a Multi Shader; more than
-   one of each field tag per object.
+   Push Apart, ReEffector, Sound, Spline, Volume and Group, nine fields, clone physics, the field tags, and the Blend
+   and Sort clone modes with Modify Clone on the effectors (`moclone_modify.py`).
+   Still to come: the field-layer stack (Time, Step, Delay, Decay, Freeze, Remap, Curve...); Weight Paint and the
+   Selection tool for clones; a MoClone Cache; a Multi Shader; more than one of each field tag per object; a random
+   Modify Clone per clone from the Random effector (today every effector moves the value by its strength alone).
 
 ## Timeline (`timeline.py`, `timeline_edit.py`, `timeline_pages.py`, `timeline_keys.py`)
 The transport row, the Dope Sheet and F-Curves above it, framing all, selected or current keys, the Key and Track
