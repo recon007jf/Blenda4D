@@ -4,15 +4,20 @@ What Blenda 4D does not do yet. Pick an item, read AGENTS.md, open a pull reques
 own file under `blenda4d/` and plugs in through `kinds.py`, so most items touch one file.
 
 ## Next up
-1. **Timeline**: the full animation workflow. A keyframe editor docked above the transport row, a curve editor, framing
-   all, selected or current keys, key pages (interpolation, tangents, what happens before and after the keys), and
-   jumping to or deleting keys from any setting. Today's timeline is the transport row only.
-2. **Cloning tools (MoClone)**, the rest (`moclone*.py`): the Cloner, Matrix, Fracture, Voronoi Fracture, MoText,
+1. **Cloning tools (MoClone)**, the rest (`moclone*.py`): the Cloner, Matrix, Fracture, Voronoi Fracture, MoText,
    MoExtrude, PolyFX, MoSpline, Tracer and MoInstance are in, with the first seven effectors plus Formula, Inheritance,
    Push Apart, ReEffector, Sound, Spline, Volume and Group, nine fields, clone physics and the field tags.
    Still to come: Blend and Sort clone modes (with Modify Clone); the field-layer stack (Time, Step, Delay, Decay,
    Freeze, Remap, Curve...); Weight Paint and the Selection tool for clones; a MoClone Cache; a Multi Shader; more than
    one of each field tag per object.
+
+## Timeline (`timeline.py`, `timeline_edit.py`, `timeline_pages.py`, `timeline_keys.py`)
+The transport row, the Dope Sheet and F-Curves above it, framing all, selected or current keys, the Key and Track
+pages, and the Keys section on any animated setting's right-click menu (previous / next key, show track, delete keys)
+are in. Still to come:
+- Shortcuts that jump to or delete a setting's keys while the mouse is over it, without opening the menu.
+- A UI test that clicks the Keys section's items: simulated arrow keys do not move through Blender's pop-up menus, so
+  `tools/tests/timeline_keys_ui.py` right-clicks the real field, then runs the items the menu builds for it.
 
 ## Splines (`splines.py`)
 - Our own point-editing tools (Blender's curve edit mode and Pen stand in today).
