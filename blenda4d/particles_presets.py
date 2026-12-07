@@ -20,8 +20,9 @@ LABEL = "Particle Effect"
 ICON = "PARTICLES"
 FOLDER = "Presets/Particles"
 FOLDERS = (FOLDER, "Presets/Smoke & Fire", "Presets/Liquids")   # a preset's "folder", else FOLDER
-OTHERS = ("fluid_presets",)                           # other preset modules shown with these: rows(), find(), place(),
-                                                      # PRESETS and FOLDER each (the dynamics session's smoke and fire)
+OTHERS = ("fluid_presets", "jet_fire_presets", "streak_presets", "fractal_presets", "nebula_presets")
+# Other preset modules shown with these: rows(), find(), place(), PRESETS and FOLDER each. A module not written yet is
+# skipped (the 1.0 extras: jet fire, light streaks, fractals, nebulae).
 
 
 def _others():
