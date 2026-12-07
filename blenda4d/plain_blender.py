@@ -67,8 +67,19 @@ def keep(*_a):
     return n
 
 
+def up_to_date():
+    """Generators and Volume Shapers are node trees Blenda rebuilds when what is under them changes (on the next
+    update). A file saved before that update (from a script, say) would keep the old tree, and plain Blender cannot
+    rebuild it: each is brought up to date first, as the next update would."""
+    from . import generators, volumes
+    for scene in bpy.data.scenes:
+        generators.sync(scene)
+        volumes.sync(scene)
+
+
 @bpy.app.handlers.persistent
 def _before_save(*_a):
+    up_to_date()
     keep()
 
 

@@ -128,8 +128,65 @@ def blocks():
     return sc
 
 
+def select(ob):
+    vl = bpy.context.view_layer
+    for o in vl.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    vl.objects.active = ob
+
+
+def one(kind):
+    return next(o for o in add(kind) if o.get("b4d_type") == kind)
+
+
+def scrubbed(sc):
+    """The frames played through before the save (in a script, nothing rebuilds the generator on the way: its saved
+    tree would be the one from before the change, measured in Blender 5.3)."""
+    for f in range(1, 61):
+        sc.frame_set(f)
+    bpy.context.evaluated_depsgraph_get()
+    sc.collection.objects.link(bpy.data.objects.new("Marker", None))
+    sc.frame_set(1)
+    return sc
+
+
+def spline_gen(kind):
+    """A Loft or Sweep over a moving circle, its second spline put under it afterwards (as a script would, saved
+    before Blenda's next update rebuilds the generator)."""
+    sc = fresh()
+    s = one("circle")
+    s.keyframe_insert("location", frame=1)
+    s.location = (0.5, 0.0, 0.5)
+    s.keyframe_insert("location", frame=60)
+    select(s)
+    gen = one(kind)
+    if s.parent is None:
+        s.parent = gen
+    s2 = one("rectangle" if kind == "sweep" else "circle")
+    s2.location, s2.scale = (0.0, 0.0, 1.5), ((0.2, 0.2, 0.2) if kind == "sweep" else (1.0, 1.0, 1.0))
+    s2.parent = gen
+    return scrubbed(sc)
+
+
+def volume_filter():
+    """A Volume Shaper over a turning cube and a Filter, both put under it afterwards."""
+    sc = fresh()
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.5))
+    base = bpy.context.object
+    base.keyframe_insert("rotation_euler", frame=1)
+    base.rotation_euler = (0.4, 0.3, 1.5)
+    base.keyframe_insert("rotation_euler", frame=60)
+    select(base)
+    filt = one("volfilter")
+    shaper = one("volshaper")
+    base.parent = filt.parent = shaper
+    return scrubbed(sc)
+
+
 SCENES = {"snow": lambda: preset("snow"), "fireworks": lambda: preset("fireworks"),
-          "tornado": lambda: preset("tornado"), "push": blocks}
+          "tornado": lambda: preset("tornado"), "push": blocks, "loft": lambda: spline_gen("loft"),
+          "sweep": lambda: spline_gen("sweep"), "volume_filter": volume_filter}
 
 
 def stage(sc, name):
@@ -210,6 +267,8 @@ def run(name):
     a = json.load(open(mine))
     b = plain(path, os.path.join(TMP, name + "_plain.json"), name + "_plain")
     made = sum(d.get("points", 0) + d.get("instances", 0) for d in a.get("60", {}).values())
+    if name in ("loft", "sweep", "volume_filter"):
+        made = sum(d.get("verts", 0) for d in a.get("60", {}).values())
     check(made > 0 or name == "push", f"{name}: Blenda makes something by frame 60 ({made})")
     bad = same(a, b)
     check(not bad, f"{name}: plays the same in plain Blender {bad[:4] if bad else ''}")
