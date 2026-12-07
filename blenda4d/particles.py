@@ -1715,6 +1715,7 @@ class BLENDA4D_OT_pt_bake(bpy.types.Operator):
         with context.temp_override(selected_objects=[g], selected_editable_objects=[g], active_object=g, object=g):
             if self.clear:
                 bpy.ops.object.simulation_nodes_cache_delete(selected=True)
+                _bodies_bake(context.scene, g, False)
                 g["b4d_baked"] = False
                 g["b4d_pt_sig"] = []
                 sync(context.scene)
@@ -1729,8 +1730,27 @@ class BLENDA4D_OT_pt_bake(bpy.types.Operator):
             g["b4d_baked"] = True
             g["b4d_baked_range"] = (context.scene.frame_start, context.scene.frame_end)
             g["b4d_baked_var"] = _variation_name(context.scene)
+            _bodies_bake(context.scene, g, True)        # (first: it plays the particles live, frame by frame)
             bpy.ops.object.simulation_nodes_cache_bake(how, selected=True)
         return {"FINISHED"}
+
+
+def _bodies_bake(scene, group, on):
+    """Bodies the particles push move by a push Blenda works out as the scene plays, which plain Blender cannot do:
+    baking the particles also bakes the Rigid Body World, so the file plays the same without Blenda. Clearing frees it."""
+    rbw = scene.rigidbody_world
+    if rbw is None or not group.get("b4d_push_bodies") or rbw.point_cache is None:
+        return
+    pc = rbw.point_cache
+    with bpy.context.temp_override(scene=scene, point_cache=pc):
+        if pc.is_baked:
+            bpy.ops.ptcache.free_bake()
+        if on:
+            pc.frame_start, pc.frame_end = scene.frame_start, scene.frame_end
+            frame = scene.frame_current
+            scene.frame_set(scene.frame_start)
+            bpy.ops.ptcache.bake(bake=True)
+            scene.frame_set(frame)
 
 
 def draw_sim_tab(layout, context):
@@ -1961,6 +1981,8 @@ def register():
         bpy.app.timers.register(_watch_shading, first_interval=1.0, persistent=True)
     from . import handles
     handles.outlines(outlines)
+    from . import plain_blender                         # saved scenes play the same in plain Blender (the kit's drivers)
+    plain_blender.register()
 
 
 @bpy.app.handlers.persistent
@@ -1983,6 +2005,8 @@ def unregister():
         bpy.app.handlers.frame_change_pre.remove(_follow_marks)
     if _carry_gravity in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_carry_gravity)
+    from . import plain_blender
+    plain_blender.unregister()
     if _handle is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_handle, "WINDOW")
         _handle = None
