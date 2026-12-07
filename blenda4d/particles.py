@@ -936,8 +936,14 @@ def _push_field(scene, body):
 
 @bpy.app.handlers.persistent
 def _push_bodies(scene, depsgraph=None):
-    """Before a frame is worked out: every pushed body's field gets last frame's push."""
-    if scene.rigidbody_world is None:
+    """Before a frame is worked out: every pushed body's field gets last frame's push. Not while a bake job steps the
+    frames on its own thread (asking for the evaluated scene there crashed Blender), nor once the bodies are baked:
+    their saved motion already holds the pushes."""
+    rbw = scene.rigidbody_world
+    if rbw is None or (rbw.point_cache is not None and rbw.point_cache.is_baked):
+        return
+    import threading
+    if threading.current_thread() is not threading.main_thread():
         return
     pushes = {}
     dg = bpy.context.evaluated_depsgraph_get()
@@ -1711,7 +1717,9 @@ class BLENDA4D_OT_pt_bake(bpy.types.Operator):
         mod = g.modifiers.get(MOD) if g is not None else None
         if mod is None:
             return {"CANCELLED"}
-        how = "EXEC_DEFAULT" if bpy.app.background else "INVOKE_DEFAULT"
+        # (in the window the bake runs as a job on its own thread; with pushed bodies that job crashed Blender, so it
+        # runs here, as the Rigid Body World's bake does)
+        how = "EXEC_DEFAULT" if bpy.app.background or g.get("b4d_push_bodies") else "INVOKE_DEFAULT"
         with context.temp_override(selected_objects=[g], selected_editable_objects=[g], active_object=g, object=g):
             if self.clear:
                 bpy.ops.object.simulation_nodes_cache_delete(selected=True)
