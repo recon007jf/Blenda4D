@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Utah teapot: Martin Newell's 1975 Bezier patches (public domain), in Jim Blinn's proportions.
 
 32 patches of 4 x 4 control points, Z up, in Newell's units (the body is 2 in radius, 3.15 tall, standing on Z = 0).

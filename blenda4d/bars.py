@@ -929,7 +929,7 @@ CREATE_GROUPS = (
                     ("Connect", "AUTOMERGE_OFF"), ("Symmetry", "MOD_MIRROR"), ("Instance", "OUTLINER_OB_GROUP_INSTANCE"),
                     ("Array", "MOD_ARRAY"), ("Remesh", "MOD_REMESH"), ("Reduce Polygons", "MOD_DECIM"),
                     ("Metaball", "META_BALL"))]),
-    ("volume", [(n, i, None, {}) for n, i in (("Volume Builder", "VOLUME_DATA"), ("Volume Mesher", "MOD_VOLUME_TO_MESH"))]),
+    ("volume", [(n, i, None, {}) for n, i in (("Mesh to Volume", "VOLUME_DATA"), ("Volume to Mesh", "MOD_VOLUME_TO_MESH"))]),
     ("moclone", [(n, i, None, {}) for n, i in (("Cloner", "MOD_ARRAY"), ("Matrix", "LIGHTPROBE_VOLUME"), ("Fracture", "MOD_EXPLODE"),
                  ("Voronoi Fracture", "MOD_EXPLODE"), ("Tracer", "CURVE_PATH"))]),
     None,
@@ -1071,7 +1071,7 @@ def _nav_at(context, event):
 
 
 class BLENDA4D_OT_view_nav(bpy.types.Operator):
-    """The viewport's Move, Zoom and Rotate icons, as in C4D: press on the icon and drag to move the view."""
+    """The viewport's Move, Zoom and Rotate icons: press on the icon and drag to move the view."""
     bl_idname = "blenda4d.view_nav"
     bl_label = "Navigate"
     bl_options = {"INTERNAL"}

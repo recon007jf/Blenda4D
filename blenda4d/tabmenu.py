@@ -208,7 +208,7 @@ class BLENDA4D_MT_view_grip(bpy.types.Menu):
 
 
 class BLENDA4D_OT_view_window(bpy.types.Operator):
-    """A 3D view in a window of its own, as Cinema 4D's New View Panel: place it anywhere, on another screen too"""
+    """A 3D view in a window of its own: place it anywhere, on another screen too"""
     bl_idname = "blenda4d.view_window"
     bl_label = "New View Window"
 

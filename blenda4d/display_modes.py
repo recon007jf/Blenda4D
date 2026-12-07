@@ -161,7 +161,7 @@ def toggle(sp, key):
 class BLENDA4D_OT_display(bpy.types.Operator):
     bl_idname = "blenda4d.display"
     bl_label = "Display"
-    bl_description = "How the viewport draws the scene, as in C4D's Display menu"
+    bl_description = "How the viewport draws the scene: shaded, wireframe, lines or boxes"
     mode: bpy.props.StringProperty()
 
     @classmethod

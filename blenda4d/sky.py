@@ -551,7 +551,7 @@ class BLENDA4D_OT_sky_from_file(bpy.types.Operator):
 
 
 class BLENDA4D_FH_sky_drop(bpy.types.FileHandler):
-    """An .hdr or .exr dragged onto the 3D view or the Object Manager becomes the scene's Sky, as in C4D"""
+    """An .hdr or .exr dragged onto the 3D view or the Object Manager becomes the scene's Sky"""
     bl_idname = "BLENDA4D_FH_sky_drop"
     bl_label = "Use as Sky"
     bl_import_operator = "blenda4d.sky_from_file"

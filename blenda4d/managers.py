@@ -1440,7 +1440,7 @@ def looking_through(context, ob):
 
 
 class BLENDA4D_OT_om_tool(bpy.types.Operator):
-    """Pick a viewport tool from a manager (E, R, T as in C4D); the viewports redraw so its handles show at once"""
+    """Pick a viewport tool from a manager (E Move, R Rotate, T Scale); the viewports redraw so its handles show at once"""
     bl_idname = "blenda4d.om_tool"
     bl_label = "Set Tool"
     bl_options = {"INTERNAL"}
@@ -2221,12 +2221,13 @@ classes += (BLENDA4D_OT_om_dot,)
 
 
 class BLENDA4D_OT_drag_copy(bpy.types.Operator):
-    """C4D's Move tool: Ctrl/Cmd-drag duplicates. Armed while Ctrl or Cmd is held over the viewport (a window-level
+    """The Move tool: Ctrl/Cmd-drag duplicates. Armed while Ctrl or Cmd is held over the viewport (a window-level
     watcher hears the press before the move gizmo does): at the press the selection is copied, with everything under
     it, and Blender's own move then carries the copy. A press that moved nothing (a plain Ctrl/Cmd-click) removes the
     copy again."""
     bl_idname = "blenda4d.drag_copy"
     bl_label = "Drag a Copy"
+    bl_description = "Ctrl/Cmd-drag with the Move tool to drag out a copy of the selection"
     bl_options = {"INTERNAL"}
 
     @staticmethod

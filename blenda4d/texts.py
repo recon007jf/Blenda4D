@@ -131,7 +131,7 @@ def register():
                                            set=_height_set, description="Height of the letters (Blender: Size)")
     O = bpy.types.Object
     O.b4d_spline_interp = bpy.props.EnumProperty(name="Interpolation", update=_spline_changed, default="ADAPTIVE",
-        description="How many points the letters' outlines get inside an Extrude (C4D Spline Interpolation)",
+        description="How many points the letters' outlines get inside an Extrude",
         items=[("NONE", "None", "The corner points only", 0), ("NATURAL", "Natural", "Blender's own steps", 1),
                ("UNIFORM", "Uniform", "Points spread evenly along each outline: smooth under a Bend deformer", 2),
                ("ADAPTIVE", "Adaptive", "More points where the outline bends", 3),

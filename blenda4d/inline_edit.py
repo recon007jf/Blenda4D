@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Renaming in place: a name turns into a text field right where it is (Blenda never renames through a pop-up).
 
 An edit is a dict {"text", "cursor", "anchor", ...}: the text is selected from anchor to cursor. Typing, pasting,

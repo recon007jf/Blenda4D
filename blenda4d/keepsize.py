@@ -435,9 +435,10 @@ def _create_column(win):
 
 
 class BLENDA4D_OT_strip_edge(bpy.types.Operator):
-    """The create column's left edge, as in C4D: the column keeps its width and moves with the managers' edge, so the
+    """The create column's left edge: the column keeps its width and moves with the managers' edge, so the
     viewport on one side and the managers on the other give and take. Pressed anywhere else, the click goes on."""
     bl_idname = "blenda4d.strip_edge"
+    bl_description = "Drag to move the create column; it keeps its width while the viewport and the managers give and take"
     bl_label = "Move the Create Column"
     bl_options = {"INTERNAL"}
 

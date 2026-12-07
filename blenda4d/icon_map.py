@@ -65,7 +65,7 @@ LIGHT = {"POINT": "light", "SPOT": "l_spot", "AREA": "l_area", "SUN": "l_sun"}
 LABEL = {
     "Null": "null", "Bezier Curve": "spline", "Circle": "s_circle", "NURBS Curve": "s_nurbs_curve",
     "NURBS Circle": "s_nurbs_circle", "Path": "s_path", "Text": "text", "MoText": "m_motext",
-    "Volume Builder": "volume", "Volume Mesher": "v_mesher", "Background": "env_background", "Camera": "camera",
+    "Mesh to Volume": "volume", "Volume to Mesh": "v_mesher", "Background": "env_background", "Camera": "camera",
     "Area Light": "l_area", "Point Light": "light", "Spot Light": "l_spot", "Sun Light": "l_sun", "Sky": "environment",
     "Floor": "env_floor", "Cloner": "mograph",
 }

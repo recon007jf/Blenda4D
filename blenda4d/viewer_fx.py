@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Render Viewer's Color tab: color correction on finished renders, a still or a whole sequence, and a few lens
 effects on top.
 

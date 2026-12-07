@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Drag an object from the Object Manager into an object field of the Attribute Manager (a Spline Emitter's Spline, a
 # Cloner's object, a Follow Spline's path...): the field takes it, as in C4D. Any field that holds one object works,
 # ours and Blender's own, because the field is found by Blender's own hover lookup, not by a list of our settings.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # A Blenda scene plays the same in plain Blender, without the add-on.
 # Blenda's settings reach Blender's nodes, materials and objects through drivers whose targets are the add-on's own
 # properties (b4d_pe_rate, ...). Without the add-on those properties do not exist, so the drivers fail and read 0:
