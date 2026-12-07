@@ -1,0 +1,279 @@
+# Headless test of the Jet Fire presets (jet_fire_presets.py): each comes in from the Asset Browser's presets, every
+# control on its page changes the plume, Throttle 0 shows nothing, it flickers on its own as frames go by, it renders in
+# EEVEE and Cycles, and the saved file has no drivers or scripts.
+#   BLENDER_USER_CONFIG=<scratch> C4DKIT_NO_SESSION=1 Blender -b --factory-startup --python tools/tests/jet_fire_engine.py
+# B4D_OUT=<folder>: where the renders and the saved .blend go (else a temporary folder).
+# B4D_THUMBS=1: also render blenda4d/presets/<id>.png (256 x 256) for the Asset Browser.
+import math
+import os
+import sys
+import tempfile
+
+import bpy
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+import blenda4d  # noqa: E402
+from blenda4d import jet_fire_presets as jf  # noqa: E402
+from blenda4d import particles_presets as pp  # noqa: E402
+
+OUT = os.environ.get("B4D_OUT") or tempfile.mkdtemp(prefix="b4d_jetfire_")
+os.makedirs(OUT, exist_ok=True)
+FAIL = []
+
+
+def check(cond, what):
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    if not cond:
+        FAIL.append(what)
+
+
+def fresh():
+    bpy.ops.wm.read_homefile(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.fps = 24
+    sc.frame_start, sc.frame_end = 1, 96
+    return sc
+
+
+def stats(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = ob.evaluated_get(dg).to_mesh()
+    n = len(me.vertices)
+    if not n:
+        ob.evaluated_get(dg).to_mesh_clear()
+        return 0, 0.0, 0.0, set()
+    zs = [v.co.z for v in me.vertices]
+    rs = [math.hypot(v.co.x, v.co.y) for v in me.vertices]
+    names = {a.name for a in me.attributes}
+    ob.evaluated_get(dg).to_mesh_clear()
+    return n, -min(zs), max(rs), names
+
+
+def stage(sc, ob, engine, path, size=320, samples=16, thumb=False, view="side"):
+    """A dark stage: a camera three quarters from behind the nozzle, glare in the compositor."""
+    cam = bpy.data.objects.get("JF Cam")
+    if cam is None:
+        cam = bpy.data.objects.new("JF Cam", bpy.data.cameras.new("JF Cam"))
+        sc.collection.objects.link(cam)
+    sc.camera = cam
+    # aim at the middle of the plume, from the side and a little behind
+    bpy.context.view_layer.update()
+    L = jf.get(ob, "Length")
+    mw = ob.matrix_world
+    from mathutils import Vector
+    mid = mw @ Vector((0, 0, -L * 0.47))
+    nozzle = mw @ Vector((0, 0, 0))
+    axis = (mid - nozzle).normalized()
+    side = axis.cross(Vector((0, 0, 1)))
+    if side.length < 0.1:
+        side = Vector((1, 0, 0))
+    side.normalize()
+    if view == "rear":                                # from behind the flame's end, looking up it
+        eye = nozzle + axis * (L * 1.45) + side * (L * 0.3) + Vector((0, 0, L * 0.1))
+    else:
+        eye = mid + side * (L * (1.02 if thumb else 1.3)) - axis * (L * 0.12) + Vector((0, 0, L * 0.12))
+    cam.location = eye
+    cam.rotation_euler = (mid - eye).to_track_quat("-Z", "Y").to_euler()
+    cam.data.lens = 32
+    w = sc.world or bpy.data.worlds.new("JF World")
+    sc.world = w
+    w.use_nodes = True
+    bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
+    bg.inputs["Color"].default_value = (0.004, 0.005, 0.008, 1)
+    r = sc.render
+    r.engine = engine
+    r.resolution_x = r.resolution_y = size
+    r.resolution_percentage = 100
+    r.filepath = path
+    r.image_settings.file_format = "PNG"
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Punchy" if thumb else "None"
+    if engine == "CYCLES":
+        sc.cycles.samples = samples
+        sc.cycles.device = "CPU"
+    else:
+        sc.eevee.taa_render_samples = samples
+    _glare(sc)
+    bpy.ops.render.render(write_still=True)
+
+
+def _glare(sc):
+    try:
+        sc.use_nodes = True
+        tree = sc.node_tree
+    except AttributeError:
+        tree = None
+    if tree is None:                                  # Blender 5: the compositor is a node group
+        tree = bpy.data.node_groups.get("JF Comp") or bpy.data.node_groups.new("JF Comp", "CompositorNodeTree")
+        sc.compositing_node_group = tree
+        if not tree.interface.items_tree:
+            tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    tree.nodes.clear()
+    rl = tree.nodes.new("CompositorNodeRLayers")
+    gl = tree.nodes.new("CompositorNodeGlare")
+    for k, v in (("glare_type", "BLOOM"), ("quality", "HIGH")):
+        try:
+            setattr(gl, k, v)
+        except (AttributeError, TypeError):
+            pass
+    for name, v in (("Type", "Bloom"), ("Strength", 0.5), ("Size", 0.45), ("Threshold", 1.0)):
+        s = gl.inputs.get(name)
+        if s is not None:
+            try:
+                s.default_value = v
+            except (TypeError, ValueError):
+                pass
+    tree.links.new(rl.outputs["Image"], gl.inputs["Image"])
+    out = next((n for n in tree.nodes if n.bl_idname == "NodeGroupOutput"), None) or tree.nodes.new("NodeGroupOutput")
+    tree.links.new(gl.outputs["Image"], out.inputs[0])
+
+
+def main():
+    blenda4d.register()
+    try:
+        jf.register()
+    except Exception as ex:                           # (already registered through the presets)
+        print("register:", ex)
+    sc = fresh()
+    names = [r["name"] for r in pp.rows()]
+    for pid, p in jf.PRESETS.items():
+        check(p["name"] in names, f"{p['name']} is listed with the presets")
+        check(pp.find(p["name"])["catalog"] == jf.FOLDER, f"{p['name']} is in {jf.FOLDER}")
+    check(jf.FOLDER in pp.folders(), "the Jet Fire folder is in the Asset Browser's folders")
+
+    a = pp.find("Afterburner")
+    ob = pp.place(bpy.context, a, location=(0, 0, 0))
+    check(ob is not None and ob.get("b4d_type") == jf.KIND, "the drop makes a Jet Fire object")
+    check(bpy.context.view_layer.objects.active == ob, "it is selected")
+    from blenda4d import kinds
+    check(kinds.kind_of(ob) == jf.KIND and "JET" in kinds.KINDS[jf.KIND]["pages"], "it has its Jet Fire page")
+    base = stats(ob)
+    check(base[0] > 500, f"it has a plume ({base[0]} points)")
+    for n in ("jf_color", "jf_glow", "jf_edge", "jf_mask", "jf_t", "jf_flow"):
+        check(n in base[3], f"the material's {n} is on it")
+
+    # every control changes something
+    def changed(name, value, test):
+        old = jf.get(ob, name)
+        jf.set_value(ob, name, value)
+        after = stats(ob)
+        jf.set_value(ob, name, old)
+        check(test(after), f"{name} -> {value} changes the plume ({base[:3]} -> {after[:3]})")
+
+    sc.frame_set(1)
+    base = stats(ob)
+    changed("Length", 8.0, lambda s: s[1] > base[1] * 1.6)
+    changed("Width", 1.0, lambda s: s[2] > base[2] * 1.6)
+    changed("Throttle", 0.5, lambda s: s[1] < base[1] * 0.9)
+    changed("Throttle", 0.0, lambda s: s[0] == 0)
+    changed("Diamonds", 0, lambda s: s[0] < base[0])
+    changed("Diamonds", 9, lambda s: s[0] > base[0])
+    changed("Shape", "Rocket", lambda s: s[2] > base[2] * 1.2)
+
+    def attr_mean(name, comp=None):
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = ob.evaluated_get(dg).to_mesh()
+        at = me.attributes[name]
+        vals = [(d.color[comp] if comp is not None else d.value) for d in at.data] if comp is not None or \
+            at.data_type == "FLOAT" else [d.vector.z for d in at.data]
+        ob.evaluated_get(dg).to_mesh_clear()
+        return sum(vals) / len(vals)
+
+    for name, value, attr, comp in (("Core Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
+                                    ("Outer Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
+                                    ("Diamond Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
+                                    ("Brightness", 3.0, "jf_glow", None)):
+        old = jf.get(ob, name)
+        old = tuple(old) if hasattr(old, "__len__") else old
+        before = attr_mean(attr, comp)
+        jf.set_value(ob, name, value)
+        after = attr_mean(attr, comp)
+        jf.set_value(ob, name, old)
+        check(after > before * 1.05, f"{name} changes the plume's {attr} ({before:.3f} -> {after:.3f})")
+
+    # it flickers and flows on its own as frames go by
+    sc.frame_set(1)
+    l1, g1, f1 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_flow")
+    sc.frame_set(13)
+    l2, g2, f2 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_flow")
+    check(abs(l1 - l2) > 1e-3 or abs(g1 - g2) > 1e-3, f"Pulse: it flickers ({l1:.3f}/{g1:.3f} -> {l2:.3f}/{g2:.3f})")
+    check(f2 - f1 > 1.0, f"Flow Speed: the texture streams along ({f1:.2f} -> {f2:.2f})")
+    jf.set_value(ob, "Pulse Amount", 0.0)
+    jf.set_value(ob, "Flow Speed", 0.0)
+    sc.frame_set(1)
+    l1 = stats(ob)[1]
+    sc.frame_set(13)
+    check(abs(stats(ob)[1] - l1) < 1e-4, "Pulse Amount 0 holds it steady")
+    jf.set_value(ob, "Pulse Amount", 0.12)
+    jf.set_value(ob, "Flow Speed", 14.0)
+
+    # Throttle keyframed: off at 1, full at 24
+    owner, attr = jf.slot(jf.modifier(ob), "Throttle")
+    jf.set_value(ob, "Throttle", 0.0)
+    owner.keyframe_insert(attr, frame=1)
+    jf.set_value(ob, "Throttle", 1.0)
+    owner.keyframe_insert(attr, frame=24)
+    sc.frame_set(1)
+    off = stats(ob)[0]
+    sc.frame_set(24)
+    on = stats(ob)[0]
+    check(off == 0 and on > 500, f"a keyframed Throttle lights it up ({off} -> {on} points)")
+    check(ob.animation_data is not None and not ob.animation_data.drivers, "keys, and no drivers")
+
+    # dropped on a model: it goes on it and moves with it
+    bpy.ops.mesh.primitive_cube_add(location=(5, 0, 2))
+    cube = bpy.context.active_object
+    r = pp.place(bpy.context, pp.find("Rocket Plume"), location=(5, 0, 1), target=cube)
+    check(r.parent == cube, "dropped on a model, it rides along with it")
+    bpy.context.view_layer.update()
+    check((r.matrix_world.translation - cube.matrix_world.translation).length < 1.5, "at the drop point")
+
+    # each preset renders, in EEVEE and Cycles
+    for pid in jf.PRESETS:
+        sc = fresh()
+        o = jf.make(bpy.context, pid, location=(0, 0, 0))
+        sc.frame_set(12)
+        for eng in ("BLENDER_EEVEE", "CYCLES"):
+            path = os.path.join(OUT, f"{pid}_{eng.lower()}.png")
+            stage(sc, o, eng, path, size=320, samples=16 if eng == "CYCLES" else 32)
+            img = bpy.data.images.load(path)
+            px = list(img.pixels)
+            lum = [px[i] + px[i + 1] + px[i + 2] for i in range(0, len(px), 4)]
+            bright = sum(1 for v in lum if v > 0.6) / len(lum)
+            check(bright > 0.01, f"{pid} renders in {eng} ({bright * 100:.1f}% of the picture glows)")
+            bpy.data.images.remove(img)
+        if os.environ.get("B4D_THUMBS"):
+            stage(sc, o, "BLENDER_EEVEE", os.path.join(jf.PREVIEWS, pid + ".png"), size=256, samples=64, thumb=True)
+
+    # the file it saves: no drivers, no scripts; frame 1 off, frame 24 on (for the plain-Blender check)
+    sc = fresh()
+    o = jf.make(bpy.context, "jet_afterburner", location=(0, 0, 0))
+    owner, attr = jf.slot(jf.modifier(o), "Throttle")
+    jf.set_value(o, "Throttle", 0.0)
+    owner.keyframe_insert(attr, frame=1)
+    jf.set_value(o, "Throttle", 1.0)
+    owner.keyframe_insert(attr, frame=24)
+    sc.frame_set(12)
+    check(not any(x.animation_data and x.animation_data.drivers for x in bpy.data.objects), "no drivers")
+    check(not bpy.data.texts, "no scripts")
+    rec = {}
+    for f in (1, 12, 24, 40):
+        sc.frame_set(f)
+        rec[f] = stats(o)[:3]
+    blend = os.path.join(OUT, "jet_fire_saved.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True)
+    with open(os.path.join(OUT, "jet_fire_saved.txt"), "w") as fh:
+        fh.write(repr(rec))
+    print("saved", blend, rec)
+
+    print("JET FIRE:", "FAILED " + "; ".join(FAIL) if FAIL else "all passed", flush=True)
+
+
+try:
+    main()
+except Exception:
+    import traceback
+    traceback.print_exc()
+    FAIL.append("crashed")
+sys.exit(1 if FAIL else 0)
