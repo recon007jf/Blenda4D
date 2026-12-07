@@ -42,12 +42,12 @@ def stats(ob):
     n = len(me.vertices)
     if not n:
         ob.evaluated_get(dg).to_mesh_clear()
-        return 0, 0.0, 0.0, set()
+        return 0, 0.0, 0.0, set(), 0.0
     zs = [v.co.z for v in me.vertices]
     rs = [math.hypot(v.co.x, v.co.y) for v in me.vertices]
     names = {a.name for a in me.attributes}
     ob.evaluated_get(dg).to_mesh_clear()
-    return n, -min(zs), max(rs), names
+    return n, -min(zs), max(rs), names, -sum(zs) / n          # last: how far down the plume its points sit on average
 
 
 def stage(sc, ob, engine, path, size=320, samples=16, thumb=False, view="side"):
@@ -62,7 +62,7 @@ def stage(sc, ob, engine, path, size=320, samples=16, thumb=False, view="side"):
     L = jf.get(ob, "Length")
     mw = ob.matrix_world
     from mathutils import Vector
-    mid = mw @ Vector((0, 0, -L * 0.47))
+    mid = mw @ Vector((0, 0, -L * (0.3 if thumb else 0.47)))   # (the glow fades well before its full length)
     nozzle = mw @ Vector((0, 0, 0))
     axis = (mid - nozzle).normalized()
     side = axis.cross(Vector((0, 0, 1)))
@@ -72,7 +72,7 @@ def stage(sc, ob, engine, path, size=320, samples=16, thumb=False, view="side"):
     if view == "rear":                                # from behind the flame's end, looking up it
         eye = nozzle + axis * (L * 1.45) + side * (L * 0.3) + Vector((0, 0, L * 0.1))
     else:
-        eye = mid + side * (L * (1.02 if thumb else 1.3)) - axis * (L * 0.12) + Vector((0, 0, L * 0.12))
+        eye = mid + side * (L * (0.9 if thumb else 1.3)) - axis * (L * 0.12) + Vector((0, 0, L * 0.12))
     cam.location = eye
     cam.rotation_euler = (mid - eye).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = 32
@@ -150,10 +150,10 @@ def main():
     check(kinds.kind_of(ob) == jf.KIND and "JET" in kinds.KINDS[jf.KIND]["pages"], "it has its Jet Fire page")
     base = stats(ob)
     check(base[0] > 500, f"it has a plume ({base[0]} points)")
-    for n in ("jf_color", "jf_glow", "jf_edge", "jf_mask", "jf_t", "jf_flow"):
-        check(n in base[3], f"the material's {n} is on it")
+    for n in ("jf_ring", "jf_v", "jf_mask", "jf_throttle", "jf_frame", "jf_time", "jf_glow"):
+        check(n in base[3], f"what the materials read, {n}, is on it")
 
-    # every control changes something
+    # every size control changes the shape
     def changed(name, value, test):
         old = jf.get(ob, name)
         jf.set_value(ob, name, value)
@@ -163,50 +163,67 @@ def main():
 
     sc.frame_set(1)
     base = stats(ob)
-    changed("Length", 8.0, lambda s: s[1] > base[1] * 1.6)
+    changed("Length", 12.0, lambda s: s[1] > base[1] * 1.6)
     changed("Width", 1.0, lambda s: s[2] > base[2] * 1.6)
     changed("Throttle", 0.5, lambda s: s[1] < base[1] * 0.9)
     changed("Throttle", 0.0, lambda s: s[0] == 0)
     changed("Diamonds", 0, lambda s: s[0] < base[0])
     changed("Diamonds", 9, lambda s: s[0] > base[0])
     changed("Shape", "Rocket", lambda s: s[2] > base[2] * 1.2)
+    changed("Outer Size", 2.0, lambda s: s[2] > base[2] * 1.6)
+    changed("Core Length", 1.0, lambda s: s[0] == base[0] and s[4] < base[4] * 0.98)
+    for name in ("Core Size", "Diamond Size", "Rear Size", "Nozzle Size"):
+        changed(name, 3.0, lambda s: s[2] > base[2] * 1.05 or s[1] > base[1] * 1.01)
 
-    def attr_mean(name, comp=None):
+    # each element: its own material, its Element node, its texture nodes
+    for key, label, mat_input, texture, _sizes in jf.ELEMENTS:
+        m = jf.element_material(ob, key)
+        el = m.node_tree.nodes.get("Element") if m else None
+        check(el is not None and all(n in el.inputs for n, *_ in jf.ELEMENT_INPUTS), f"{label}: its Element node")
+        for node_name, _sw in jf.TEXTURES[texture]:
+            check(m.node_tree.nodes.get(node_name) is not None, f"{label}: its {node_name} node")
+
+    # the master pulse and the time the textures turn with
+    def attr_mean(name):
         dg = bpy.context.evaluated_depsgraph_get()
         me = ob.evaluated_get(dg).to_mesh()
-        at = me.attributes[name]
-        vals = [(d.color[comp] if comp is not None else d.value) for d in at.data] if comp is not None or \
-            at.data_type == "FLOAT" else [d.vector.z for d in at.data]
+        vals = [d.value for d in me.attributes[name].data]
         ob.evaluated_get(dg).to_mesh_clear()
         return sum(vals) / len(vals)
 
-    for name, value, attr, comp in (("Core Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
-                                    ("Outer Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
-                                    ("Diamond Color", (0.0, 1.0, 0.0, 1.0), "jf_color", 1),
-                                    ("Brightness", 3.0, "jf_glow", None)):
-        old = jf.get(ob, name)
-        old = tuple(old) if hasattr(old, "__len__") else old
-        before = attr_mean(attr, comp)
-        jf.set_value(ob, name, value)
-        after = attr_mean(attr, comp)
-        jf.set_value(ob, name, old)
-        check(after > before * 1.05, f"{name} changes the plume's {attr} ({before:.3f} -> {after:.3f})")
-
-    # it flickers and flows on its own as frames go by
     sc.frame_set(1)
-    l1, g1, f1 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_flow")
+    l1, g1, t1 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_time")
     sc.frame_set(13)
-    l2, g2, f2 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_flow")
-    check(abs(l1 - l2) > 1e-3 or abs(g1 - g2) > 1e-3, f"Pulse: it flickers ({l1:.3f}/{g1:.3f} -> {l2:.3f}/{g2:.3f})")
-    check(f2 - f1 > 1.0, f"Flow Speed: the texture streams along ({f1:.2f} -> {f2:.2f})")
+    l2, g2, t2 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_time")
+    check(abs(l1 - l2) > 1e-3 or abs(g1 - g2) > 1e-3, f"Pulse: it surges ({l1:.3f}/{g1:.3f} -> {l2:.3f}/{g2:.3f})")
+    check(abs(t2 - t1 - 0.5) < 1e-3, f"the textures' time runs with the scene ({t1:.2f} -> {t2:.2f})")
+    old = jf.get(ob, "Pulse Amount")
     jf.set_value(ob, "Pulse Amount", 0.0)
-    jf.set_value(ob, "Flow Speed", 0.0)
     sc.frame_set(1)
     l1 = stats(ob)[1]
     sc.frame_set(13)
     check(abs(stats(ob)[1] - l1) < 1e-4, "Pulse Amount 0 holds it steady")
-    jf.set_value(ob, "Pulse Amount", 0.12)
-    jf.set_value(ob, "Flow Speed", 14.0)
+    jf.set_value(ob, "Pulse Amount", old)
+
+    # the light: a plain-expression driver (no Python), off at throttle 0, on at 1
+    lo = jf.light_of(ob)
+    check(lo is not None and lo.type == "LIGHT", "it has its light")
+    fc = lo.data.animation_data.drivers[0] if lo and lo.data.animation_data else None
+    check(fc is not None and fc.driver.is_simple_expression and fc.driver.is_valid,
+          "the light's driver is a plain expression (no Python)")
+    jf.set_value(ob, "Throttle", 0.0)
+    sc.frame_set(5)
+    e0 = lo.data.energy
+    jf.set_value(ob, "Throttle", 1.0)
+    sc.frame_set(6)
+    e1 = lo.data.energy
+    check(e0 < 1e-3 and e1 > 10, f"the light follows the throttle ({e0:.1f} W -> {e1:.1f} W)")
+    lo["b4d_jf_on"] = False
+    lo.update_tag()
+    sc.frame_set(8)
+    sc.frame_set(7)
+    check(lo.data.energy < 1e-3, "the light's On switches it off")
+    lo["b4d_jf_on"] = True
 
     # Throttle keyframed: off at 1, full at 24
     owner, attr = jf.slot(jf.modifier(ob), "Throttle")
@@ -219,7 +236,7 @@ def main():
     sc.frame_set(24)
     on = stats(ob)[0]
     check(off == 0 and on > 500, f"a keyframed Throttle lights it up ({off} -> {on} points)")
-    check(ob.animation_data is not None and not ob.animation_data.drivers, "keys, and no drivers")
+    check(ob.animation_data is not None and not ob.animation_data.drivers, "keys, and no drivers on it")
 
     # dropped on a model: it goes on it and moves with it
     bpy.ops.mesh.primitive_cube_add(location=(5, 0, 2))
@@ -255,7 +272,9 @@ def main():
     jf.set_value(o, "Throttle", 1.0)
     owner.keyframe_insert(attr, frame=24)
     sc.frame_set(12)
-    check(not any(x.animation_data and x.animation_data.drivers for x in bpy.data.objects), "no drivers")
+    drv = [fc.driver for x in list(bpy.data.objects) + list(bpy.data.lights) if x.animation_data
+           for fc in x.animation_data.drivers]
+    check(all(d.type == "SCRIPTED" and d.is_simple_expression for d in drv), f"only plain-expression drivers ({len(drv)})")
     check(not bpy.data.texts, "no scripts")
     rec = {}
     for f in (1, 12, 24, 40):

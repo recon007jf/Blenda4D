@@ -179,6 +179,26 @@ def check_typed():
     check(abs(v - 0.3) < 1e-4, f"Throttle typed into on the page: {v:.3f}")
 
 
+def maximise():
+    """The Attribute Manager full window, so the whole page shows at once; again, and it goes back."""
+    scr = win().screen
+    full = state["full"] = not state.get("full")
+    a = area("ATTRIBUTES") if full else max(scr.areas, key=lambda a: a.width * a.height)
+    r = next(r for r in a.regions if r.type == "WINDOW")
+    with bpy.context.temp_override(window=win(), area=a, region=r):
+        bpy.ops.screen.screen_full_area()
+    redraw()
+
+
+def page_scroll(n):
+    a = next(a for a in win().screen.areas if a.width > 1000)
+    r = next(r for r in a.regions if r.type == "WINDOW")
+    x, y = a.x + a.width // 2, a.y + a.height // 2
+    ev("MOUSEMOVE", "NOTHING", x, y)
+    for _ in range(n):
+        ev("WHEELDOWNMOUSE", "PRESS", x, y)
+
+
 def modern():
     from blenda4d import style
     style.choose("MODERN")
@@ -203,6 +223,7 @@ PLAN += [lambda: shot("jf_drag_mid"), drag_end, lambda: None, report, am_page, f
 PLAN += [lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_rendered_sel")]
 PLAN += [unselect] + W + [lambda: shot("jf_rendered_unsel"), lambda: shading("SOLID")] + W + [lambda: shot("jf_solid_unsel")]
 PLAN += [reselect] + W + [type_in] + W + [type_value] + W + [check_typed, lambda: shot("jf_typed")]
-PLAN += [modern] + W * 2 + [lambda: shot("jf_modern_page"), lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_modern_rendered")]
+PLAN += [modern] + W * 2 + [lambda: shot("jf_modern_page"), maximise] + W * 2 + [lambda: shot("jf_modern_page_full")]
+PLAN += [lambda: page_scroll(12)] + W + [lambda: shot("jf_modern_page_full2"), maximise] + W + [lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_modern_rendered")]
 PLAN += [unselect] + W + [lambda: shot("jf_modern_unsel"), classic, done]
 PLAN += [last]
