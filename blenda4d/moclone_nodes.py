@@ -27,6 +27,8 @@ MODES = [("Object", 0), ("Linear", 1), ("Radial", 2), ("Grid", 3), ("Honeycomb",
 CLONES = [("Iterate", 0), ("Random", 1)]          # Blend and Sort are added by moclone_modify.py
 CLONE_STEPS = []      # fn(nodes, links, o, n_children, geo) -> geo, after the effectors and before the clones are made
 PICK_ATTRS = []       # point attributes (INT) holding the child for each Clones entry after Iterate and Random
+SHAPE_STEPS = []      # fn(nodes, links, o, shapes, pick) -> (shapes, pick): more shapes to clone, and which one each
+                      # clone shows (moclone_multishader.py: one copy of each child per material)
 PLANES = [("XY", 0), ("ZY", 1), ("XZ", 2)]
 PER = [("Per Step", 0), ("End Point", 1)]
 STEP_MODES = [("Single Value", 0), ("Cumulative", 1)]
@@ -522,15 +524,18 @@ def build_cloner(nodes, links, o, kids, effect=None):
         shapes.append(shape)
     if not shapes:
         return nodes.new("GeometryNodeJoinGeometry").outputs[0]
+    for step in CLONE_STEPS:                                     # the children's count, before any copies
+        geo = step(nodes, links, o, len(shapes), geo)
+    pick = _pick(nodes, links, o, len(shapes), geo)
+    for step in SHAPE_STEPS:
+        shapes, pick = step(nodes, links, o, shapes, pick)
     g2i = nodes.new("GeometryNodeGeometryToInstance")
     for g in reversed(shapes):                                   # the socket keeps the last link first
         links.new(g, g2i.inputs[0])
-    for step in CLONE_STEPS:
-        geo = step(nodes, links, o, len(shapes), geo)
     inst = nodes.new("GeometryNodeInstanceOnPoints")
     links.new(geo, inst.inputs["Points"]); links.new(g2i.outputs[0], inst.inputs["Instance"])
     inst.inputs["Pick Instance"].default_value = True
-    links.new(_pick(nodes, links, o, len(shapes), geo), inst.inputs["Instance Index"])
+    links.new(pick, inst.inputs["Instance Index"])
     links.new(_attr(nodes, "b4d_rot_q", "QUATERNION"), inst.inputs["Rotation"])
     links.new(_attr(nodes, "b4d_scale", "FLOAT_VECTOR"), inst.inputs["Scale"])
     shown = inst.outputs["Instances"]

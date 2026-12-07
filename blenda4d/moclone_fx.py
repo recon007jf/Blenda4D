@@ -101,7 +101,12 @@ def signature(gen):
             out += _sig_one(i, e.obj, lst[11:] + ":")
     from . import moclone_gens
     out += moclone_gens.extra_signature(gen)
+    for fn in GEN_SIG:
+        out += fn(gen)
     return out
+
+
+GEN_SIG = []         # fn(generator) -> [str]: more of what shapes a Cloner's nodes (moclone_multishader.py)
 
 
 def _sig_one(i, ob, pad, depth=0):
