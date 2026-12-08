@@ -406,6 +406,8 @@ else:
     main = next(c for c in M["comps"] if c["name"] == "shot")
     check((main["width"], main["height"], main["frameRate"]) == (W, H, FPS) and abs(main["duration"] - len(FRAMES) / FPS) < 1e-6 and main["opened"],
           "model: the composition is made with the scene's size, rate and length, and opened")
+    check(main["displayStartFrame"] == FIRST and main["displayStartTime"] == 0,
+          f"model: the first frame is set by its number ({FIRST}), not as a time (After Effects rounds a time down)")
     stack = [L["name"] for L in main["layers"]]
     check(stack[0] == "Shot Cam" and stack[-1] == "Beauty", f"model: the camera on top, the finished picture at the bottom ({len(stack)} layers)")
     check(len(M["footage"]) == len(D["footage"]) and all(f["sequence"] and f["fps"] == FPS for f in M["footage"]),
@@ -426,7 +428,15 @@ else:
     check([L["blendingMode"] for L in whole["layers"]][:-1] == ["ADD"] * (len(whole["layers"]) - 1) and whole["layers"][-1]["blendingMode"] == "NORMAL",
           f"model: the {len(whole['layers'])} parts are added together")
     check(M["bitsPerChannel"] == 32 and len(M["alerts"]) == 1 and "shot" in M["alerts"][0], "model: the project goes to 32 bits for the passes; one message at the end")
+    check(M["linearBlending"] is True and "1.0 gamma" in M["alerts"][0],
+          "model: in a project the script starts, colors are blended as light so the rebuild adds up, and the message says so")
     print("note  the message After Effects would show:\n      " + M["alerts"][0].replace("\n", "\n      "), flush=True)
+    busy_path = os.path.join(WORK, "mock_busy.json")
+    subprocess.run([node, os.path.join(ROOT, "tools", "tests", "fixtures", "ae_mock.js"), jsx, busy_path], capture_output=True, text=True,
+                   env=dict(os.environ, B4D_MOCK_BUSY="1"))
+    B = json.load(open(busy_path))
+    check(B["error"] is None and B["linearBlending"] is False and "Blend Colors Using 1.0 Gamma" in B["alerts"][0],
+          "model: in a project already in use that setting is left alone; the message names it instead")
     # the folder moved somewhere else: the script still finds its images
     moved = WORK + "_moved"
     shutil.copytree(WORK, moved)

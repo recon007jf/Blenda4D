@@ -11,7 +11,8 @@ const vm = require("vm");
 
 const [, , jsxPath, outPath] = process.argv;
 const alerts = [];
-const project = { bitsPerChannel: 8, comps: [], folders: [], footage: [], undo: [] };
+const project = { bitsPerChannel: 8, linearBlending: false, comps: [], folders: [], footage: [], undo: [] };
+if (process.env.B4D_MOCK_BUSY) { project.folders.push({ typeName: "Folder", name: "Someone's own work" }); }   // a project already in use
 
 const GROUPS = {
     "ADBE Transform Group": ["ADBE Position", "ADBE Orientation", "ADBE Scale", "ADBE Opacity", "ADBE Anchor Point"],
@@ -89,7 +90,7 @@ function Comp(name, w, h, par, duration, fps) {
     if (!(duration > 0 && duration <= 10800)) { throw new Error("addComp: duration " + duration); }
     if (!(fps >= 1 && fps <= 999)) { throw new Error("addComp: frame rate " + fps); }
     Object.assign(this, { typeName: "Composition", name, width: w, height: h, pixelAspect: par, duration, frameRate: fps });
-    this.displayStartTime = 0; this.parentFolder = null; this.stack = []; this.opened = false;
+    this.displayStartTime = 0; this.displayStartFrame = 0; this.parentFolder = null; this.stack = []; this.opened = false;
     const comp = this;
     const add = (layer) => { comp.stack.unshift(layer); return layer; };          // a new layer goes on top
     this.layers = {
@@ -123,6 +124,9 @@ function ImportOptions(file) {
 
 const app = {
     project: {
+        get numItems() { return project.comps.length + project.folders.length + project.footage.length; },
+        get linearBlending() { return project.linearBlending; },
+        set linearBlending(v) { if (typeof v !== "boolean") { throw new Error("linearBlending"); } project.linearBlending = v; },
         get bitsPerChannel() { return project.bitsPerChannel; },
         set bitsPerChannel(v) { if ([8, 16, 32].indexOf(v) < 0) { throw new Error("bitsPerChannel"); } project.bitsPerChannel = v; },
         items: {
@@ -182,7 +186,7 @@ function layerOut(L) {
     };
 }
 const result = {
-    error, alerts, bitsPerChannel: project.bitsPerChannel, undo: project.undo,
+    error, alerts, bitsPerChannel: project.bitsPerChannel, linearBlending: project.linearBlending, undo: project.undo,
     folders: project.folders.map((f) => f.name),
     footage: project.footage.map((f) => ({
         name: f.name, file: f.file, sequence: f.sequence, forceAlphabetical: f.forceAlphabetical,
@@ -190,7 +194,7 @@ const result = {
     })),
     comps: project.comps.map((c) => ({
         name: c.name, width: c.width, height: c.height, pixelAspect: c.pixelAspect, duration: c.duration,
-        frameRate: c.frameRate, displayStartTime: c.displayStartTime, opened: c.opened,
+        frameRate: c.frameRate, displayStartTime: c.displayStartTime, displayStartFrame: c.displayStartFrame, opened: c.opened,
         folder: c.parentFolder ? c.parentFolder.name : null,
         layers: c.stack.map(layerOut),                      // top of the stack first, as After Effects lists them
     })),

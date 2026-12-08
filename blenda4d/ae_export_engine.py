@@ -696,7 +696,10 @@ function place(layer, o) {
 
 function newComp(name, folder) {
     var c = app.project.items.addComp(name, D.comp.width, D.comp.height, D.comp.par, D.comp.duration, D.comp.fps);
-    try { c.displayStartTime = D.comp.start; } catch (e) {}
+    try {                                                // by frame number: a start given as a time can land one frame low
+        if (c.displayStartFrame !== undefined) { c.displayStartFrame = D.comp.first; }
+        else { c.displayStartTime = (D.comp.first + 0.01) / D.comp.fps; }
+    } catch (e) {}
     if (folder) { c.parentFolder = folder; }
     return c;
 }
@@ -752,6 +755,18 @@ function build() {
         layer = comp.layers.add(rebuilt(D.rebuild, items, folder));
         layer.name = "Rebuilt from Passes";
         layer.enabled = false;
+        // The passes add up to the finished picture only where colors are blended as light (1.0 gamma). That is a
+        // setting of the whole project: switched on in a project this script started, only named in anyone else's.
+        try {
+            if (app.project.linearBlending === false) {
+                if (EMPTY) {
+                    app.project.linearBlending = true;
+                    made.notes.push("The project now blends colors using 1.0 gamma, so \"Rebuilt from Passes\" adds up to the finished picture.");
+                } else {
+                    made.notes.push("For \"Rebuilt from Passes\" to add up to the finished picture, switch on Blend Colors Using 1.0 Gamma (File > Project Settings > Color).");
+                }
+            }
+        } catch (e) {}
     }
 
     for (i = 0; i < D.nulls.length; i++) {
@@ -807,6 +822,7 @@ function report() {
 }
 
 if (!app.project) { app.newProject(); }
+var EMPTY = (app.project.numItems === 0);                 // nothing of the user's is in the project yet
 app.beginUndoGroup("Scene from Blenda 4D");
 var result = null, problem = null;
 try { result = build(); } catch (e) { problem = e; }
