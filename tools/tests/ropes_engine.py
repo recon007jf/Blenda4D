@@ -2,6 +2,7 @@
 # fixed end hangs from it, a belted rope end follows its moving object, a cloth's belted corner follows its object, the
 # pages draw, plain Blender plays the saved file the same, and taking the tag off leaves the spline as it was.
 #   BLENDER_USER_CONFIG=<scratch> Blender -b --factory-startup --python tools/tests/ropes_engine.py
+import math
 import os
 import subprocess
 import sys
@@ -209,6 +210,55 @@ def main():
         bpy.context.scene.frame_set(30)
         p = spline_points(c)
         check(min(q.z for q in p) > 1.9, "the spline stays where it was drawn")
+        # 7. a Sweep of a circle along the rope renders the rope (a spline renders only through a generator, as in C4D)
+        sc = fresh()
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.25))
+        floor = bpy.context.active_object
+        floor.name = "Floor"
+        floor.scale = (4, 2, 0.5)
+        om_menu.add(bpy.context, floor, "COLLIDER")
+        c = rope_curve("Rope", z=2.0)
+        om_menu.add(bpy.context, c, ropes.KEY)
+        sc.cursor.location = (0.0, 0.0, 0.0)
+        bpy.ops.blenda4d.add_kind(kind="circle")             # Create > Circle: Blenda's own, upright, as C4D's
+        prof = bpy.context.active_object
+        prof.name = "Profile"
+        from blenda4d import splines
+        setattr(prof.b4d_spline, splines._attr("circle", "radius"), 4.0)    # Radius 4 cm, as typed on its page
+        for o in bpy.context.view_layer.objects:
+            o.select_set(o in (c, prof))
+        bpy.context.view_layer.objects.active = c
+        bpy.ops.blenda4d.add_kind(kind="sweep")
+        sw = next((o for o in bpy.data.objects if o.get("b4d_type") == "sweep"), None)
+        check(sw is not None and c.parent == sw and prof.parent == sw, "Sweep made over the rope and a circle")
+        play(sc, 60)
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = sw.evaluated_get(dg).to_mesh()
+        zs = sorted((sw.matrix_world @ v.co).z for v in me.vertices)
+        nf = len(me.polygons)
+        sw.evaluated_get(dg).to_mesh_clear()
+        check(nf > 50 and 0.45 < zs[len(zs) // 2] < 0.7 and zs[-1] - zs[0] > 0.05,
+              f"the Sweep follows the rope down onto the Collider ({nf} faces, median z "
+              f"{zs[len(zs) // 2] if zs else 0:.2f})")
+        cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+        sc.collection.objects.link(cam)
+        cam.location = (0.0, -5.0, 2.0)
+        cam.rotation_euler = (math.radians(75), 0.0, 0.0)
+        sc.camera = cam
+        sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (math.radians(40), 0.0, math.radians(30))
+        for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+            try:
+                sc.render.engine = eng
+                break
+            except TypeError:
+                pass
+        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 960, 540, 100
+        sc.render.filepath = os.path.join(TMP, "rope_sweep_eevee.png")
+        bpy.ops.render.render(write_still=True)
+        print("RENDER", sc.render.filepath, flush=True)
+        check(os.path.exists(sc.render.filepath), f"EEVEE renders the swept rope ({sc.render.engine}) -> {sc.render.filepath}")
     finally:
         blenda4d.unregister()
         print("RESULT", "all passed" if not FAIL else f"{len(FAIL)} failed: {FAIL}", flush=True)
