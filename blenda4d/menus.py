@@ -15,6 +15,11 @@ def item(label, op=None, icon="NONE", **props):
     return (label, op, props, icon)
 
 
+def pref_toggle(label, attr):
+    """A menu row that switches one of Blenda's own preferences (settings.py) on or off, with its tick."""
+    return ("pref", label, attr, "NONE")
+
+
 def sub(label, idname, icon="NONE"):
     return ("menu", label, idname, icon)
 
@@ -86,6 +91,13 @@ def draw_items(layout, items):
             continue
         if it[0] == "menu":
             layout.menu(it[2], text=it[1], icon=it[3])
+            continue
+        if it[0] == "pref":
+            from . import settings
+            try:
+                layout.prop(settings.get(), it[2], text=it[1])
+            except (KeyError, AttributeError):             # Blenda loaded without its preferences (a bare test run)
+                pass
             continue
         label, op, props, icon = it
         from . import mac_dialogs
@@ -272,7 +284,7 @@ MENU_TIPS = {
              "Add-ons": "Commands from your other Blender add-ons", "Window": "Open editors and windows",
              "Help": "Manuals, support and information about Blenda 4D and Blender"},
     "om": {"File": "Bring in objects from other files", "Edit": "Undo, copy, paste, rename and delete objects",
-           "View": "Fold or unfold the object list", "Object": "Group, duplicate or make objects editable",
+           "View": "Fold or unfold the object list, and show or hide collections", "Object": "Group, duplicate or make objects editable",
            "Tags": "Add tags (material, smoothing) to the selected objects", "Bookmarks": "Saved places in the list"},
     "am": {"Mode": "What the Attribute Manager shows", "Edit": "Copy and paste settings",
            "User Data": "Your own settings added to an object"},

@@ -20,6 +20,12 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
                ("ONLY", "Show Only Materials of Selected Objects",
                 "With objects selected, the Material Manager shows only their materials; with nothing selected, all of them")],
         update=lambda self, context: _mm_redraw())
+    om_collections: bpy.props.BoolProperty(
+        name="Show Collections", default=True,
+        description="Show your collections in the Object Manager, each as a row with its objects under it. Off: only "
+                    "objects are listed, and collections are seen in Blender's Outliner. Collections Blenda 4D makes "
+                    "for itself are never listed",
+        update=lambda self, context: _om_collections_changed())
     style: bpy.props.EnumProperty(
         name="Interface Style", default="MODERN",
         description="How Blenda 4D looks. Only colours, roundness and pictures change: every button stays where it is",
@@ -31,6 +37,7 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
         self.layout.prop(self, "mode")
         self.layout.prop(self, "keys")
         self.layout.prop(self, "mm_filter")
+        self.layout.prop(self, "om_collections")
         self.layout.row().prop(self, "style", expand=True)
         from . import updates
         updates.draw_prefs(self.layout)
@@ -50,6 +57,18 @@ def _mm_redraw():
         matman._tag_redraw()
     except Exception:
         pass
+
+
+def _om_collections_changed():
+    from . import nothing_hidden
+    for sc in bpy.data.scenes:
+        try:
+            nothing_hidden.sync(sc)
+        except Exception as e:
+            print("Blenda 4D: could not refresh the Object Manager", e)
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            a.tag_redraw()
 
 
 def _style_changed():

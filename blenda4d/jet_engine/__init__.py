@@ -146,6 +146,7 @@ def make(context, location=None):
     vl = context.view_layer
     host = vl.active_layer_collection.collection
     coll = bpy.data.collections.new(LABEL)
+    coll["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     host.children.link(coll)
     keep = vl.active_layer_collection
     vl.active_layer_collection = _layer(vl.layer_collection, coll)

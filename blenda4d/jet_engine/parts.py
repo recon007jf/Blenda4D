@@ -167,6 +167,7 @@ def put(context, rig, name, me, bone, angle=0.0, coll=None):
 def parts(context, rig):
     M = materials()
     coll = bpy.data.collections.new("Nozzle Parts")
+    coll["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     context.collection.children.link(coll)
     TH, RT, XT, RE, XE = nr.R_HINGE, nr.R_THROAT, nr.X_THROAT, nr.R_EXIT, nr.X_EXIT
 

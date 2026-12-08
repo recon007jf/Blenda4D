@@ -32,6 +32,7 @@ def _collection(scene):
     c = bpy.data.collections.get(COLL)
     if c is None:
         c = bpy.data.collections.new(COLL)
+        c["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     if c.name not in scene.collection.children:
         scene.collection.children.link(c)
     return c

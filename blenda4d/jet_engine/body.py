@@ -416,6 +416,7 @@ def build(context, rig):
         rig["Throttle"] = 1.0
     M = mats()
     coll = bpy.data.collections.new("Engine Body")
+    coll["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     context.collection.children.link(coll)
     casings(context, rig, M, coll)
     fan = front(context, rig, M, coll)

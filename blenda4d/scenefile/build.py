@@ -245,6 +245,7 @@ class Builder:
         coll = self.collection
         if coll is None:
             coll = bpy.data.collections.new(os.path.splitext(os.path.basename(self.path))[0])
+            coll["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
             self.scene.collection.children.link(coll)
             self.collection = coll
         for ob in sc.objects:

@@ -1103,14 +1103,29 @@ def coll_of(row):
     return c if isinstance(c, bpy.types.Collection) else None
 
 
+AUTO_COLL = "b4d_auto"                # on every collection Blenda 4D makes for itself: never a row (Joseph, Dec 8)
+
+
 def _coll_ours(c):
-    return c.name.startswith(("Blenda", "B4D", "b4d"))
+    return bool(c.get(AUTO_COLL)) or c.name.startswith(("Blenda", "B4D", "b4d"))
+
+
+def _colls_on():
+    """The Object Manager's View > Show Collections switch (settings.py)."""
+    try:
+        from . import settings
+        return settings.get().om_collections
+    except (KeyError, AttributeError):
+        return True
 
 
 def shown_colls(scene):
     """(collection, the collection it is in or None for the scene's own) for every collection under the scene that is
-    the user's, in Outliner order; Blenda's own collections and everything in them are left out."""
+    the user's, in Outliner order; Blenda's own collections and everything in them are left out. None at all while
+    View > Show Collections is off: the objects are then listed as if no collection held them."""
     out = []
+    if not _colls_on():
+        return out
 
     def walk(parent, depth):
         for c in parent.children:

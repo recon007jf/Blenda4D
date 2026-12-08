@@ -1555,6 +1555,7 @@ def _explosion_nuclear(context, root):
     # middle) spreads the cap as it rises; its keys follow the cap's measured height. The cloud's own Output listens to
     # this field alone (its Effector collection), so other fields in the scene leave it be; the field reaches 4 R out.
     fcol = bpy.data.collections.new("Mushroom Cloud Forces")  # (not in the scene's tree: only the Output reads it)
+    fcol["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     fcol.use_fake_user = True
     cap = bpy.data.objects.new("Cap Spread", None)
     cap["b4d_fx_role"] = "spread"

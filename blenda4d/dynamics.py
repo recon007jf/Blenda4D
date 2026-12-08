@@ -997,6 +997,7 @@ def _forces(ob, mode, scene):
             bpy.data.collections.remove(c)
         return None
     c = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
+    c["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     want = [bpy.data.objects[n] for n in names] if mode == "INCLUDE" else \
         [o for o in scene.objects if o.field is not None and o.field.type != "NONE" and o.name not in names
          and not o.get("b4d_kick_body")]
@@ -1026,6 +1027,7 @@ def _sync_rigid_forces(scene):
     want = [o for o in fields if (o.get("b4d_kick_body") or
                                   (any(o.name in forces_list(i) for i in inc) if inc else o.name not in exc))]
     c = bpy.data.collections.get("b4d forces [rigid]") or bpy.data.collections.new("b4d forces [rigid]")
+    c["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     for o in list(c.objects):
         if o not in want:
             c.objects.unlink(o)

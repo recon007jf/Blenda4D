@@ -224,6 +224,7 @@ def add(context, ob, key):
     col = getattr(d.fumaris, f"{r}_collection", None)
     if col is None:
         col = bpy.data.collections.new(f"{d.name} {r.title()}s")
+        col["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
         (d.users_collection[0] if d.users_collection else context.scene.collection).children.link(col)
         setattr(d.fumaris, f"{r}_collection", col)
     if ob.name not in col.objects:
