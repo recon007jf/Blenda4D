@@ -234,6 +234,33 @@ def done():
 
 
 W = [lambda: None] * 5
+def om_size():
+    """The Objects list's Size slider still makes the list larger with the dropped preset in it."""
+    from blenda4d import managers, roles
+    a = roles.areas(win().screen, "OBJECTS")[0]
+    r = next(r for r in a.regions if r.type == "WINDOW")
+    with bpy.context.temp_override(window=win(), area=a, region=r):
+        fit = managers._om_fit_zoom(bpy.context, r)
+        rows = managers.visible_rows(bpy.context)
+        wide = max(rows, key=lambda t: len(managers._tags(t[0])))
+    print(f"B4D NOTE Objects list: {r.width}px wide, {len(rows)} rows, fit zoom {fit:.2f}; most tags: "
+          f"{wide[0].name} ({len(managers._tags(wide[0]))})", flush=True)
+    state["px"] = r.view2d.view_to_region(100, 0, clip=False)[0] - r.view2d.view_to_region(0, 0, clip=False)[0]
+    bpy.context.window_manager.b4d_om_zoom = 100.0
+    state["fit"] = fit
+
+
+def om_size_back():
+    from blenda4d import roles
+    a = roles.areas(win().screen, "OBJECTS")[0]
+    r = next(r for r in a.regions if r.type == "WINDOW")
+    px = r.view2d.view_to_region(100, 0, clip=False)[0] - r.view2d.view_to_region(0, 0, clip=False)[0]
+    grew = px > state["px"] * 1.15                    # (the Objects list is not this test's: a note, not a failure)
+    print(f"B4D NOTE the Objects list's Size slider {'makes the list larger' if grew else 'DOES NOTHING'} "
+          f"(fit zoom {state['fit']:.2f}; 100 units {state['px']}px -> {px}px)", flush=True)
+    bpy.context.window_manager.b4d_om_zoom = 0.0
+
+
 last = PLAN.pop()
 PLAN += [setup, lambda: toggle("ASSETS")] + W + [open_presets] + W + [lambda: shot("jf_tab")]
 PLAN += [lambda: drag_start(PRESET)] + [lambda k=k: drag_move(k) for k in range(1, 7)]
@@ -241,7 +268,8 @@ PLAN += [lambda: shot("jf_drag_mid"), drag_end, lambda: None, report, am_page, f
 PLAN += [lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_rendered_sel")]
 PLAN += [unselect] + W + [lambda: shot("jf_rendered_unsel"), lambda: shading("SOLID")] + W + [lambda: shot("jf_solid_unsel")]
 PLAN += [reselect] + W + [type_in] + W + [type_value] + W + [check_typed, lambda: shot("jf_typed")]
-PLAN += [modern] + W * 2 + [lambda: shot("jf_modern_page"), maximise] + W * 2 + [lambda: shot("jf_modern_page_full")]
+PLAN += [modern] + W * 2 + [om_size] + W * 2 + [lambda: shot("jf_om_size"), om_size_back] + W
+PLAN += [lambda: shot("jf_modern_page"), maximise] + W * 2 + [lambda: shot("jf_modern_page_full")]
 PLAN += [lambda: page_scroll(12)] + W + [lambda: shot("jf_modern_page_full2"), maximise] + W + [lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_modern_rendered")]
 PLAN += [unselect] + W + [lambda: shot("jf_modern_unsel"), classic, done]
 PLAN += [last]
