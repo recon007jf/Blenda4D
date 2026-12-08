@@ -771,11 +771,55 @@ class BLENDA4D_OT_om_drag(bpy.types.Operator):
         context.window_manager.b4d_om_drop = "SELF"
         _drag_mouse[:] = [event.mouse_x - self.region.x, event.mouse_y - self.region.y]
         context.window.cursor_modal_set("STOP")
+        self.area = context.area
+        self.timer = context.window_manager.event_timer_add(SCROLL_TICK, window=context.window)
         context.window_manager.modal_handler_add(self)
         self.region.tag_redraw()
         return {"RUNNING_MODAL"}
 
+    def _scroll(self, context, event):
+        """Held near the top or bottom of the list (or past it): the list scrolls that way, faster the further out (C4D)."""
+        r = self.region
+        if not r.x <= event.mouse_x < r.x + r.width or getattr(self, "_out", False):
+            return False
+        band = SCROLL_BAND * _unit(r)
+        y = event.mouse_y - r.y
+        depth = (y - (r.height - band)) / band if y > r.height - band else (band - y) / band if y < band else 0.0
+        if depth <= 0:
+            return False
+        now = time.monotonic()
+        dt = min(0.1, now - getattr(self, "_tick", now - SCROLL_TICK))
+        self._tick = now
+        rate = min(SCROLL_MAX, SCROLL_MIN + SCROLL_GAIN * min(depth, 4.0) ** 1.5)    # rows a second
+        self._carry = getattr(self, "_carry", 0.0) + rate * _unit(r) * dt
+        step = int(self._carry)
+        if step < 1:
+            return False
+        self._carry -= step
+        v2d = r.view2d
+        before = v2d.region_to_view(0, 0)[1]
+        with context.temp_override(window=context.window, area=self.area, region=r):
+            bpy.ops.view2d.pan(deltax=0, deltay=step if y > r.height - band else -step)
+        return v2d.region_to_view(0, 0)[1] != before        # False at the end of the list
+
+    def _hover(self, context, event):
+        wm = context.window_manager
+        t = self._gap(context, event) or self._target(context, event)
+        _drag_mouse[:] = [event.mouse_x - self.region.x, event.mouse_y - self.region.y]
+        out = any(f(context, event) for f in OM_OVER)                      # outside, over a place that takes it
+        if out:
+            t = ""                                                         # no row lights up meanwhile
+        if t != wm.b4d_om_drop or out != getattr(self, "_out", False):
+            self._out = out
+            context.window.cursor_modal_set("DEFAULT" if out or t not in ("SELF", "") else "STOP")
+            wm.b4d_om_drop = t
+        self.region.tag_redraw()
+        return out
+
     def _end(self, context):
+        if getattr(self, "timer", None):
+            context.window_manager.event_timer_remove(self.timer)
+            self.timer = None
         context.window_manager.b4d_om_drop = ""
         _drag_mouse[:] = []
         context.window.cursor_modal_restore()
@@ -783,17 +827,12 @@ class BLENDA4D_OT_om_drag(bpy.types.Operator):
 
     def modal(self, context, event):
         wm = context.window_manager
+        if event.type == "TIMER":
+            if self._scroll(context, event):
+                self._hover(context, event)                 # the rows moved under the pointer: the drop place follows
+            return {"PASS_THROUGH"}
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
-            t = self._gap(context, event) or self._target(context, event)
-            _drag_mouse[:] = [event.mouse_x - self.region.x, event.mouse_y - self.region.y]
-            out = any(f(context, event) for f in OM_OVER)                      # outside, over a place that takes it
-            if out:
-                t = ""                                                         # no row lights up meanwhile
-            if t != wm.b4d_om_drop or out != getattr(self, "_out", False):
-                self._out = out
-                context.window.cursor_modal_set("DEFAULT" if out or t not in ("SELF", "") else "STOP")
-                wm.b4d_om_drop = t
-            self.region.tag_redraw()
+            out = self._hover(context, event)
             return {"PASS_THROUGH"} if out else {"RUNNING_MODAL"}            # that place sees the pointer (its field lights up)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
             self._end(context)
@@ -855,6 +894,9 @@ class BLENDA4D_OT_om_drag(bpy.types.Operator):
 
 
 _drag_mouse = []                 # the mouse in the Object Manager's region while dragging (for the cursor badge)
+SCROLL_TICK = 0.02               # dragging near the list's top or bottom: seconds between scroll steps
+SCROLL_BAND = 1.5                # rows from the edge where it starts to scroll
+SCROLL_MIN, SCROLL_GAIN, SCROLL_MAX = 3.0, 25.0, 120.0   # rows a second: at the band's edge, the gain with depth, the cap
 
 
 def _name_end(context, region, i, rows):
@@ -1168,7 +1210,10 @@ def _om_fit_zoom(context, region):
         widest = max(widest, h * (2.4 + 0.8 * depth) + blf.dimensions(0, om_name(ob))[0])
     tags = max((len(_tags(ob)) for ob, _d in rows), default=0)
     content = widest + (2 + tags) * h + 1.2 * h       # the stacked dots and the check, then the tags
-    return max(1.0, min(ZOOM_LIMIT, region.width / max(content, 1.0)))
+    return max(ZOOM_MIN_FIT, min(ZOOM_LIMIT, region.width / max(content, 1.0)))
+
+
+ZOOM_MIN_FIT = 1.5           # a row too wide to fit even at 1.0 (an object with many tags) still lets Size grow the list
 
 
 def _om_zoom(self, context):
@@ -1248,16 +1293,21 @@ def divider_x(context, region, rows=None):
     rows = visible_rows(context) if rows is None else rows
     u = _unit(region)
     want = context.window_manager.b4d_om_divider
-    if want > 0:
-        x = want * u
+    if want > 0:                                          # dragged: anywhere up to the right edge, the names taking
+        edge = region.width - 18 * context.preferences.system.ui_scale  # the room; the columns run off the right
+        return max(DIVIDER_MIN * u, min(want * u, edge))  # (left of the scroll bar: in reach to drag back), and
+                                                          # left down to the panel's edge, covering names and icons
     else:
         size = context.preferences.ui_styles[0].widget.points * context.preferences.system.ui_scale * _zoom(region)
         blf.size(0, size)
         x = max((_name_x(context, region, d)[1] + blf.dimensions(0, om_name(ob))[0] for ob, d in rows), default=4 * u) + 0.8 * u
     tags = max((len(_tags(ob)) + (ob.type == "CAMERA") for ob, _d in rows), default=0)
-    return max(3.0 * u, min(x, region.width - (2.6 + tags + layer_cells(context)) * u))
+    room = region.width * max(1.0, _zoom(region))        # larger Size: the names keep their column, tags run off right
+    status = (2.6 + layer_cells(context)) * u             # the dots and the check always show
+    return max(3.0 * u, min(x, region.width - status, room - status - tags * u))
 
 
+DIVIDER_MIN = 0.2            # row units: how far left the dragged divider goes (C4D: to the panel's edge)
 _press_alt = [False]
 
 
@@ -1286,7 +1336,7 @@ class BLENDA4D_OT_om_divider(bpy.types.Operator):
     def modal(self, context, event):
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             u = _unit(self.region)
-            context.window_manager.b4d_om_divider = max(3.0, (event.mouse_x - self.region.x) / max(u, 1.0))
+            context.window_manager.b4d_om_divider = max(DIVIDER_MIN, (event.mouse_x - self.region.x) / max(u, 1.0))
             for a in context.screen.areas:
                 if roles.role(a) == "OBJECTS":
                     a.tag_redraw()
@@ -1367,24 +1417,30 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
         rows = visible_rows(context)
         tags = max((len(_tags(ob)) + (ob.type == "CAMERA") for ob, _d in rows), default=0)   # every row keeps room for the most tags,
         region = context.region
-        split = max(0.05, min(0.95, divider_x(context, region, rows) / max(region.width, 1)))   # the column divider
-        for ob, depth in rows:
-            self._row(col, ob, depth, tags, split)
+        dx = divider_x(context, region, rows)
+        split = max(0.01, min(0.95, dx / max(region.width, 1)))   # the column divider
+        u = _unit(region)                                 # the cells that fit right of it: at a larger Size the tags
+        cells = int((region.width - layer_x(context, region, rows)) / max(u, 1.0))   # past the edge are left out, so
+        for ob, depth in rows:                            # the row is not squeezed onto the dots
+            self._row(col, ob, depth, tags, split, cells, (dx - 4 * context.preferences.system.ui_scale) / max(u, 1.0))
 
 
 
-    def _row(self, col, ob, depth, tag_room=0, split=0.6):
+    def _row(self, col, ob, depth, tag_room=0, split=0.6, cells=1000, clip=1000.0):
         sp = col.split(factor=split, align=True)          # name side | a fixed-width status side: a long name or a
         row = sp.row(align=True)                          # larger Size never squeezes the dots and checks together
         for _ in range(depth):                            # one spacer per level: a single wide one made Blender
             row.separator(factor=1.6)                     # add height to deep rows, pushing icons out of them (GH #50)
-        if ob.children:                                   # the fold box is drawn over this button (_draw_rows)
+        if (FOLD_CX + 0.3 + depth * INDENT) > clip:      # the divider is over the fold and icon: they are covered
+            row.label(text="")                            # (C4D), not squeezed under the dots
+        elif ob.children:                                 # the fold box is drawn over this button (_draw_rows)
             row.operator("blenda4d.om_fold", text="", icon="BLANK1", emboss=False).name = ob.name
         else:
             row.label(text="", icon="BLANK1")
         name = row.row(align=True)
         name.alignment = "LEFT"
-        name.label(text="", **type_icon_kw(ob))          # the name is drawn in its colour by _draw_rows (C4D look)
+        if (ICON_X + 0.85 + depth * INDENT) <= clip:
+            name.label(text="", **type_icon_kw(ob))      # the name is drawn in its colour by _draw_rows (C4D look)
         right = sp.row(align=True)
         right.alignment = "LEFT"                          # the status columns start at the divider (C4D)
         if layer_cells(bpy.context):                      # the layer chip, painted by _draw_swatches
@@ -1392,13 +1448,16 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
         right.label(text="", icon="BLANK1")              # the dots (viewport over render) and the check are painted
         right.label(text="", icon="BLANK1")              # by _draw_status and clicked through om_select / om_paint:
                                                          # a button would take the mouse and stop a drag down the list
-        if ob.type == "CAMERA":                            # the camera's view switch: filled while looking through it
+        if ob.type == "CAMERA" and cells >= layer_cells(bpy.context) + 3:   # the camera's view switch (when it fits):
+                                                                             # filled while looking through it
             on = looking_through(bpy.context, ob)
             from . import icon_map, style
             right.operator("blenda4d.om_look_through", text="", emboss=False,            # Modern: the camera picture
                            **style.pic_kw(icon_map.COMMAND["camera_tag" if on else "camera_tag_off"],
                                           icon="VIEW_CAMERA" if on else "VIEW_CAMERA_UNSELECTED")).name = ob.name
-        for icon, mat, slot in _tags(ob):
+        fits = max(0, cells - layer_cells(bpy.context) - 2 - (ob.type == "CAMERA"))
+        tags = _tags(ob)[:fits]
+        for icon, mat, slot in tags:
             if mat is not None and OM_TAG_BUTTON:
                 OM_TAG_BUTTON[0](right, ob, slot, mat)
             elif mat is not None:
@@ -1409,7 +1468,7 @@ class BLENDA4D_PT_objects(roles.RolePanel, bpy.types.Panel):
                 right.label(text="", icon_value=icon)
             else:
                 right.label(text="", icon=icon)
-        for _ in range(tag_room - len(_tags(ob)) - (ob.type == "CAMERA")):
+        for _ in range(min(tag_room - (ob.type == "CAMERA"), fits) - len(tags)):
             right.label(text="", icon="BLANK1")
 
 
@@ -2767,6 +2826,16 @@ def _draw_tree(context, region, rows, drop, shader):
         col = SELECTED_NAME if ob == act and (ob in sel or not ob.visible_get()) else OTHER_SELECTED_NAME if ob in sel \
             else PARENT_NAME if ob in parents else normal
         names.append(((TEXT_X + d * INDENT) * u, bottom + (top - bottom - size * 0.72) / 2, om_name(ob), col))
+    cut = divider_x(context, region, rows) - 4 * s       # the divider covers what is under it (C4D): the tree lines
+    kept = []                                            # stop there, and a fold mark or branch dot past it goes
+    for a, b in zip(lines[::2], lines[1::2]):
+        if a[0] <= cut and b[0] <= cut:
+            kept += [a, b]
+        elif min(a[0], b[0]) <= cut:
+            kept += [(min(a[0], cut), a[1]), (min(b[0], cut), b[1])]
+    lines = kept
+    ends = [e for e in ends if e[0] + 0.07 * u <= cut]
+    boxes = [bx for bx in boxes if bx[0] + 0.25 * u <= cut]
     gpu.state.blend_set("ALPHA")
     gpu.state.line_width_set(max(1.0, s))
     shader.uniform_float("color", TREE)
@@ -2799,10 +2868,13 @@ def _draw_tree(context, region, rows, drop, shader):
     gpu.state.line_width_set(1.0)
     fid = 0
     blf.size(fid, size)
+    blf.clipping(fid, 0, 0, divider_x(context, region, rows) - 4 * s, region.height)   # a long name stops before
+    blf.enable(fid, blf.CLIPPING)                                                       # the divider and the dots
     for x, y, text, col in names:
         blf.color(fid, *col)
         blf.position(fid, x, y, 0)
         blf.draw(fid, text)
+    blf.disable(fid, blf.CLIPPING)
     if field is not None:
         from . import inline_edit
         tx, b, t = field
@@ -2856,7 +2928,10 @@ def _draw_drop(context, region, rows, drop, shader):
         _rect(shader, tx - 3 * s * z, bottom + 1, min(tx + w + 4 * s * z, name_end), top - 1, (0.0, 0.0, 0.0, 1.0))
         blf.color(fid, 1.0, 1.0, 1.0, 1.0)
         blf.position(fid, tx, bottom + (top - bottom - size * 0.72) / 2, 0)
+        blf.clipping(fid, 0, 0, name_end, region.height)
+        blf.enable(fid, blf.CLIPPING)
         blf.draw(fid, name)
+        blf.disable(fid, blf.CLIPPING)
     if _drag_mouse and kind in ("SELF", ""):
         # can't drop here: a grey circle with a slash at the pointer
         import math
