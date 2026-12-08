@@ -1,7 +1,8 @@
 # UI run of the nebula presets: the sample scene from tools/try_ui.py, the Asset Browser's Presets tab opened on
 # Presets > Nebulae, Crimson Nebula dragged from its picture into the viewport, then its Nebula page in the Attribute
 # Manager, its rows in the Object Manager, and the viewport in Solid and Rendered with it selected and not. Then the
-# page is used with real clicks and typing (Shape to Wispy, Dust Lanes, Star Count), the Gas Color and a light's power
+# page is used with real clicks and typing (Shape to Wispy, Dust Lanes, Star Count, the 1:1 resolution button, the
+# Cycles tab, folding the Quality section), the Gas Color and a light's power
 # are set, and the Rendered viewport is shot again.
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> C4DKIT_NO_SESSION=1 Blender --factory-startup \
 #       --enable-event-simulate --window-geometry 100 60 1700 1000 --python tools/tests/nebula_ui.py
@@ -151,10 +152,13 @@ def sel(on):
     redraw()
 
 
-# Where the page's rows are, measured from screenshots of a 1700 x 1000 window (from its top left): the Wispy button
-# with the page at the top, then Dust Lanes and Star Count with the page scrolled down 12 steps.
-CLICKS = {"CLASSIC": {"wispy": (1640, 631), "dust": (1583, 560), "count": (1583, 818)},
-          "MODERN": {"wispy": (1640, 631), "dust": (1583, 550), "count": (1583, 808)}}
+# Where the page's rows are, measured from screenshots of a 1700 x 1000 window (from its top left). With the page at
+# the top: the Wispy button and Dust Lanes. With it scrolled to the end: Star Count, the 1:1 resolution button, the
+# Cycles button and the Quality section's header (clicked last, to fold it; with Cycles chosen the page is shorter).
+CLICKS = {"CLASSIC": {"wispy": (1640, 655), "dust": (1583, 889), "count": (1583, 624), "res1": (1406, 821),
+                      "cycles": (1610, 771), "fold": (1423, 748)},
+          "MODERN": {"wispy": (1640, 655), "dust": (1583, 889), "count": (1583, 614), "res1": (1406, 811),
+                     "cycles": (1610, 762), "fold": (1423, 738)}}
 
 
 def click_steps(name):
@@ -193,18 +197,43 @@ def type_text(text):
     w.event_simulate("RET", "RELEASE")
 
 
-def check_clicks():
-    from blenda4d import nebula_presets as neb
+def check_top():
     if not CLICKS.get(STYLE):
         print("B4D (no click positions for this style yet: rows not clicked)", flush=True)
         return
     root = bpy.data.objects[state["root"]]
     check(root["b4d_neb_shape"] == 2, f"clicked Wispy: shape {root['b4d_neb_shape']}")
     check(abs(root["b4d_neb_dust"] - 1.0) < 1e-6, f"typed Dust Lanes 1: {root['b4d_neb_dust']}")
+
+
+def check_end():
+    from blenda4d import nebula_presets as neb
+    if not CLICKS.get(STYLE):
+        return
+    root = bpy.data.objects[state["root"]]
     st = neb.parts(root, "stars")[0]
     dg = bpy.context.evaluated_depsgraph_get()
     n = sum(1 for i in dg.object_instances if i.is_instance and i.parent and i.parent.original == st)
     check(n == 300, f"typed Star Count 300: {n} stars")
+    sc = bpy.context.scene
+    check(sc.eevee.volumetric_tile_size == "1", f"clicked resolution 1:1: 1:{sc.eevee.volumetric_tile_size}")
+    check(sc.render.engine == "CYCLES", f"clicked Cycles: the scene renders with {sc.render.engine}")
+
+
+def quality_tab(tab):
+    bpy.context.scene.b4d_neb_engine = tab
+    redraw()
+
+
+def check_page_rows():
+    """The ramps the page shows are the gas material's own nodes, and a new nebula left EEVEE's volumes at 1:2."""
+    from blenda4d import nebula_presets as neb
+    root = bpy.data.objects[state["root"]]
+    nodes = root.active_material.node_tree.nodes
+    for name in (neb.CLOUD, neb.GASD, neb.FALLOFF):
+        check(nodes.get(name) is not None and nodes[name].type == "VALTORGB", f"the {name} ramp is in the material")
+    check(int(bpy.context.scene.eevee.volumetric_tile_size) <= 2,
+          f"volume resolution 1:{bpy.context.scene.eevee.volumetric_tile_size}")
 
 
 def change():
@@ -239,10 +268,13 @@ PLAN += [lambda: drag_start("Crimson Nebula")] + [lambda k=k: drag_move(k) for k
 PLAN += [lambda: shot(f"neb_{TAG}_drag_mid"), drag_end, lambda: None, report, frame, page] + W
 PLAN += [lambda: shot(f"neb_{TAG}_page_solid_sel")]
 PLAN += click_steps("wispy") + W + [lambda: shot(f"neb_{TAG}_clicked_wispy")]
-PLAN += [lambda: scroll_page(12)] + W + [lambda: shot(f"neb_{TAG}_page_bottom")]
-PLAN += click_steps("dust") + [lambda: type_text("1")] + W
+PLAN += click_steps("dust") + [lambda: type_text("1")] + W + [check_top, lambda: shot(f"neb_{TAG}_page_typed")]
+PLAN += [lambda: scroll_page(14)] + W + [lambda: shot(f"neb_{TAG}_page_ramps")]
+PLAN += [lambda: scroll_page(60)] + W + [lambda: shot(f"neb_{TAG}_page_end")]
 PLAN += click_steps("count") + [lambda: type_text("300")] + W
-PLAN += [check_clicks, lambda: shot(f"neb_{TAG}_page_typed")]
+PLAN += click_steps("res1") + W + [lambda: shot(f"neb_{TAG}_quality_eevee")]
+PLAN += click_steps("cycles") + W + [check_end, check_page_rows, lambda: shot(f"neb_{TAG}_quality_cycles")]
+PLAN += click_steps("fold") + W + [lambda: shot(f"neb_{TAG}_quality_folded"), lambda: quality_tab("EEVEE")]
 PLAN += [lambda: sel(False)] + W + [lambda: shot(f"neb_{TAG}_solid_unsel")]
 PLAN += [lambda: shading("RENDERED")] + L + [lambda: shot(f"neb_{TAG}_rendered_unsel")]
 PLAN += [lambda: sel(True), page] + L + [lambda: shot(f"neb_{TAG}_rendered_sel")]

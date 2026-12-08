@@ -30,6 +30,9 @@ LIBRARY = "@presets"
 TYPE = "presets"
 PREVIEWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")
 STARS_GROUP = "Blenda Nebula Stars"
+CLOUD, GASD = "Cloud Density", "Gas Density"          # the gas material's ramps that turn the noise into dense and thin gas
+EDGE = 0.40                                            # where the dense gas starts on those ramps (Dust Lanes at 0.5)
+FALLOFF = "Falloff"                                    # the gas material's ramp node that fades the gas towards its edge
 P = "b4d_neb_"                                         # the custom properties the gas material reads
 SHAPES = (("SPHERE", "Sphere", "A round cloud"), ("DISC", "Disc", "A flat cloud, like a ring or a galaxy's arm"),
           ("WISPY", "Wispy", "Thin twisting threads of gas, like the shell left by an exploding star"))
@@ -93,11 +96,17 @@ GAS = [
     ("density", "Density", 1.0, 0.0, 10.0, "How thick the gas is: low lets you see through it, high makes it solid"),
     ("detail", "Detail", 0.6, 0.3, 0.8, "How much fine structure the sheets and threads have (the noise's "
                                         "Roughness)"),
+    ("cloud_mult", "Cloud Multiplier", 1.0, 0.0, 20.0, "How solid the dense dark gas is (multiplies the Cloud "
+                                                       "Density ramp)"),
+    ("gas_mult", "Gas Multiplier", 1.0, 0.0, 20.0, "How thick the thin lit gas round the folds is (multiplies the "
+                                                   "Gas Density ramp)"),
     ("dust", "Dust Lanes", 0.5, 0.0, 1.0, "How much of the gas is dense dark dust (the black bodies of the folds)"),
     ("glow", "Gas Glow", 0.0, 0.0, 100.0, "How strongly the thin gas near the lights glows by itself"),
     ("reach", "Glow Reach", 0.35, 0.02, 2.0, "How far each light's glow spreads into the gas (1 is the nebula's radius)"),
     ("hollow", "Hollow", 0.05, 0.0, 0.8, "The hole round the first light, so it is not buried in the gas (1 is the "
                                         "nebula's radius)"),
+    ("falloff", "Falloff Size", 1.1, 0.2, 3.0, "How far out the gas reaches before the Falloff ramp clears it (1 is "
+                                               "the nebula's radius)"),
     ("color_1", "Gas Color", (1.0, 0.4, 0.2), 0.0, 1.0, "The colour of the lit rims of the folds"),
     ("color_2", "Deep Color", (0.03, 0.02, 0.16), 0.0, 1.0, "The colour of the thin gas between the folds (keep it "
                                                               "dark)"),
@@ -281,7 +290,16 @@ def _gas_material(name, lights):
     sep = t.node("ShaderNodeSeparateXYZ", *at())
     t.feed(sep.inputs[0], local)
     z = M("ABSOLUTE", sep.outputs[2])
-    lift = R(r, 0.85, 1.08, 0.0, 0.3, True)
+    # the falloff: a ramp over the distance from the centre (white keeps the gas, black clears it), stretched by Falloff
+    # Size. The noise decides where the gas gives out, so the outline is ragged and never shows the round container
+    ramp = t.node("ShaderNodeValToRGB", *at())
+    ramp.name = ramp.label = FALLOFF
+    cr = ramp.color_ramp
+    cr.interpolation = "EASE"
+    cr.elements[0].position, cr.elements[0].color = 0.55, (1.0, 1.0, 1.0, 1.0)
+    cr.elements[1].position, cr.elements[1].color = 0.98, (0.0, 0.0, 0.0, 1.0)
+    t.feed(ramp.inputs["Fac"], M("DIVIDE", r, M("MAXIMUM", A("falloff"), 0.01)))
+    lift = M("MULTIPLY", M("SUBTRACT", 1.0, ramp.outputs["Color"]), 0.3)
     lift = M("MAXIMUM", lift, M("MULTIPLY", is_disc, R(z, 0.12, 0.45, 0.0, 0.3, True)))
     lift = M("MAXIMUM", lift, M("MULTIPLY", is_wispy, R(M("ABSOLUTE", M("SUBTRACT", r, 0.6)), 0.05, 0.3, 0.0, 0.3, True)))
     key = t.node("ShaderNodeTexCoord", *at(), object=lights[0]).outputs["Object"]
@@ -289,22 +307,32 @@ def _gas_material(name, lights):
     lift = M("MAXIMUM", lift, R(M("DIVIDE", d_key, M("MAXIMUM", A("hollow"), 0.001)), 0.0, 1.0, 0.12, 0.0, True))
     n = M("ADD", n, lift)
 
-    # dense black body below the edge; a thin skin of lit gas just outside it
-    edge = M("MULTIPLY_ADD", A("dust"), 0.08, 0.36)                  # more dust: more of the dark dense gas
-    body = M("LESS_THAN", n, edge)
-    skin = t.node("ShaderNodeMapRange", *at(), clamp=True)
-    t.feed(skin.inputs["Value"], n)
-    t.feed(skin.inputs["From Min"], M("ADD", edge, 0.1))
-    t.feed(skin.inputs["From Max"], M("SUBTRACT", edge, 0.04))
+    # dense black body below the edge; a thin skin of lit gas just outside it. Two ramps turn the noise into them (the
+    # Cloud Density and Gas Density ramps on the page); Dust Lanes slides the noise under both, so more dust means
+    # more of the dark dense gas. The ramps are read at 0.40 for the edge with Dust Lanes at 0.5
+    nd = M("SUBTRACT", n, M("MULTIPLY", M("SUBTRACT", A("dust"), 0.5), 0.08))
+
+    def ramp(name, interp, stops):
+        r_ = t.node("ShaderNodeValToRGB", *at())
+        r_.name = r_.label = name
+        r_.color_ramp.interpolation = interp
+        for e, (pos, v) in zip(r_.color_ramp.elements, stops):
+            e.position, e.color = pos, (v, v, v, 1.0)
+        t.feed(r_.inputs["Fac"], nd)
+        return r_.outputs["Color"]
+
+    body = M("MULTIPLY", ramp(CLOUD, "CONSTANT", ((0.0, 1.0), (EDGE, 0.0))), 1.0)
+    skin = M("MULTIPLY", ramp(GASD, "LINEAR", ((EDGE - 0.04, 1.0), (EDGE + 0.1, 0.0))), 1.0)
     band = t.node("ShaderNodeMapRange", *at(), clamp=True)          # the lit rim's colour, then the thin gas's
-    t.feed(band.inputs["Value"], n)
-    t.feed(band.inputs["From Min"], edge)
-    t.feed(band.inputs["From Max"], M("ADD", edge, 0.015))
+    t.feed(band.inputs["Value"], nd)
+    band.inputs["From Min"].default_value = EDGE
+    band.inputs["From Max"].default_value = EDGE + 0.015
     alb = t.mix(A("color_1"), A("color_2"), band.outputs["Result"], *at(), rgb=True)
     dark = t.mix((0, 0, 0, 1), A("dust_color"), 0.03, *at(), rgb=True)
     color = t.mix(alb, dark, body, *at(), rgb=True)
     dens = A("density")                                              # per object unit (the nebula's radius is 1)
-    d = M("ADD", M("MULTIPLY", body, 4900.0), M("MULTIPLY", skin.outputs["Result"], 1.84))
+    d = M("ADD", M("MULTIPLY", body, M("MULTIPLY", A("cloud_mult"), 4900.0)),
+          M("MULTIPLY", skin, M("MULTIPLY", A("gas_mult"), 1.84)))
     d = M("MULTIPLY", M("MULTIPLY", d, dens), inv)
 
     # the glow: the thin gas near the lights shines a little by itself, in the Glow Color
@@ -314,7 +342,7 @@ def _gas_material(name, lights):
         q = M("DIVIDE", V("LENGTH", lc), M("MAXIMUM", A("reach"), 0.001))
         f = M("DIVIDE", 1.0, M("MULTIPLY_ADD", q, q, 1.0))
         near = f if near is None else M("ADD", near, f)
-    glow = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", near, A("glow")), M("SUBTRACT", 1.0, body)), skin.outputs["Result"])
+    glow = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", near, A("glow")), M("SUBTRACT", 1.0, body)), skin)
     glow = M("MULTIPLY", glow, M("MULTIPLY", inv, 0.05))
 
     pv = t.node("ShaderNodeVolumePrincipled", 900, 300)
@@ -495,6 +523,7 @@ def build(context, pid, location=None):
     _set_stars(mod, p["stars"])
 
     root.data.materials.append(_gas_material(f"{root.name} Gas", lights))
+    _sharpen(context.scene)
     return root
 
 
@@ -546,60 +575,159 @@ def place(context, a, location=None, target=None):
 
 
 # --- the Attribute Manager page ------------------------------------------------------------------------------------
+def _section(col, key, title, closed=False):
+    """A foldable section of the page (Blender's own sub-panel: click its header to fold it; Blender remembers which
+    are open). Where a sub-panel can't be drawn, a plain heading."""
+    try:
+        head, body = col.panel("B4D_NEB_" + key, default_closed=closed)
+        head.label(text=title)
+        return body
+    except (AttributeError, RuntimeError, TypeError):
+        col.label(text=title)
+        return col.column()
+
+
 def page(col, ob):
     root = nebula_of(ob)
     if root is None:
         col.label(text="Not a nebula", icon="ERROR")
         return
-    c = col.column()
     gas = {k: (label, tip) for k, label, *_r, tip in GAS}
 
-    def row(key):
+    def row(c, key):
         name = P + key
         if name in root:
             c.prop(root, f'["{name}"]', text=gas[key][0])
 
-    if hasattr(type(root), "b4d_neb_shape_pick"):
-        c.row().prop(root, "b4d_neb_shape_pick", expand=True)
-    else:
-        row("shape")
-    row("seed")
-    c.separator()
-    for key in ("color_2", "color_1", "hot", "dust_color"):
-        row(key)
-    c.separator()
-    for key in ("density", "detail", "dust", "hollow"):
-        row(key)
-    c.separator()
-    c.label(text="Lights")
-    for lo in parts(root, "light"):
-        if lo.data is None:
-            continue
-        c.prop(lo.data, "color", text=lo.name)
-        c.prop(lo.data, "energy", text="Power")
-    row("glow")
-    row("reach")
-    c.separator()
+    c = _section(col, "NEBULA", "Shape and Colors")
+    if c:
+        if hasattr(type(root), "b4d_neb_shape_pick"):
+            r = c.row()
+            r.prop(root, "b4d_neb_shape_pick", expand=True)
+        else:
+            row(c, "shape")
+        row(c, "seed")
+        c.separator()
+        for key in ("color_2", "color_1", "hot", "dust_color"):
+            row(c, key)
+
+    mat = root.active_material
+    nodes = mat.node_tree.nodes if mat and mat.node_tree else {}
+    c = _section(col, "DENSITY", "Density")
+    if c:
+        for key in ("density", "detail", "dust", "hollow"):
+            row(c, key)
+        for node, text, key in ((CLOUD, "Cloud Density (noise to dense dark gas)", "cloud_mult"),
+                                (GASD, "Gas Density (noise to thin lit gas)", "gas_mult")):
+            c.separator()
+            if nodes.get(node) is not None:
+                c.label(text=text)
+                c.template_color_ramp(nodes[node], "color_ramp", expand=True)
+            row(c, key)
+
+    c = _section(col, "FALLOFF", "Falloff")
+    if c:
+        if nodes.get(FALLOFF) is not None:
+            c.label(text="White keeps the gas, black clears it")
+            c.template_color_ramp(nodes[FALLOFF], "color_ramp", expand=True)
+        row(c, "falloff")
+
+    c = _section(col, "LIGHTS", "Lights")
+    if c:
+        for lo in parts(root, "light"):
+            if lo.data is None:
+                continue
+            c.prop(lo.data, "color", text=lo.name)
+            c.prop(lo.data, "energy", text="Power")
+        row(c, "glow")
+        row(c, "reach")
+
     st = next(iter(parts(root, "stars")), None)
     mod = next((m for m in st.modifiers if m.type == "NODES" and m.node_group is not None), None) if st else None
     if mod is not None:
-        c.label(text="Stars")
-        for name, label in (("Count", "Star Count"), ("Brightness", "Star Brightness"), ("Size", "Star Size"),
-                            ("Spread", "Star Spread")):
-            proxy = "b4d_neb_star_" + name.lower()
-            if hasattr(type(root), proxy):
-                c.prop(root, proxy, text=label)       # (sets the input and refreshes the stars)
-                continue
-            s = slot(mod, name)
-            if s is not None:
-                c.prop(s[0], s[1], text=label)
-    c.separator()
-    sc = bpy.context.scene
-    c.label(text="Scene volumes (EEVEE, shared by all volumes)")
-    c.prop(sc.eevee, "volumetric_tile_size", text="Resolution")
-    c.prop(sc.eevee, "volumetric_samples", text="Steps")
-    r = c.row(); r.enabled = False
+        c = _section(col, "STARS", "Stars")
+        if c:
+            for name, label in (("Count", "Star Count"), ("Brightness", "Star Brightness"), ("Size", "Star Size"),
+                                ("Spread", "Star Spread")):
+                proxy = "b4d_neb_star_" + name.lower()
+                if hasattr(type(root), proxy):
+                    c.prop(root, proxy, text=label)       # (sets the input and refreshes the stars)
+                    continue
+                s = slot(mod, name)
+                if s is not None:
+                    c.prop(s[0], s[1], text=label)
+
+    c = _section(col, "QUALITY", "Quality")
+    if c:
+        _quality(c, bpy.context)
+    r = col.row(); r.enabled = False
     r.label(text="Every setting is on the parts and material too", icon="INFO")
+
+
+def _quality(c, context):
+    """The render quality rows. These are the scene's own settings (shared by every volume in the scene), shown here so
+    the nebula's sharpness and speed can be set without leaving its page."""
+    sc = context.scene
+    c.label(text="Scene settings, shared by all volumes")
+    if hasattr(type(sc), "b4d_neb_engine"):
+        r = c.row()
+        r.use_property_split = False
+        r.prop(sc, "b4d_neb_engine", expand=True)                      # switches the scene's render engine
+    tab = "CYCLES" if sc.render.engine == "CYCLES" else "EEVEE"
+    if tab == "EEVEE":
+        e = sc.eevee
+        c.label(text="Volumetric Resolution")
+        r = c.row()
+        r.use_property_split = False
+        r.prop(e, "volumetric_tile_size", expand=True)
+        c.prop(e, "taa_render_samples", text="Render Samples")
+        c.prop(e, "taa_samples", text="Viewport Samples")
+        c.separator()
+        c.prop(e, "volumetric_samples", text="Volume Steps")
+        c.prop(e, "use_volumetric_shadows", text="Volumetric Shadows")
+        r = c.row()
+        r.active = e.use_volumetric_shadows
+        r.prop(e, "volumetric_shadow_samples", text="Volumetric Shadow Samples")
+        return
+    cy = getattr(sc, "cycles", None)
+    if cy is None:
+        c.label(text="Cycles is not enabled", icon="INFO")
+        return
+    c.prop(cy, "samples", text="Render Samples")
+    c.prop(cy, "preview_samples", text="Viewport Samples")
+    c.prop(cy, "use_denoising", text="Denoise")
+    c.separator()
+    c.prop(cy, "volume_step_rate", text="Volume Step Rate")
+    c.prop(cy, "volume_preview_step_rate", text="Viewport Step Rate")
+    c.prop(cy, "volume_max_steps", text="Max Volume Steps")
+
+
+def _engine_get(self):
+    return 1 if self.render.engine == "CYCLES" else 0
+
+
+def _engine_set(self, v):
+    """Nothing stored: it is the scene's own render engine. EEVEE's identifier has changed between Blender versions,
+    so the one this Blender offers is used."""
+    if v == 1:
+        self.render.engine = "CYCLES"
+        return
+    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            self.render.engine = name
+            return
+        except TypeError:
+            continue
+
+
+def _sharpen(sc):
+    """A new nebula wants EEVEE's volumes at 1:2 at least (1:8, Blender's default, blurs its edges away). Only ever
+    makes the scene sharper, never coarser."""
+    try:
+        if int(sc.eevee.volumetric_tile_size) > 2:
+            sc.eevee.volumetric_tile_size = "2"
+    except (AttributeError, TypeError, ValueError):
+        pass
 
 
 def _shape_get(self):
@@ -659,11 +787,17 @@ def register():
     bpy.types.Object.b4d_neb_shape_pick = bpy.props.EnumProperty(
         name="Shape", items=[(i, l, d, n) for n, (i, l, d) in enumerate(SHAPES)], get=_shape_get, set=_shape_set,
         description="The nebula's shape (the custom property b4d_neb_shape: 0 Sphere, 1 Disc, 2 Wispy)")
+    bpy.types.Scene.b4d_neb_engine = bpy.props.EnumProperty(
+        name="Render Engine", items=[("EEVEE", "EEVEE", "Render with EEVEE"), ("CYCLES", "Cycles", "Render with Cycles")],
+        get=_engine_get, set=_engine_set,
+        description="The scene's render engine (the same setting as Render Properties > Render Engine)")
     kinds.add(KIND, LABEL, ICON, tabs=[("NEBULA", "Nebula")], pages={"NEBULA": page}, titles={"NEBULA": LABEL},
               describe="A glowing cloud of gas and dust in space, with stars and lights inside")
 
 
 def unregister():
+    if hasattr(bpy.types.Scene, "b4d_neb_engine"):
+        del bpy.types.Scene.b4d_neb_engine
     for n in ("b4d_neb_shape_pick",) + STAR_PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
