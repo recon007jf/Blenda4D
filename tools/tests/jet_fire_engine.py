@@ -1,6 +1,7 @@
 # Headless test of the Jet Fire presets (jet_fire_presets.py): each comes in from the Asset Browser's presets, every
 # control on its page changes the plume, Throttle 0 shows nothing, it flickers on its own as frames go by, it renders in
-# EEVEE and Cycles, and the saved file has no drivers or scripts.
+# EEVEE and Cycles (with no shader errors, and the plume as bright in EEVEE as in Cycles), and the saved file has no
+# drivers or scripts.
 #   BLENDER_USER_CONFIG=<scratch> C4DKIT_NO_SESSION=1 Blender -b --factory-startup --python tools/tests/jet_fire_engine.py
 # B4D_OUT=<folder>: where the renders and the saved .blend go (else a temporary folder).
 # B4D_THUMBS=1: also render blenda4d/presets/<id>.png (256 x 256) for the Asset Browser.
@@ -48,6 +49,44 @@ def stats(ob):
     names = {a.name for a in me.attributes}
     ob.evaluated_get(dg).to_mesh_clear()
     return n, -min(zs), max(rs), names, -sum(zs) / n          # last: how far down the plume its points sit on average
+
+
+def attributes_read(tree, seen=None):
+    """The mesh attributes a material's node tree reads, through its node groups."""
+    seen = set() if seen is None else seen
+    names = set()
+    for n in tree.nodes:
+        if n.type == "ATTRIBUTE" and n.attribute_type == "GEOMETRY":
+            names.add(n.attribute_name)
+        elif n.type == "GROUP" and n.node_tree is not None and n.node_tree.name not in seen:
+            seen.add(n.node_tree.name)
+            names |= attributes_read(n.node_tree, seen)
+    return names
+
+
+def render_errors(render):
+    """Render, catching what Blender writes meanwhile (its log, where the GPU backend reports shaders it can't build,
+    goes to stdout; Python's warnings to stderr) and passing it on; the lines that say a shader failed."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with tempfile.TemporaryFile(mode="w+b") as tmp:
+        saved = {fd: os.dup(fd) for fd in (1, 2)}
+        for fd in saved:
+            os.dup2(tmp.fileno(), fd)
+        try:
+            render()
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            for fd, keep in saved.items():
+                os.dup2(keep, fd)
+                os.close(keep)
+        tmp.seek(0)
+        text = tmp.read().decode("utf-8", "replace")
+    sys.stdout.write(text)
+    sys.stdout.flush()
+    return [ln for ln in text.splitlines() if "Failed to create PSO" in ln
+            or ("shader" in ln.lower() and ("error" in ln.lower() or "failed" in ln.lower()))]
 
 
 def stage(sc, ob, engine, path, size=320, samples=16, thumb=False, view="side"):
@@ -150,7 +189,7 @@ def main():
     check(kinds.kind_of(ob) == jf.KIND and "JET" in kinds.KINDS[jf.KIND]["pages"], "it has its Jet Fire page")
     base = stats(ob)
     check(base[0] > 500, f"it has a plume ({base[0]} points)")
-    for n in ("jf_ring", "jf_v", "jf_mask", "jf_throttle", "jf_frame", "jf_time", "jf_glow"):
+    for n in ("jf_ring", "jf_clock", "jf_look", "jf_tint"):
         check(n in base[3], f"what the materials read, {n}, is on it")
 
     # every size control changes the shape
@@ -184,17 +223,17 @@ def main():
             check(m.node_tree.nodes.get(node_name) is not None, f"{label}: its {node_name} node")
 
     # the master pulse and the time the textures turn with
-    def attr_mean(name):
+    def attr_mean(name, i):
         dg = bpy.context.evaluated_depsgraph_get()
         me = ob.evaluated_get(dg).to_mesh()
-        vals = [d.value for d in me.attributes[name].data]
+        vals = [d.vector[i] for d in me.attributes[name].data]
         ob.evaluated_get(dg).to_mesh_clear()
         return sum(vals) / len(vals)
 
     sc.frame_set(1)
-    l1, g1, t1 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_time")
+    l1, g1, t1 = stats(ob)[1], attr_mean("jf_look", 1), attr_mean("jf_clock", 2)      # (the glow, the time)
     sc.frame_set(13)
-    l2, g2, t2 = stats(ob)[1], attr_mean("jf_glow"), attr_mean("jf_time")
+    l2, g2, t2 = stats(ob)[1], attr_mean("jf_look", 1), attr_mean("jf_clock", 2)
     check(abs(l1 - l2) > 1e-3 or abs(g1 - g2) > 1e-3, f"Pulse: it surges ({l1:.3f}/{g1:.3f} -> {l2:.3f}/{g2:.3f})")
     check(abs(t2 - t1 - 0.5) < 1e-3, f"the textures' time runs with the scene ({t1:.2f} -> {t2:.2f})")
     old = jf.get(ob, "Pulse Amount")
@@ -246,20 +285,29 @@ def main():
     bpy.context.view_layer.update()
     check((r.matrix_world.translation - cube.matrix_world.translation).length < 1.5, "at the drop point")
 
-    # each preset renders, in EEVEE and Cycles
+    # each preset renders, in EEVEE and Cycles: no shader fails to build (Metal allows a shader 31 buffers, and each
+    # mesh attribute a material reads takes one: nine overflowed it on Blender 5.3, and EEVEE drew the diamonds alone),
+    # and EEVEE's plume glows about as much as Cycles' (a plume material that EEVEE couldn't draw leaves it dark)
     for pid in jf.PRESETS:
         sc = fresh()
         o = jf.make(bpy.context, pid, location=(0, 0, 0))
         sc.frame_set(12)
+        for key, label, *_ in jf.ELEMENTS:
+            reads = attributes_read(jf.element_material(o, key).node_tree)
+            check(len(reads) <= 5, f"{pid}: {label} reads {len(reads)} mesh attributes (at most 5: {sorted(reads)})")
+        bright = {}
         for eng in ("BLENDER_EEVEE", "CYCLES"):
             path = os.path.join(OUT, f"{pid}_{eng.lower()}.png")
-            stage(sc, o, eng, path, size=320, samples=16 if eng == "CYCLES" else 32)
+            bad = render_errors(lambda: stage(sc, o, eng, path, size=320, samples=16 if eng == "CYCLES" else 32))
+            check(not bad, f"{pid}: no shader errors in {eng}" + (f" ({len(bad)}: {bad[0].strip()})" if bad else ""))
             img = bpy.data.images.load(path)
             px = list(img.pixels)
             lum = [px[i] + px[i + 1] + px[i + 2] for i in range(0, len(px), 4)]
-            bright = sum(1 for v in lum if v > 0.6) / len(lum)
-            check(bright > 0.01, f"{pid} renders in {eng} ({bright * 100:.1f}% of the picture glows)")
+            bright[eng] = sum(1 for v in lum if v > 0.6) / len(lum)
+            check(bright[eng] > 0.01, f"{pid} renders in {eng} ({bright[eng] * 100:.1f}% of the picture glows)")
             bpy.data.images.remove(img)
+        e, c = bright["BLENDER_EEVEE"], bright["CYCLES"]
+        check(e > 0.7 * c, f"{pid}: the plume glows in EEVEE as in Cycles ({e * 100:.2f}% / {c * 100:.2f}%)")
         if os.environ.get("B4D_THUMBS"):
             stage(sc, o, "BLENDER_EEVEE", os.path.join(jf.PREVIEWS, pid + ".png"), size=256, samples=64, thumb=True)
 

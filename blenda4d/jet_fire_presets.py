@@ -34,7 +34,7 @@ KIND = "jet_fire"
 LABEL = "Jet Fire"
 ICON = "FORCE_WIND"
 GROUP = "Blenda Jet Fire"
-VERSION = 4
+VERSION = 5
 TAU = 2.0 * math.pi
 
 # The node group's inputs: (name, socket type, default, min, max, tooltip).
@@ -518,13 +518,21 @@ def _fill(g):
     join = b.node("GeometryNodeJoinGeometry")
     for geo in (rear, diamonds, nozzle, outer, core):
         b.put(join.inputs[0], geo)
-    # what every element's material reads: the master throttle, the frame and time, the master glow
-    geo = b.store(join.outputs[0], "jf_throttle", thr)
-    geo = b.store(geo, "jf_frame", frame)
-    geo = b.store(geo, "jf_time", secs)
-    geo = b.store(geo, "jf_glow", glow)
+    # what every element's material reads, packed three to a vector, since Metal gives a shader only 31 buffers and
+    # each attribute it reads takes one (nine overflowed it on Blender 5.3): jf_ring holds the direction round the
+    # plume (x, y; its z is always 0) and how far along it is (z, from jf_v); jf_clock the master throttle, the frame
+    # and the time; jf_look the element's mask, the master glow and the Tint Amount; jf_tint the Tint
+    def named(name, kind="FLOAT"):
+        n = b.node("GeometryNodeInputNamedAttribute", data_type=kind)
+        n.inputs["Name"].default_value = name
+        return n.outputs[0]
+
+    rs = b.node("ShaderNodeSeparateXYZ")
+    b.put(rs.inputs[0], named("jf_ring", "FLOAT_VECTOR"))
+    geo = b.store(join.outputs[0], "jf_ring", b.xyz(rs.outputs["X"], rs.outputs["Y"], named("jf_v")), "FLOAT_VECTOR")
+    geo = b.store(geo, "jf_clock", b.xyz(thr, frame, secs), "FLOAT_VECTOR")
+    geo = b.store(geo, "jf_look", b.xyz(named("jf_mask"), glow, inp["Tint Amount"]), "FLOAT_VECTOR")
     geo = b.store(geo, "jf_tint", inp["Tint"], "FLOAT_COLOR")
-    geo = b.store(geo, "jf_tint_amount", inp["Tint Amount"])
     smooth = b.node("GeometryNodeSetShadeSmooth")
     b.put(smooth.inputs["Geometry"], geo)
 
@@ -559,6 +567,13 @@ def group():
 # --- the shader groups -----------------------------------------------------------------------------------------------
 def _attr(b, name, out="Fac"):
     return b.node("ShaderNodeAttribute", attribute_type="GEOMETRY", attribute_name=name).outputs[out]
+
+
+def _packed(b, name):
+    """The three numbers packed in the geometry's vector attribute name (see the end of _fill)."""
+    s = b.node("ShaderNodeSeparateXYZ")
+    b.put(s.inputs[0], _attr(b, name, "Vector"))
+    return s.outputs["X"], s.outputs["Y"], s.outputs["Z"]
 
 
 def _noise(b, ring, seed, freq, detail=0.0, offset=0.0, raw=False):
@@ -992,12 +1007,13 @@ def element_group():
     b = _Tree(g)
     gi = b.node("NodeGroupInput").outputs
     go = b.node("NodeGroupOutput")
-    t, fr, thr = _attr(b, "jf_time"), _attr(b, "jf_frame"), _attr(b, "jf_throttle")
+    thr, fr, t = _packed(b, "jf_clock")
+    rx, ry, v = _packed(b, "jf_ring")
+    mask_in, glow, _amount = _packed(b, "jf_look")
     rot = b.node("ShaderNodeVectorRotate", rotation_type="Z_AXIS")
-    b.put(rot.inputs["Vector"], b.vec("NORMALIZE", _attr(b, "jf_ring", "Vector")))
+    b.put(rot.inputs["Vector"], b.vec("NORMALIZE", b.xyz(rx, ry, 0.0)))
     b.put(rot.inputs["Angle"], b.mul(fr, gi["Scroll Speed"], TAU))      # constant, every frame, never eased
     b.put(go.inputs["Ring"], rot.outputs[0])
-    v = _attr(b, "jf_v")
     b.put(go.inputs["V"], v)
     kin = b.smooth(thr, gi["Kicks In At"], b.add(gi["Kicks In At"], b.math("MAXIMUM", gi["Fade"], 0.001)))
     ff = b.math("MAXIMUM", gi["Fade Frames"], 0.001)
@@ -1009,8 +1025,8 @@ def element_group():
     n.inputs["Detail"].default_value = 2.0
     flick = b.math("MAXIMUM", b.add(1.0, b.mul(b.sub(n.outputs["Fac"], 0.5), 2.0, gi["Flicker"])), 0.0)
     tail = b.math("POWER", b.math("SUBTRACT", 1.0, v, clamp=True), gi["Tail Fade"])
-    mask = b.math("POWER", _attr(b, "jf_mask"), 2.0)
-    s = b.mul(b.math("MULTIPLY", gi["On"], 1.0), kin, on_f, off_f, flick, tail, mask, _attr(b, "jf_glow"))
+    mask = b.math("POWER", mask_in, 2.0)
+    s = b.mul(b.math("MULTIPLY", gi["On"], 1.0), kin, on_f, off_f, flick, tail, mask, glow)
     b.put(go.inputs["Strength"], s)
     b.put(go.inputs["Edge Fade"], gi["Edge Fade"])
     b.put(go.inputs["Brightness"], gi["Brightness"])
@@ -1161,7 +1177,7 @@ def make_material(name, key, texture, values=None):
     low = b.math("MINIMUM", b.math("MINIMUM", sep.outputs[0], sep.outputs[1]), sep.outputs[2])
     white = b.smooth(low, WHITE_HOT[0], WHITE_HOT[1])
     tn = b.node("ShaderNodeMix", name="Tint", data_type="RGBA", blend_type="COLOR")
-    b.put(tn.inputs[0], _attr(b, "jf_tint_amount"))
+    b.put(tn.inputs[0], _packed(b, "jf_look")[2])
     b.put(tn.inputs[6], tex)
     b.put(tn.inputs[7], b.mix(_attr(b, "jf_tint", "Color"), (1.0, 1.0, 1.0, 1.0), white))
     tex = tn.outputs[2]
