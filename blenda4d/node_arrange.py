@@ -429,6 +429,8 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_free_parked):
+        bpy.app.timers.unregister(_free_parked)
     bpy.types.NODE_HT_header.remove(_header)
     bpy.utils.unregister_class(BLENDA4D_OT_node_arrange)
 
@@ -481,7 +483,7 @@ def subgroup(tree, label, fn):
     name = f"{tree.name} {label}"
     old = bpy.data.node_groups.get(name)
     if old is not None:
-        bpy.data.node_groups.remove(old)
+        park(old)                                         # freed after this update, never inside it (park)
     inner = bpy.data.node_groups.new(name, tree.bl_idname)
     inner[PART_OWNER] = tree.name
     links = _PortLinks(inner)
@@ -516,4 +518,47 @@ def subgroup(tree, label, fn):
 def drop_parts(tree_name):
     """The node groups an earlier build of this tree made for its stages."""
     for g in [g for g in bpy.data.node_groups if g.get(PART_OWNER) == tree_name]:
-        bpy.data.node_groups.remove(g)
+        park(g)
+
+
+# --- old node groups, freed later -------------------------------------------------------------------------------------
+# A rebuild must not free the node group it replaces there and then: it runs inside an operator or an update, and
+# Blender can still list the freed group in that update's depsgraph.updates, so any handler that reads it (ours or
+# another add-on's) reads freed memory. On Windows that crashed Blender (adding a Fields layer, Dec 2026). So the old
+# group is parked: renamed out of the way (its name is free for the new one at once), marked, and freed by a one-shot
+# timer once the update is over. Unfreed, it is a zero-user group Blender does not save.
+PARKED = "b4d_parked"
+
+
+def park(g):
+    for key in (PART_OWNER, "b4d_owner"):                 # no longer found as anyone's group or stage
+        if key in g:
+            del g[key]
+    g[PARKED] = True
+    g.name = ".b4d old " + g.name                         # a dot: Blender's lists leave it out
+    if not bpy.app.timers.is_registered(_free_parked):
+        bpy.app.timers.register(_free_parked, first_interval=1.0)
+
+
+def _free_parked():
+    """The parked groups nothing else uses any more (one parked group may use another: its stages)."""
+    parked = [g for g in bpy.data.node_groups if g.get(PARKED)]
+    if not parked:
+        return None
+    try:
+        bpy.context.evaluated_depsgraph_get()             # any update still to come runs now, while they exist
+    except Exception:
+        pass
+    parked = [g for g in bpy.data.node_groups if g.get(PARKED)]
+    users = bpy.data.user_map(subset=parked)
+    free = set(parked)
+    changed = True
+    while changed:                                        # keep any still used from outside (and what it uses)
+        changed = False
+        for g in list(free):
+            if any(u not in free for u in users.get(g, ())):
+                free.discard(g)
+                changed = True
+    if free:
+        bpy.data.batch_remove(list(free))
+    return None
