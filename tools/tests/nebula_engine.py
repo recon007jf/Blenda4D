@@ -3,7 +3,7 @@
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> C4DKIT_NO_SESSION=1 Blender -b --factory-startup \
 #       --python tools/tests/nebula_engine.py
 # Environment: B4D_RES (render width, default 320), B4D_ONLY (comma list of preset ids), B4D_ENGINES (EEVEE,CYCLES),
-# B4D_CYCLES_SAMPLES (default 128), B4D_TILE (EEVEE volume resolution to render at; default: what a build sets).
+# B4D_CYCLES_SAMPLES (default 128), B4D_WORLD (the world's grey, default 0), B4D_HDRI (an .exr for the world), B4D_TILE (EEVEE volume resolution to render at; default: what a build sets).
 import os
 import sys
 import time
@@ -46,7 +46,12 @@ def stage():
     sc.world = w
     w.use_nodes = True
     bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    g = float(os.environ.get("B4D_WORLD", "0"))                     # the world's grey (Blender's own default is 0.05)
+    bg.inputs["Color"].default_value = (g, g, g, 1.0)
+    if os.environ.get("B4D_HDRI"):                                  # an HDRI world (a path to an .exr)
+        env = w.node_tree.nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(os.environ["B4D_HDRI"])
+        w.node_tree.links.new(env.outputs["Color"], bg.inputs["Color"])
     sc.render.resolution_x = RES
     sc.render.resolution_y = RES * 9 // 16
     sc.render.resolution_percentage = 100

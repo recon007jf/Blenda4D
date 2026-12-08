@@ -46,7 +46,7 @@ PRESETS = {
         "name": "Crimson Nebula",
         "description": "Towering cliffs of dark gas with glowing red rims, lit by a star hidden among them",
         "tags": ("nebula", "space", "gas", "cloud", "red", "stars", "galaxy", "cosmos"),
-        "gas": {"shape": 0, "seed": 4, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 0.0, "reach": 0.3,
+        "gas": {"shape": 0, "seed": 4, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 30.0, "reach": 1.5,
                 "hollow": 0.05, "color_1": (1.0, 0.3, 0.22), "color_2": (0.03, 0.02, 0.16), "hot": (1.0, 0.4, 0.4),
                 "dust_color": (0.3, 0.08, 0.05)},
         "lights": [((1.0, 0.42, 0.28), 13000, (0.0, 0.33, 0.0)), ((1.0, 0.42, 0.28), 300, (0.25, 0.5, 0.15)),
@@ -57,7 +57,7 @@ PRESETS = {
         "name": "Blue Veil",
         "description": "Cool folds of gas with pale blue rims fading into deep blue haze: calm and deep",
         "tags": ("nebula", "space", "blue", "teal", "gas", "veil", "cloud", "stars", "cosmos"),
-        "gas": {"shape": 0, "seed": 8, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 0.0, "reach": 0.3,
+        "gas": {"shape": 0, "seed": 8, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 30.0, "reach": 1.5,
                 "hollow": 0.05, "color_1": (0.55, 0.8, 1.0), "color_2": (0.12, 0.02, 0.06), "hot": (0.4, 0.8, 1.0),
                 "dust_color": (0.05, 0.08, 0.15)},
         "lights": [((0.4, 0.72, 1.0), 13000, (0.0, 0.33, 0.0)), ((0.4, 0.72, 1.0), 300, (-0.25, 0.5, 0.15)),
@@ -68,7 +68,7 @@ PRESETS = {
         "name": "Wispy Remnant",
         "description": "Ragged teal-rimmed walls of gas round a bright star, with the blue glow of thin gas beyond",
         "tags": ("nebula", "supernova", "remnant", "wispy", "threads", "space", "teal", "orange", "explosion"),
-        "gas": {"shape": 0, "seed": 10, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 0.0, "reach": 0.3,
+        "gas": {"shape": 0, "seed": 10, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 30.0, "reach": 1.5,
                 "hollow": 0.05, "color_1": (0.35, 1.0, 0.8), "color_2": (0.027, 0.0045, 0.006), "hot": (0.6, 1.0, 0.9),
                 "dust_color": (0.2, 0.12, 0.08)},
         "lights": [((0.35, 1.0, 0.75), 13000, (0.0, 0.33, 0.0)), ((0.35, 1.0, 0.75), 300, (0.3, 0.5, 0.2)),
@@ -79,7 +79,7 @@ PRESETS = {
         "name": "Golden Disc",
         "description": "Billowing gold-rimmed gas in a flat band, over a deep blue haze",
         "tags": ("nebula", "disc", "galaxy", "gold", "orange", "blue", "space", "core", "cosmos"),
-        "gas": {"shape": 1, "seed": 12, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 0.0, "reach": 0.3,
+        "gas": {"shape": 1, "seed": 12, "density": 1.0, "detail": 0.6, "dust": 0.5, "glow": 30.0, "reach": 1.5,
                 "hollow": 0.05, "color_1": (1.0, 0.62, 0.15), "color_2": (0.02, 0.04, 0.2), "hot": (1.0, 0.8, 0.5),
                 "dust_color": (0.2, 0.1, 0.04)},
         "lights": [((1.0, 0.55, 0.16), 13000, (0.0, 0.33, 0.0)), ((1.0, 0.55, 0.16), 300, (0.3, 0.5, 0.0)),
@@ -101,8 +101,9 @@ GAS = [
     ("gas_mult", "Gas Multiplier", 1.0, 0.0, 20.0, "How thick the thin lit gas round the folds is (multiplies the "
                                                    "Gas Density ramp)"),
     ("dust", "Dust Lanes", 0.5, 0.0, 1.0, "How much of the gas is dense dark dust (the black bodies of the folds)"),
-    ("glow", "Gas Glow", 0.0, 0.0, 100.0, "How strongly the thin gas near the lights glows by itself"),
-    ("reach", "Glow Reach", 0.35, 0.02, 2.0, "How far each light's glow spreads into the gas (1 is the nebula's radius)"),
+    ("glow", "Gas Glow", 30.0, 0.0, 100.0, "How strongly the gas glows by itself, in its own colours (so it shows "
+                                        "against any sky or HDRI, whatever the lights do)"),
+    ("reach", "Glow Reach", 1.5, 0.02, 3.0, "How far each light's glow spreads into the gas (1 is the nebula's radius)"),
     ("hollow", "Hollow", 0.05, 0.0, 0.8, "The hole round the first light, so it is not buried in the gas (1 is the "
                                         "nebula's radius)"),
     ("falloff", "Falloff Size", 1.1, 0.2, 3.0, "How far out the gas reaches before the Falloff ramp clears it (1 is "
@@ -343,14 +344,20 @@ def _gas_material(name, lights):
         f = M("DIVIDE", 1.0, M("MULTIPLY_ADD", q, q, 1.0))
         near = f if near is None else M("ADD", near, f)
     glow = M("MULTIPLY", M("MULTIPLY", M("MULTIPLY", near, A("glow")), M("SUBTRACT", 1.0, body)), skin)
-    glow = M("MULTIPLY", glow, M("MULTIPLY", inv, 0.05))
+    glow = M("MULTIPLY", glow, M("MULTIPLY", inv, 0.5))
 
     pv = t.node("ShaderNodeVolumePrincipled", 900, 300)
     t.feed(pv.inputs["Color"], color)
     pv.inputs["Absorption Color"].default_value = (0.0, 0.0, 0.0, 1.0)
     pv.inputs["Anisotropy"].default_value = 0.0
     t.feed(pv.inputs["Density"], d)
-    t.feed(pv.inputs["Emission Color"], A("hot"))
+    # it glows in the gas's own colour (the rims in the Gas Color, the thin gas between in the Deep Color), tinted by
+    # the Glow Color: the folds keep their dark gaps however strong the glow
+    tint = t.node("ShaderNodeMix", *at(), data_type="RGBA", blend_type="MULTIPLY", clamp_result=True)
+    tint.inputs[0].default_value = 1.0
+    t.feed(tint.inputs[6], alb)
+    t.feed(tint.inputs[7], A("hot"))
+    t.feed(pv.inputs["Emission Color"], tint.outputs[2])
     t.feed(pv.inputs["Emission Strength"], glow)
     out = t.node("ShaderNodeOutputMaterial", 1200, 300)
     t.feed(out.inputs["Volume"], pv.outputs["Volume"])
