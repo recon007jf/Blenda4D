@@ -22,7 +22,7 @@ KIND = "jet_engine"
 LABEL = "Jet Engine"
 ICON = "FORCE_WIND"
 LIFT = 1.1                     # the engine's axis above the drop point, so it sits on the floor
-OPEN_MIN = 0.5                 # the Nozzle Control's size when the nozzle is closed; open is one more
+OPEN_MIN = 0.5                 # the nozzle's scale when closed; fully open is one more
 
 
 def _layer(lc, coll):
@@ -38,8 +38,10 @@ def _layer(lc, coll):
 def _control(rig, coll):
     """The nozzle's control: an Empty drawn as a circle behind the nozzle, an object you click and move or scale with
     the gizmo. The rig's Controller bone copies it: move it sideways to aim the nozzle (along the engine it is locked,
-    and it reaches as far as the nozzle can aim); scale it to open or close the nozzle, from closed at half size to
-    fully open at one and a half. The page's Nozzle Opening slider is the same size, 0 to 1."""
+    and it reaches as far as the nozzle can aim); scale it to open or close the nozzle (half size closed, one and a
+    half fully open). The engine's Nozzle Opening (0 closed, 0.5 rest, 1 open; the page's slider) opens it too: it
+    drives the bone's own scale, which the circle's multiplies, so either can be used and keyframed on its own, both
+    plain stored values (the rig's limits keep the two together between closed and fully open)."""
     e = bpy.data.objects.new("Nozzle Control", None)
     coll.objects.link(e)
     e.empty_display_type = "CIRCLE"
@@ -68,10 +70,22 @@ def _control(rig, coll):
         setattr(ls, f"max_{ax}", OPEN_MIN + 1.0)
     ls.use_transform_limit = True
     pb = rig.pose.bones["Controller"]
+    rig["Nozzle Opening"] = 0.5
+    rig.id_properties_ui("Nozzle Opening").update(min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, subtype="FACTOR",
+                                                  description="How open the nozzle is: 0 closed, 0.5 rest, 1 fully open")
+    for i in range(3):
+        d = pb.driver_add("scale", i).driver
+        d.type = "SCRIPTED"
+        v = d.variables.new()
+        v.name = "o"
+        v.targets[0].id, v.targets[0].data_path = rig, '["Nozzle Opening"]'
+        d.expression = f"{OPEN_MIN} + o"
     cl = pb.constraints.new("COPY_LOCATION")
     cl.target = e
-    cs = pb.constraints.new("COPY_SCALE")
+    cs = pb.constraints.new("COPY_SCALE")             # the circle's size times the Nozzle Opening's
     cs.target = e
+    cs.use_offset = True
+    cs.owner_space = cs.target_space = "LOCAL"
     n = len(pb.constraints)
     pb.constraints.move(n - 2, 0)                     # copy first; the bone's own limits apply after
     pb.constraints.move(n - 1, 1)
@@ -85,7 +99,12 @@ def _dress(rig, coll):
     for b in arm.bones:
         hide.assign(b)
     hide.is_visible = False
-    return _control(rig, coll)
+    ctl = _control(rig, coll)
+    keep = {rig, ctl, flame_of(rig)}
+    for o in coll.all_objects:                        # the parts stay out of the Objects list (they ride on the rig)
+        if o not in keep:
+            o["b4d_internal"] = True
+    return ctl
 
 
 def control_of(ob):
@@ -101,18 +120,6 @@ def rig_of(ob):
     if ob is not None and ob.get("b4d_jet_control"):
         return ob.parent
     return ob
-
-
-def _opening_get(ob):
-    ctl = control_of(rig_of(ob))
-    return min(1.0, max(0.0, ctl.scale[0] - OPEN_MIN)) if ctl is not None else 0.5
-
-
-def _opening_set(ob, v):
-    ctl = control_of(rig_of(ob))
-    if ctl is not None:
-        s = OPEN_MIN + min(1.0, max(0.0, v))
-        ctl.scale = (s, s, s)
 
 
 def _view3d(context):
@@ -192,7 +199,8 @@ def page(col, ob):
     c.separator()
     c.prop(ctl, "location", index=1, text="Aim Sideways")
     c.prop(ctl, "location", index=2, text="Aim Up")
-    c.prop(rig, "b4d_jet_opening", text="Nozzle Opening", slider=True)
+    if "Nozzle Opening" in rig.keys():
+        c.prop(rig, '["Nozzle Opening"]', text="Nozzle Opening", slider=True)
     c.separator()
     fl = flame_of(rig)
     r = c.row()
@@ -206,9 +214,6 @@ def page(col, ob):
 
 def register():
     from .. import kinds
-    bpy.types.Object.b4d_jet_opening = bpy.props.FloatProperty(
-        name="Nozzle Opening", min=0.0, max=1.0, subtype="FACTOR", get=_opening_get, set=_opening_set,
-        description="How open the nozzle is: 0 closed, 0.5 rest, 1 fully open (the Nozzle Control circle's size)")
     kinds.add(KIND, LABEL, ICON, tabs=[("ENGINE", LABEL)], pages={"ENGINE": page}, titles={"ENGINE": LABEL},
               describe="A jet engine with a thrust-vectoring nozzle: aim and open it with the circle behind it")
 
@@ -216,5 +221,3 @@ def register():
 def unregister():
     from .. import kinds
     kinds.KINDS.pop(KIND, None)
-    if hasattr(bpy.types.Object, "b4d_jet_opening"):
-        del bpy.types.Object.b4d_jet_opening

@@ -178,26 +178,61 @@ def main():
     far = plume_axis(fl)
     check(abs(far.y - side.y) < 0.02, f"pushed past its reach, the nozzle stops at its limit ({far.y:.2f})")
     pc.location = home
-    for op, s, want in ((0.0, 0.5, 0.8), (1.0, 1.5, 1.2)):
-        pc.scale = (s, s, s)                          # scaling the circle opens and closes the nozzle
+    def opening(op=None, size=None):
+        if op is not None:
+            rig["Nozzle Opening"] = op
+            rig.update_tag()
+        if size is not None:
+            pc.scale = (size, size, size)
         bpy.context.view_layer.update()
-        check(abs(rig.b4d_jet_opening - op) < 1e-3, f"the circle at size {s} reads Nozzle Opening {op}")
+        return jf.get(fl, "Width")
+
+    for s, want in ((0.5, 0.8), (1.5, 1.2)):              # the circle alone (the slider at rest)
+        opening(0.5, s)
         ex, wd = exit_radius(rig), jf.get(fl, "Width")
-        check(abs(wd - want) < 0.01, f"scaled to {s}, the flame's width is {wd:.2f} (want {want})")
+        check(abs(wd - want) < 0.01, f"the circle scaled to {s}: the flame's width is {wd:.2f} (want {want})")
+        check((ex - rest_exit) * (s - 1) > 0.02, f"the circle scaled to {s}: the nozzle exit goes {rest_exit:.3f} -> {ex:.3f}")
+        check(abs(wd / rest_width - ex / rest_exit) < 0.03,
+              f"the flame widens with the exit ({wd / rest_width:.2f} / {ex / rest_exit:.2f})")
+    for op, s, want in ((0.0, 0.5, 0.8), (1.0, 1.5, 1.2)):  # the slider alone (the circle at rest)
+        opening(op, 1.0)
+        ex, wd = exit_radius(rig), jf.get(fl, "Width")
+        check(abs(wd - want) < 0.01, f"Nozzle Opening {op}: the flame's width is {wd:.2f} (want {want})")
         check((ex - rest_exit) * (s - 1) > 0.02, f"scaled to {s}, the nozzle exit goes {rest_exit:.3f} -> {ex:.3f}")
         check(abs(wd / rest_width - ex / rest_exit) < 0.03,
               f"the flame widens with the exit ({wd / rest_width:.2f} / {ex / rest_exit:.2f})")
-    pc.scale = (2.5, 2.5, 2.5)
-    bpy.context.view_layer.update()
-    check(abs(pc.matrix_world.to_scale().x - 1.5) < 1e-3, "scaled past fully open, the circle stops at fully open")
-    rig.b4d_jet_opening = 0.37                        # the page's slider: smooth, in between gives in between
-    bpy.context.view_layer.update()
-    mid = jf.get(fl, "Width")
-    check(abs(pc.scale[0] - 0.87) < 1e-4, f"the slider at 0.37 sizes the circle to 0.87 ({pc.scale[0]:.3f})")
+    wd = opening(0.5, 2.5)
+    check(abs(pc.matrix_world.to_scale().x - 1.5) < 1e-3 and abs(wd - 1.2) < 0.01,
+          "scaled past fully open, the circle and the nozzle stop at fully open")
+    wd = opening(1.0, 1.5)
+    check(abs(wd - 1.2) < 0.01, f"both fully open together stay at fully open ({wd:.2f})")
+    mid = opening(0.37, 1.0)                          # smooth: in between gives in between
     check(abs(mid - (1.0 + 0.4 * (0.87 - 1))) < 0.01, f"Nozzle Opening 0.37 gives a flame width in between ({mid:.3f})")
-    ctl.b4d_jet_opening = 0.5                         # (the control's page has the same slider)
-    bpy.context.view_layer.update()
-    check(abs(pc.scale[0] - 1.0) < 1e-4, "the slider on the control's own page works too")
+    mid = opening(0.5, 0.87)
+    check(abs(mid - (1.0 + 0.4 * (0.87 - 1))) < 0.01, f"the circle at 0.87 gives a flame width in between ({mid:.3f})")
+    # keyframes: each control animates the opening on its own
+    opening(0.5, 1.0)
+    for frames, label in (((1, 0.0), (21, 1.0)), "the Nozzle Opening"), (((1, 0.5), (21, 1.5)), "the circle's scale"):
+        for f, v in frames:
+            if label == "the Nozzle Opening":
+                rig["Nozzle Opening"] = v
+                rig.keyframe_insert('["Nozzle Opening"]', frame=f)
+            else:
+                pc.scale = (v, v, v)
+                pc.keyframe_insert("scale", frame=f)
+        got = []
+        for f in (1, 11, 21):
+            sc.frame_set(f)
+            got.append(jf.get(fl, "Width"))
+        check(abs(got[0] - 0.8) < 0.01 and 0.9 < got[1] < 1.1 and abs(got[2] - 1.2) < 0.01,
+              f"keyframed, {label} animates the opening (frames 1, 11, 21: {', '.join(f'{w:.2f}' for w in got)})")
+        for o in (rig, pc):
+            if o.animation_data:
+                o.animation_data.action = None            # (the keys only: the rig's drivers stay)
+        opening(0.5, 1.0)
+    shown = [o.name for o in coll.all_objects if not o.get("b4d_internal")]
+    check(sorted(shown) == sorted([rig.name, ctl.name, fl.name]),
+          f"the Objects list shows only the engine, its Nozzle Control and its flame ({len(shown)}: {shown[:6]})")
     rig["Throttle"] = 0.0
     rig.update_tag()                                  # (a property set from Python needs a nudge; the page's field does it)
     bpy.context.view_layer.update()
