@@ -332,7 +332,7 @@ def _prop(name, label, kind, default, options, ok, desc):
 class B4DBody(bpy.types.PropertyGroup):
     tagged: bpy.props.BoolProperty(default=False)
     role: bpy.props.EnumProperty(items=[("RIGID", "Rigid Body", ""), ("CLOTH", "Cloth", ""),
-                                        ("COLLIDER", "Collider", "")], default="RIGID")
+                                        ("COLLIDER", "Collider", ""), ("ROPE", "Rope", "")], default="RIGID")
     forces: bpy.props.StringProperty(default="", update=_changed)    # force field names, "\n"-separated
     init_state: bpy.props.StringProperty(default="")                 # "" or "Set"
 
@@ -961,6 +961,9 @@ def _sync_cloth(ob, b, scene):
         if (pc.frame_start, pc.frame_end) != (lo, hi):
             pc.frame_start, pc.frame_end = lo, hi
         pc.use_disk_cache = b.cache_location == "EXTERNAL"
+    if ob.get("b4d_cloth_belt") is not None:
+        from . import ropes
+        ropes.sync_cloth_belt(ob, scene)
     return m
 
 
@@ -1034,7 +1037,7 @@ def _sync_rigid_forces(scene):
 
 def _sync_view(ob, b, scene):
     """Draw: the collision shape and the centre of mass of each body."""
-    on = scene.b4d_dyn_show and b.enabled and b.role != "CLOTH"
+    on = scene.b4d_dyn_show and b.enabled and b.role not in ("CLOTH", "ROPE")
     ob.show_bounds = on and scene.b4d_dyn_show_shapes
     if ob.show_bounds:
         sh = b.k_shape if b.role == "COLLIDER" else b.shape
@@ -1043,8 +1046,9 @@ def _sync_view(ob, b, scene):
 
 
 def sync(ob, scene=None):
-    """Write the tag's rows into Blender's physics for this object."""
-    if not tagged(ob) or ob.type != "MESH":
+    """Write the tag's rows into Blender's physics for this object (a rope: ropes.py)."""
+    rope = tagged(ob) and ob.b4d_body.role == "ROPE" and ob.type == "CURVE"
+    if not tagged(ob) or (ob.type != "MESH" and not rope):
         return
     scene = scene or bpy.context.scene
     if _busy[0]:
@@ -1053,6 +1057,11 @@ def sync(ob, scene=None):
     try:
         b = ob.b4d_body
         sync_world(scene)
+        if rope:
+            from . import ropes
+            ropes.sync(ob, scene)
+            _restart(scene)
+            return
         if b.role == "CLOTH":
             _sync_cloth(ob, b, scene)
         else:
@@ -1206,7 +1215,7 @@ RIGID_TABS = [("BASIC", "Basic", ""), ("DYNAMICS", "Dynamics", ""), ("COLLIDER",
 CLOTH_TABS = [("BASIC", "Basic", ""), ("SURFACE", "Surface", ""), ("BALLOON", "Balloon", ""), ("SOFT", "Soft Body", ""),
               ("MIX", "Mix Animation", ""), ("CACHE", "Cache", ""), ("FORCES", "Forces", "")]
 COLLIDER_TABS = [("BASIC", "Basic", ""), ("TAG", "Tag", "")]
-TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS)]
+TABS = [(i, n, d) for i, n, d in dict.fromkeys(RIGID_TABS + CLOTH_TABS + COLLIDER_TABS + [("ROPE", "Tag", "")])]
 
 
 # Rows a Cloner's tag leaves out (its own Trigger stands in for Trigger; the rest have no meaning per clone, or cloth
@@ -1286,7 +1295,8 @@ def _cache_rows(col, ob, b, rigid):
 
 def _basic_rows(col, ob, b, key):
     r = col.row()                            # a read-out, shown at full strength
-    r.label(text=f"Name: {NEW_TAGS[key][1]}")
+    from . import ropes
+    r.label(text=f"Name: {(NEW_TAGS.get(key) or ropes.TAGS[key])[1]}")
     _row(col, b, "expose")
     _row(col, b, "priority")
     _row(col, b, "enabled")
@@ -1304,7 +1314,8 @@ def page(col, ob, key):
         return
     b, wm, sc = ob.b4d_body, bpy.context.window_manager, bpy.context.scene
     role = key if cloner else b.role
-    tabs = {"RIGID": RIGID_TABS, "COLLIDER": COLLIDER_TABS}.get(role, CLOTH_TABS)
+    from . import ropes
+    tabs = {"RIGID": RIGID_TABS, "COLLIDER": COLLIDER_TABS, "ROPE": ropes.TABS}.get(role, CLOTH_TABS)
     tab = wm.b4d_dyn_tab if wm.b4d_dyn_tab in [t[0] for t in tabs] else "BASIC"
     grid = col.grid_flow(row_major=True, columns=4 if len(tabs) > 6 else len(tabs), even_columns=True, align=True)
     grid.use_property_split = False                       # tab buttons, not label + value rows
@@ -1324,6 +1335,9 @@ def page(col, ob, key):
 def _page_rows(col, ob, b, sc, tab, key, cloner, role):
     if tab == "BASIC":
         _basic_rows(col, ob, b, key)
+    elif role == "ROPE":
+        from . import ropes
+        ropes.page_rows(col, ob, b, sc, tab)
     elif role == "COLLIDER":
         _row(col, b, "enabled", text="Use Collider")
         _row(col, b, "k_shape")
@@ -1850,6 +1864,7 @@ NEW_TAGS = {"RIGID": ("Simulation", "Rigid Body", "RIGID_BODY", "Rigid body, act
             "SOFT": ("Simulation", "Soft Body", "MOD_SOFT", "Cloth modifier with internal springs"),
             "BALLOON": ("Simulation", "Balloon", "MESH_UVSPHERE", "Cloth modifier with pressure"),
             "COLLIDER": ("Simulation", "Collider", "RIGID_BODY_CONSTRAINT", "Rigid body, passive and animated")}
+ROPE_ORDER = ("ROPE", "ROPE_BELT", "CLOTH_BELT")   # ropes.py: shown right after Collider
 _saved_tags = {}
 
 classes = (B4DBody, BLENDA4D_OT_dyn_bake, BLENDA4D_OT_dyn_initial, BLENDA4D_OT_dyn_adopt, BLENDA4D_OT_dyn_refresh,
@@ -1957,11 +1972,23 @@ def register():
         tags[k] = t
     for k in NEW_TAGS:
         tags.setdefault(k, NEW_TAGS[k])
+    from . import ropes
+    ordered = {}
+    for k, t in tags.items():                     # Rope, Cloth Belt and Rope Belt right after Collider
+        ordered[k] = t
+        if k == "COLLIDER":
+            ordered.update({r: ropes.TAGS[r] for r in ROPE_ORDER})
     om_menu.TAGS.clear()
-    om_menu.TAGS.update(tags)
+    om_menu.TAGS.update(ordered)
     for k in KEYS:
         om_menu.HOOKS[k] = (has, add, remove)
         tag_pages.EXTRA_PAGES[k] = (lambda k: lambda col, ob: page(col, ob, k))(k)
+    for k in ROPE_ORDER:
+        om_menu.HOOKS[k] = (ropes.has, ropes.add, ropes.remove)
+    tag_pages.EXTRA_PAGES[ropes.KEY] = lambda col, ob: page(col, ob, ropes.KEY)
+    for k in (ropes.BELT, ropes.CLOTH_BELT):
+        tag_pages.EXTRA_PAGES[k] = (lambda k: lambda col, ob: ropes._belt_page(col, ob, k))(k)
+    ropes.register()
     om_menu.HOOKS["COLLISION"] = (_collision_has, _collision_add, _collision_remove)
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
@@ -1974,7 +2001,11 @@ def register():
 
 
 def unregister():
-    from . import dynamics_presets, om_menu, tag_pages
+    from . import dynamics_presets, om_menu, ropes, tag_pages
+    ropes.unregister()
+    for k in ROPE_ORDER:
+        om_menu.HOOKS.pop(k, None)
+        tag_pages.EXTRA_PAGES.pop(k, None)
     dynamics_presets.unregister()
     if _handle[0] is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_handle[0], "WINDOW")
