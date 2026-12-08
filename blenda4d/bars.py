@@ -624,12 +624,12 @@ def _command_groups(context):
             g.operator("blenda4d.axis_lock", text="" if iv else letter, depress=locks[i], **({"icon_value": iv} if iv else {})).axis = i
         return draw
     from . import style
-    out = []
-    if style.is_modern():           # Modern: Undo and Redo first, as in the mock-up (Joseph, 2 December 2026)
+    # the Asset Browser button comes first, before Undo and Redo (Joseph, Dec 8)
+    out = [[(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=_column_on(screen, "ASSETS"), name="ASSETS"), "assets")]]
+    if style.is_modern():           # Modern: Undo and Redo next, as in the mock-up (Joseph, 2 December 2026)
         out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK")), "undo"),
                     (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")), "redo")])
     out += [
-        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=_column_on(screen, "ASSETS"), name="ASSETS"), "assets")],
         [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"), "select")],
         [(1, axis(i, c), "lock_" + c.lower()) for i, c in enumerate("XYZ")] +
         [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True), "orientation")],

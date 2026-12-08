@@ -26,6 +26,10 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
                     "objects are listed, and collections are seen in Blender's Outliner. Collections Blenda 4D makes "
                     "for itself are never listed",
         update=lambda self, context: _om_collections_changed())
+    new_camera_only: bpy.props.BoolProperty(
+        name="New Scene: Camera Only", default=False,
+        description="Every new scene starts with only a camera: no cube and no light. Off: a new scene starts with "
+                    "a Cube, a light and a camera, as in Blender")
     style: bpy.props.EnumProperty(
         name="Interface Style", default="MODERN",
         description="How Blenda 4D looks. Only colours, roundness and pictures change: every button stays where it is",
@@ -38,6 +42,7 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
         self.layout.prop(self, "keys")
         self.layout.prop(self, "mm_filter")
         self.layout.prop(self, "om_collections")
+        self.layout.prop(self, "new_camera_only")
         self.layout.row().prop(self, "style", expand=True)
         from . import updates
         updates.draw_prefs(self.layout)

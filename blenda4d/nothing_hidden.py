@@ -482,6 +482,7 @@ def _before_load(*_args):
 def _after_load(*_args):
     _known.clear()
     _known_coll.clear()
+    _guarded(drop_startup_collection)()
     for sc in bpy.data.scenes:
         _guarded(sync)(sc)
 
@@ -1119,6 +1120,68 @@ def _colls_on():
         return True
 
 
+def drop_startup_collection():
+    """A new, untouched file has no collection, and its cube is Blenda's own Cube: Blender's starting scene puts its objects in one called "Collection",
+    and Blenda moves them to the scene itself and removes it (Joseph, Dec 8: no collections unless they come from a
+    saved file or the user made them). Only for a file never saved and not yet changed, so nothing of the user's is
+    ever touched; a saved file keeps every collection it has."""
+    if bpy.data.filepath or bpy.data.is_dirty:
+        return
+    for sc in bpy.data.scenes:
+        for c in list(sc.collection.children):
+            if c.name != "Collection" or c.children or c.keys() or c.library or c.users > 1:
+                continue
+            for ob in list(c.objects):
+                if ob.name not in sc.collection.objects:
+                    sc.collection.objects.link(ob)
+            bpy.data.collections.remove(c)
+    _procedural_startup_cube()
+
+
+def _procedural_startup_cube():
+    """Blender's starting cube becomes Blenda's own Cube (a live generator with Size and Segments rows): same name,
+    place, material and selection (Joseph, Dec 8). With New Scene: Camera Only on, the cube and the light are removed
+    instead. Only Blender's untouched 2 m cube and its light, never anything the user made."""
+    from . import primitives
+    try:
+        from . import settings
+        camera_only = settings.get().new_camera_only
+    except (KeyError, AttributeError):
+        camera_only = False
+    for sc in bpy.data.scenes:
+        if camera_only:                                # New Scene: Camera Only (settings.py): Blender's light goes too
+            lamp = sc.objects.get("Light")
+            if lamp is not None and lamp.type == "LIGHT" and not lamp.get("b4d_type") and not lamp.children:
+                data = lamp.data
+                bpy.data.objects.remove(lamp)
+                if data.users == 0:
+                    bpy.data.lights.remove(data)
+        old = sc.objects.get("Cube")
+        if (old is None or old.type != "MESH" or old.get("b4d_type") or old.modifiers or old.parent
+                or old.children or len(old.data.vertices) != 8 or tuple(round(d, 3) for d in old.dimensions) != (2, 2, 2)):
+            continue
+        layer = bpy.context.view_layer if bpy.context.scene == sc else sc.view_layers[0]
+        selected, active = old.select_get(view_layer=layer), layer.objects.active == old
+        mat = old.data.materials[0] if len(old.data.materials) else None
+        place = old.matrix_world.copy()
+        homes = list(old.users_collection)
+        mesh = old.data
+        bpy.data.objects.remove(old)
+        if mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+        if camera_only:
+            continue
+        ob = primitives.add_primitive(bpy.context, "cube", name="Cube", collection=homes[0] if homes else sc.collection)
+        for c in homes[1:]:
+            c.objects.link(ob)
+        ob.matrix_world = place
+        if mat is not None:
+            primitives.set_material(ob, mat)
+        ob.select_set(selected, view_layer=layer)
+        if active:
+            layer.objects.active = ob
+
+
 def shown_colls(scene):
     """(collection, the collection it is in or None for the scene's own) for every collection under the scene that is
     the user's, in Outliner order; Blenda's own collections and everything in them are left out. None at all while
@@ -1460,6 +1523,7 @@ def register():
         if fn not in h:
             h.append(fn)
     try:
+        _guarded(drop_startup_collection)()
         for sc in bpy.data.scenes:
             _guarded(sync)(sc)
     except AttributeError:                             # registered before a file is open: load_post does it
