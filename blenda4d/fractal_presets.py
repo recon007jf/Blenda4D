@@ -94,10 +94,18 @@ COMMON = [
     ("Own Light", 0.0, 0.0, 20.0, "A light of the fractal's own from that direction, for a scene without lights "
                                   "(0: lit only by the scene's lamps and world)"),
     ("Own Light Color", (1.0, 0.9, 0.78, 1.0), None, None, "The colour of the fractal's own light"),
+    ("Light Shafts", 0.0, 0.0, 10.0, "Beams of light through the air: the lamp shines through the fractal's gaps and "
+                                     "its shadows cut the beams (0: clear air, no extra time)"),
+    ("Shaft Color", (1.0, 1.0, 1.0, 1.0), None, None, "Tints the beams (the lamp's own colour shows through)"),
+    ("Shaft Glare", 0.6, 0.0, 0.95, "How much brighter the air is when you look toward the light"),
     ("Morph", 0.0, 0.0, 2.0, "How much the shape sways back and forth as the timeline plays (0: still)"),
     ("Morph Speed", 0.1, 0.0, 5.0, "How many times a second the shape sways back and forth"),
     ("Spin", 0.0, -90.0, 90.0, "Turns the fractal slowly inside its cube as the timeline plays, in degrees a second"),
 ]
+SHAFT_POINTS = 8  # how many points along each ray look for the light (render samples smooth them out)
+SHAFT_STEPS = 16  # the most steps each point takes toward the light (Cycles unrolls these loops: 8 x 16 is about
+                  # as long as it builds without running out of room)
+VERSION = 2       # the marcher groups' version: a file's older groups are kept for its older fractals
 EDGE = 1.002      # the cube mesh reaches a hair past the fractal's -1..1 (see make)
 TIME = "Time"   # a hidden input keyed to count seconds (two keys, carried on straight): the animation's clock
 
@@ -398,6 +406,19 @@ def _cut_ins():
     return out
 
 
+LAMP_TYPES = ("POINT", "SUN", "SPOT", "AREA")       # Blender's lamp types, in the order its type enum counts them
+
+
+def _lamp_ins():
+    """The lamp the fractal is linked to: plain drivers copy its place, turn, colour and power in (after the cuts,
+    before the controls, so these places never move either)."""
+    return [("Lamp", "NodeSocketFloat", 0.0), ("Lamp Type", "NodeSocketInt", 1),
+            ("Lamp Location", "NodeSocketVector", (0.0, 0.0, 0.0)),
+            ("Lamp Rotation", "NodeSocketVector", (0.0, 0.0, 0.0)),
+            ("Lamp Color", "NodeSocketColor", (1.0, 1.0, 1.0, 1.0)), ("Lamp Power", "NodeSocketFloat", 1.0),
+            ("Lamp Cone", "NodeSocketFloat", math.pi), ("Lamp Blend", "NodeSocketFloat", 0.15)]
+
+
 def _cuts_group():
     """Takes the fractal's distance at a point and carves the shapes out of it (or keeps only their inside)."""
     name = "Blenda Fractal Cuts"
@@ -478,12 +499,14 @@ def fractal_group(tid, cuts=False):
     them (the same sockets), so one without pays nothing for them."""
     name = group_name(tid) + (" Cut" if cuts else "")
     t = bpy.data.node_groups.get(name)
-    if t is not None:
+    if t is not None and t.get("b4d_fractal_v") == VERSION:
         return t
+    if t is not None:
+        t.name = name + " (older)"                    # the file's fractals made before keep theirs
     info = TYPES[tid]
     ins = [("Position", "NodeSocketVector", None), ("Incoming", "NodeSocketVector", None),
            ("Camera", "NodeSocketVector", None), ("Backfacing", "NodeSocketFloat", 0.0),
-           (TIME, "NodeSocketFloat", 0.0)] + _cut_ins()
+           (TIME, "NodeSocketFloat", 0.0)] + _cut_ins() + _lamp_ins()
     g, I, go = _group(name, ins, [("Shader", "NodeSocketShader")])
     tree = g.t
     for s in tree.interface.items_tree:
@@ -501,7 +524,170 @@ def fractal_group(tid, cuts=False):
     _march(g, I, go, info, cuts)
     tree["b4d_fractal_type"] = tid
     tree["b4d_fractal_cuts"] = cuts
+    tree["b4d_fractal_v"] = VERSION
     return tree
+
+
+def _lamp(g, I, turn):
+    """Where the light is, from the controls only: (the way to it in the world, the way to it in the cube, where the
+    lamp stands in the cube, the way it shines in the cube, 1 for a lamp that stands somewhere). A sun shines one
+    way everywhere; a point, spot or area lamp shines from where it stands."""
+    lamp = g.m("GREATER_THAN", I["Lamp"], 0.5)
+    sun_on = g.m("MULTIPLY", lamp, g.m("COMPARE", I["Lamp Type"], 1.0, 0.1))
+    pos_on = g.m("SUBTRACT", lamp, sun_on)
+    az, el = g.m("RADIANS", I["Light Angle"]), g.m("RADIANS", I["Light Height"])
+    ce = g.m("COSINE", el)
+    sw = g.vec(g.m("MULTIPLY", ce, g.m("COSINE", az)), g.m("MULTIPLY", ce, g.m("SINE", az)), g.m("SINE", el))
+    face_w = g.node("ShaderNodeVectorRotate", {"Vector": (0.0, 0.0, -1.0), "Rotation": I["Lamp Rotation"]},
+                    rotation_type="EULER_XYZ").outputs[0]          # a lamp shines down its own -Z
+    mid_w = g.node("ShaderNodeVectorTransform", {"Vector": (0.0, 0.0, 0.0)}, vector_type="POINT",
+                   convert_from="OBJECT", convert_to="WORLD").outputs[0]
+    sw = g.mix(sun_on, sw, g.v("SCALE", face_w, s=-1.0))
+    sw = g.v("NORMALIZE", g.mix(pos_on, sw, g.v("NORMALIZE", g.v("SUBTRACT", I["Lamp Location"], mid_w))))
+
+    def to_cube(vec, kind):
+        return g.node("ShaderNodeVectorTransform", {"Vector": vec}, vector_type=kind, convert_from="WORLD",
+                      convert_to="OBJECT").outputs[0]
+    Lsun = _twist(g, g.v("NORMALIZE", to_cube(sw, "VECTOR")), turn)
+    Lc = _twist(g, to_cube(I["Lamp Location"], "POINT"), turn)
+    Fc = _twist(g, g.v("NORMALIZE", to_cube(face_w, "VECTOR")), turn)
+    return sw, Lsun, Lc, Fc, pos_on
+
+
+def _shadow_march(g, de, frm, to, start, least, k, reach, most, steps, carry=True):
+    """How much light reaches frm from the way to (0 to 1): a march toward the light; whatever it passes close to
+    shades it, softly at the edges (the nearer a miss, the darker). Every value it reads from outside goes in as a
+    zone item: Blender 5.2's EEVEE needs that."""
+    # (how far it went and how lit: one vector, see the march)
+    sv = g.vec(start, 1.0, 0.0)
+    if carry:
+        si, so = g.repeat([("sl", "VECTOR", sv), ("from", "VECTOR", frm), ("to", "VECTOR", to),
+                           ("least", "FLOAT", least), ("k", "FLOAT", k), ("reach", "FLOAT", reach),
+                           ("most", "FLOAT", most)], steps)
+        s0, sL, sh, sk, sr, sz = si.outputs[2:8]
+    else:                                             # (least, k, most read only inside: no need to carry them)
+        si, so = g.repeat([("sl", "VECTOR", sv), ("from", "VECTOR", frm), ("to", "VECTOR", to),
+                           ("reach", "FLOAT", reach)], steps)
+        s0, sL, sr = si.outputs[2:5]
+        sh, sk, sz = least, k, most
+    ss, sl, _ = g.xyz(si.outputs[1])
+    sd = de(g.v("ADD", s0, g.v("SCALE", sL, s=ss))).outputs[0]
+    on = g.m("LESS_THAN", ss, sr)
+    g.close(so, [g.vec(g.m("ADD", ss, g.m("MULTIPLY", g.m("MINIMUM", g.m("MAXIMUM", sd, sh), sz), on)),
+                       g.m("MINIMUM", sl, g.m("ADD", g.m("MULTIPLY", g.m("DIVIDE", g.m("MULTIPLY", sk, sd), ss), on),
+                                              g.m("SUBTRACT", 1.0, on))), 0.0),
+                 s0, sL] + ([sh, sk, sr, sz] if carry else [sr]))
+    return g.xyz(so.outputs[0])[1]
+
+
+def _shafts(g, de, I, seen, O, D, O0, D0, T, HIT, P, lpath, cycles):
+    """Light shafts: points along the ray, from where it sets out to the surface it meets (or out of the cube), each
+    asks how much of the lamp's light reaches it through the fractal. Lit air glows (more when looking toward the
+    light), shadowed air stays dark: beams. The air also dims what lies behind it a little.
+    No shafts (0) or not a camera ray: no points, no time."""
+    zoom = I["Zoom"]
+    dens = g.m("MULTIPLY", I["Light Shafts"], 0.015)   # how thick the air is, per half a cube
+    # where the ray leaves the cube (it ends at the surface if it met one)
+    q = g.xyz(O0)
+    dd = g.xyz(D0)
+    t_out = None
+    for o_, d_ in zip(q, dd):
+        sgn = g.m("SUBTRACT", g.m("MULTIPLY", g.m("GREATER_THAN", d_, 0.0), 2.0), 1.0)
+        tt = g.m("DIVIDE", g.m("SUBTRACT", EDGE, g.m("MULTIPLY", o_, sgn)), g.m("MAXIMUM", g.m("ABSOLUTE", d_), 1e-6))
+        t_out = tt if t_out is None else g.m("MINIMUM", t_out, tt)
+    t_end = g.m("ADD", t_out, g.m("MULTIPLY", HIT, g.m("SUBTRACT", g.m("MINIMUM", T, t_out), t_out)))
+    t_end = g.m("MAXIMUM", t_end, 0.0)
+    n = float(SHAFT_POINTS)
+    dt = g.m("DIVIDE", t_end, n)
+    # which rays see them: Cycles' camera rays (EEVEE tells no ray kinds apart but shadows: all but shadows). The
+    # others take the branch without them, which Cycles then does not work out at all. (The count of points must not
+    # hang on the ray: Cycles only runs a loop whose count is known before the render.)
+    cam_ray = g.m("MAXIMUM", lpath.outputs["Is Camera Ray"], g.m("SUBTRACT", 1.0, cycles))
+    on = g.m("MULTIPLY", cam_ray, g.m("SUBTRACT", 1.0, lpath.outputs["Is Shadow Ray"]))
+    count = g.m("MULTIPLY", n, g.m("GREATER_THAN", I["Light Shafts"], 0.0))
+    # each pixel's points start at a different place along the first step (they differ from sample to sample too,
+    # as the pixel's position shifts), so the steps blur into smooth beams
+    jit = g.node("ShaderNodeTexWhiteNoise", {"Vector": g.v("SCALE", P, s=997.0)}, noise_dimensions="3D").outputs[0]
+    # one loop, not a loop in a loop: each turn takes one step of the current point's march toward the light; when
+    # that march is done (it got out, the light is blocked, or it took SHAFT_STEPS steps) the point adds its light
+    # and the next point starts.
+    # Its whole state is one vector: (which point + how far along, steps taken + how lit, the sum so far). Cycles
+    # unrolls the loop, and values carried side by side would pile up step after step in its shader's limited room
+    turn = g.m("MULTIPLY", g.m("RADIANS", I["Spin"]), I[TIME])
+    _, ls, lc, fc, pos = _lamp(g, I, turn)
+    lpt = g.v("ADD", g.v("SCALE", lc, s=pos), g.v("SCALE", ls, s=g.m("SUBTRACT", 1.0, pos)))   # a place or a way
+    dd = g.v("SCALE", D, s=dt)
+    st = g.m("MULTIPLY", zoom, 0.004)
+    kk = g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", 1.0, I["Shadow Softness"]), 30.0), 2.0)
+    far_l = g.m("MULTIPLY", zoom, 3.5)
+    ri, ro = g.repeat([("state", "VECTOR", (0.0, 0.999, 0.0))], g.m("MULTIPLY", count, float(SHAFT_STEPS)))
+    a, b, acc = g.xyz(ri.outputs[1])
+    i, sn = g.m("FLOOR", a), g.m("FRACT", a)
+    c, lit = g.m("FLOOR", b), g.m("MULTIPLY", g.m("FRACT", b), 1.0 / 0.999)
+
+    def point(i):
+        x = g.v("ADD", O, g.v("SCALE", dd, s=g.m("ADD", i, jit)))
+        to = g.v("SUBTRACT", lpt, g.v("SCALE", x, s=pos))      # (a sun: the way to it as it is)
+        d2 = g.v("DOT_PRODUCT", to, to)
+        reach = g.m("MINIMUM", g.m("ADD", g.m("MULTIPLY", g.m("SQRT", d2), zoom),
+                                   g.m("MULTIPLY", g.m("SUBTRACT", 1.0, pos), far_l)), far_l)
+        return x, g.v("NORMALIZE", to), d2, reach
+    x, ldir, d2, reach = point(i)
+    ss = g.m("MAXIMUM", g.m("MULTIPLY", sn, reach), st)
+    sd = de(g.v("ADD", g.v("ADD", g.v("SCALE", x, s=zoom), I["Center"]), g.v("SCALE", ldir, s=ss))).outputs[0]
+    lit2 = g.m("MINIMUM", lit, g.m("DIVIDE", g.m("MULTIPLY", kk, sd), ss))
+    s2 = g.m("ADD", ss, g.m("MINIMUM", g.m("MAXIMUM", sd, st), zoom))
+    c2 = g.m("ADD", c, 1.0)
+    done = g.m("MAXIMUM", g.m("MAXIMUM", g.m("GREATER_THAN", s2, reach), g.m("LESS_THAN", lit2, 0.02)),
+               g.m("GREATER_THAN", c2, SHAFT_STEPS - 0.5))
+    live = g.m("LESS_THAN", i, n)                     # (past the last point: nothing more to do)
+    # the finished point's light: a lamp's thins out with distance (a sun's does not); a spot lights inside its
+    # cone, an area lamp in front of it; brighter looking toward the light (forward scattering, as in haze)
+    sc = g.v("LENGTH", g.node("ShaderNodeVectorTransform", {"Vector": (1.0, 0.0, 0.0)}, vector_type="VECTOR",
+                              convert_from="OBJECT", convert_to="WORLD").outputs[0])        # cube unit -> metres
+    fall = g.m("ADD", g.m("SUBTRACT", 1.0, pos),
+               g.m("DIVIDE", pos, g.m("MAXIMUM", g.m("MULTIPLY", g.m("MULTIPLY", d2, g.m("MULTIPLY", sc, sc)), 39.478),
+                                     1e-3)))
+    ltype = I["Lamp Type"]
+    spot = g.m("MULTIPLY", pos, g.m("COMPARE", ltype, 2.0, 0.1))
+    area = g.m("MULTIPLY", pos, g.m("COMPARE", ltype, 3.0, 0.1))
+    hf = g.m("COSINE", g.m("MULTIPLY", I["Lamp Cone"], 0.5))
+    c_lo = g.m("ADD", g.m("MULTIPLY", spot, hf), g.m("MULTIPLY", g.m("SUBTRACT", 1.0, spot), -2.0))
+    c_w = g.m("ADD", g.m("MULTIPLY", spot, g.m("MAXIMUM", g.m("MULTIPLY", I["Lamp Blend"], g.m("SUBTRACT", 1.0, hf)),
+                                               1e-4)), g.m("SUBTRACT", 1.0, spot))
+    cosang = g.m("MULTIPLY", g.v("DOT_PRODUCT", ldir, fc), -1.0)
+    cone = g.m("MINIMUM", g.m("MAXIMUM", g.m("DIVIDE", g.m("SUBTRACT", cosang, c_lo), c_w), 0.0), 1.0)
+    cone = g.m("ADD", cone, g.m("MULTIPLY", area, g.m("SUBTRACT", g.m("MULTIPLY", g.m("MAXIMUM", cosang, 0.0), 4.0), cone)))
+    gl = I["Shaft Glare"]
+    g2 = g.m("MULTIPLY", gl, gl)
+    ph = g.m("DIVIDE", g.m("SUBTRACT", 1.0, g2),
+             g.m("POWER", g.m("MAXIMUM", g.m("SUBTRACT", g.m("ADD", 1.0, g2),
+                                             g.m("MULTIPLY", g.m("MULTIPLY", gl, 2.0), g.v("DOT_PRODUCT", D, ldir))),
+                              1e-4), 1.5))
+    vis = g.m("MULTIPLY", g.m("MAXIMUM", g.m("MINIMUM", lit2, 1.0), 0.0), g.m("GREATER_THAN", lit2, 0.02))
+    w = g.m("MULTIPLY", g.m("MULTIPLY", vis, fall), g.m("MULTIPLY", cone, ph))
+    fin = g.m("MULTIPLY", done, live)
+    go_on = g.m("MULTIPLY", g.m("SUBTRACT", 1.0, done), live)
+    a2 = g.m("ADD", g.m("ADD", i, fin), g.m("MULTIPLY", g.m("MINIMUM", g.m("DIVIDE", s2, reach), 0.999), go_on))
+    a2 = g.m("ADD", a2, g.m("MULTIPLY", a, g.m("SUBTRACT", 1.0, live)))  # (done: stays put)
+    a2 = g.m("SUBTRACT", a2, g.m("MULTIPLY", i, g.m("SUBTRACT", 1.0, live)))
+    lit3 = g.m("ADD", g.m("ADD", g.m("MULTIPLY", lit2, go_on), fin), g.m("MULTIPLY", lit, g.m("SUBTRACT", 1.0, live)))
+    c3 = g.m("MULTIPLY", c2, go_on)                   # (a new point starts at 0 steps)
+    b2 = g.m("ADD", c3, g.m("MULTIPLY", g.m("MINIMUM", g.m("MAXIMUM", lit3, 0.0), 1.0), 0.999))
+    g.close(ro, [g.vec(a2, b2, g.m("ADD", acc, g.m("MULTIPLY", w, fin)))])
+    acc_out = g.m("MULTIPLY", g.xyz(ro.outputs[0])[2], dt)
+    # what the lamp gives: its colour and power (no lamp: the Own Light colour, as a sun of 1)
+    lamp = g.m("GREATER_THAN", I["Lamp"], 0.5)
+    col = g.mix(lamp, I["Own Light Color"], g.v("SCALE", I["Lamp Color"], s=I["Lamp Power"]))
+    light = g.v("MULTIPLY", g.v("MULTIPLY", col, I["Shaft Color"]), g.m("MULTIPLY", acc_out, dens))
+    # (what lies behind is taken once, dimmed by the air; the beams are their own branch, which rays without them
+    # skip. Taking it twice would keep all of it waiting in Cycles' shader while the beams are worked out)
+    trans = g.m("EXPONENT", g.m("MULTIPLY", g.m("MULTIPLY", dens, t_end), -0.5))
+    black = g.node("ShaderNodeEmission", {"Color": (0.0, 0.0, 0.0, 1.0)})
+    dim = g.node("ShaderNodeMixShader", {0: g.m("MULTIPLY", on, g.m("SUBTRACT", 1.0, trans)), 1: seen, 2: black})
+    beams = g.node("ShaderNodeMixShader", {0: on, 1: g.node("ShaderNodeEmission", {"Color": (0.0, 0.0, 0.0, 1.0)}),
+                                           2: g.node("ShaderNodeEmission", {"Color": light})})
+    return g.node("ShaderNodeAddShader", {0: dim, 1: beams})
 
 
 def _march(g, I, go, info, cuts=False):
@@ -556,24 +742,28 @@ def _march(g, I, go, info, cuts=False):
     far = g.m("ADD", g.m("MULTIPLY", g.m("MULTIPLY", g.v("DISTANCE", O, cam), g.m("SUBTRACT", 1.0, back)),
                          g.m("SUBTRACT", 1.0, shadow_ray)), 0.002)
     turn = g.m("MULTIPLY", g.m("RADIANS", I["Spin"]), I[TIME])
+    O0, D0 = O, D                                     # (the cube's own way round: where the ray leaves the cube)
     O = _twist(g, O, turn)                            # turning the ray turns the fractal the other way: same look
     D = _twist(g, D, turn)
     # the zone also carries where it looked last (the normal starts from there), and "far" goes in as an item of
     # its own: Blender 5.2's EEVEE loses a value made outside a zone that is read both inside and after it
-    ri, ro = g.repeat([("t", "FLOAT", 0.0), ("hit", "FLOAT", 0.0), ("steps", "FLOAT", 0.0),
-                       ("at", "VECTOR", (0.0, 0.0, 0.0)), ("far", "FLOAT", far)], I["Steps"])
-    t, hit, st = ri.outputs[1:4]
-    far_in = ri.outputs[5]
+    # (how far it went, whether it hit, how many steps it took: one vector. Cycles unrolls the loop, and values
+    # carried side by side pile up step after step in its shader's limited room)
+    ri, ro = g.repeat([("ths", "VECTOR", (0.0, 0.0, 0.0)), ("at", "VECTOR", (0.0, 0.0, 0.0)), ("far", "FLOAT", far)],
+                      I["Steps"])
+    t, hit, st = g.xyz(ri.outputs[1])
+    far_in = ri.outputs[3]
     pos = g.v("ADD", g.v("SCALE", g.v("ADD", O, g.v("SCALE", D, s=t)), s=zoom), I["Center"])
     d = g.m("DIVIDE", de(pos).outputs[0], zoom)
     miss = g.m("SUBTRACT", 1.0, hit)
     # past the far side of the cube the ray is out: it stops there (a ray from the face never needs more than 3.5)
     going = g.m("MULTIPLY", miss, g.m("LESS_THAN", t, 3.5))
-    g.close(ro, [g.m("MINIMUM", g.m("ADD", t, g.m("MULTIPLY", d, miss)), 4.0),   # never past the cube: no overflow
-                 g.m("MAXIMUM", hit, g.m("LESS_THAN", d, g.m("MULTIPLY", eps, g.m("ADD", t, far_in)))),
-                 g.m("ADD", st, going),                 # the steps it took: many where it passed close (glow, shadow)
+    g.close(ro, [g.vec(g.m("MINIMUM", g.m("ADD", t, g.m("MULTIPLY", d, miss)), 4.0),   # never past the cube
+                       g.m("MAXIMUM", hit, g.m("LESS_THAN", d, g.m("MULTIPLY", eps, g.m("ADD", t, far_in)))),
+                       g.m("ADD", st, going)),          # the steps it took: many where it passed close (glow, shadow)
                  pos, far_in])
-    T, HIT, ST, AT = ro.outputs[0:4]
+    T, HIT, ST = g.xyz(ro.outputs[0])
+    AT = ro.outputs[1]
     GLOW = ST                                         # a ray that grazed the surface took many steps: it glows
     HIT = g.m("MULTIPLY", HIT, g.m("LESS_THAN", T, 3.5))
     hp = AT
@@ -586,31 +776,20 @@ def _march(g, I, go, info, cuts=False):
         nacc = term if nacc is None else g.v("ADD", nacc, term)
         trap = dn.outputs[1]
     N = g.v("NORMALIZE", nacc)
-    # the light that casts the shadows: a direction in the world (so it stays put when the cube turns)
-    az, el = g.m("RADIANS", I["Light Angle"]), g.m("RADIANS", I["Light Height"])
-    ce = g.m("COSINE", el)
-    sw = g.vec(g.m("MULTIPLY", ce, g.m("COSINE", az)), g.m("MULTIPLY", ce, g.m("SINE", az)), g.m("SINE", el))
-    L = g.node("ShaderNodeVectorTransform", {"Vector": sw}, vector_type="VECTOR", convert_from="WORLD",
-               convert_to="OBJECT").outputs[0]
-    L = _twist(g, g.v("NORMALIZE", L), turn)
+    # the light: the lamp the fractal is linked to (its drivers copy the lamp in), or else Light Angle and Height
+    sw, Lsun, Lc, Fc, pos_on = _lamp(g, I, turn)
+    Lf = g.v("ADD", g.v("SCALE", Lc, s=zoom), I["Center"])                    # where it stands in the fractal
+    L = g.v("NORMALIZE", g.mix(pos_on, Lsun, g.v("SUBTRACT", Lf, hp)))
+    far_l = g.m("MULTIPLY", zoom, 3.5)                # across the whole cube
+    reach = g.m("ADD", far_l, g.m("MULTIPLY", pos_on, g.m("SUBTRACT", g.m("MINIMUM", g.v("DISTANCE", Lf, hp), far_l),
+                                                         far_l)))
     # its cast shadow: a second march from the surface toward the light. Whatever it passes close to darkens the
     # point, softly at the edges (the nearer a miss, the darker), so the shapes throw real shadows on each other
     sharp = g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", 1.0, I["Shadow Softness"]), 30.0), 2.0)
     start = g.m("MULTIPLY", h, 4.0)
-    reach = g.m("MULTIPLY", zoom, 3.5)                # across the whole cube
-    # (everything it reads from outside goes in as an item: Blender 5.2's EEVEE needs that, see the march)
-    si, so = g.repeat([("s", "FLOAT", start), ("lit", "FLOAT", 1.0),
-                       ("from", "VECTOR", g.v("ADD", hp, g.v("SCALE", N, s=start))), ("to", "VECTOR", L),
-                       ("least", "FLOAT", g.m("MULTIPLY", h, 2.0)), ("k", "FLOAT", sharp), ("reach", "FLOAT", reach),
-                       ("most", "FLOAT", zoom)], 40)
-    ss, sl, s0, sL, sh, sk, sr, sz = si.outputs[1:9]
-    sd = de(g.v("ADD", s0, g.v("SCALE", sL, s=ss))).outputs[0]
-    on = g.m("LESS_THAN", ss, sr)
-    g.close(so, [g.m("ADD", ss, g.m("MULTIPLY", g.m("MINIMUM", g.m("MAXIMUM", sd, sh), sz), on)),
-                 g.m("MINIMUM", sl, g.m("ADD", g.m("MULTIPLY", g.m("DIVIDE", g.m("MULTIPLY", sk, sd), ss), on),
-                                        g.m("SUBTRACT", 1.0, on))),
-                 s0, sL, sh, sk, sr, sz])
-    shadow = g.m("MAXIMUM", g.m("MINIMUM", so.outputs[1], 1.0), 0.0)
+    so = _shadow_march(g, de, g.v("ADD", hp, g.v("SCALE", N, s=start)), L, start, g.m("MULTIPLY", h, 2.0), sharp,
+                       reach, zoom, 40)
+    shadow = g.m("MAXIMUM", g.m("MINIMUM", so, 1.0), 0.0)
     shadow = g.m("MULTIPLY", shadow, g.m("SUBTRACT", 3.0, g.m("MULTIPLY", shadow, 2.0)))   # smooth
     facing = g.m("MULTIPLY", g.m("MAXIMUM", g.v("DOT_PRODUCT", N, L), 0.0), shadow)
     dark = g.m("SUBTRACT", 1.0, g.m("MULTIPLY", I["Shadow Strength"], g.m("SUBTRACT", 1.0, shadow)))
@@ -646,6 +825,7 @@ def _march(g, I, go, info, cuts=False):
     clear = g.node("ShaderNodeBsdfTransparent")
     missed = g.node("ShaderNodeAddShader", {0: clear, 1: glow_e})
     seen = g.node("ShaderNodeMixShader", {0: HIT, 1: missed, 2: surf})
+    seen = _shafts(g, de, I, seen, O, D, O0, D0, T, HIT, P, lpath, cycles)
     out = g.node("ShaderNodeMixShader", {0: valid, 1: clear, 2: seen})
     # Cycles' shadow rays from the cube's own face start beside the surface it shows, not on it: they would shadow it
     # by mistake, so they pass, and the fractal's own shadow march (above) shades it instead
@@ -788,7 +968,8 @@ def make(context, tid, location=(0.0, 0.0, 0.0), name=None, values=None):
             if k in nd.inputs:
                 nd.inputs[k].default_value = val
     _clock(context.scene, ob.active_material)
-    match_sun(ob, context.scene)                      # its shadows fall the way the scene's sun shines
+    match_sun(ob, context.scene)                      # its shadows fall the way the scene's sun shines...
+    link_lamp(ob, scene_lamp(context.scene))          # ...and follow it (or another lamp) when it moves
     return ob
 
 
@@ -858,6 +1039,134 @@ class B4D_OT_fractal_match_sun(bpy.types.Operator):
             self.report({"WARNING"}, "This scene has no sun lamp: add one, or set Light Angle and Light Height")
             return {"CANCELLED"}
         return {"FINISHED"}
+
+
+# --- the lamp the fractal is linked to -----------------------------------------------------------------------------
+# Plain drivers (no Python runs) copy the lamp's place, turn, colour, power and type into the material, so moving or
+# animating the lamp moves the shadows and the shafts, in plain Blender too.
+_LAMP_PARTS = ("Lamp Type", "Lamp Location", "Lamp Rotation", "Lamp Color", "Lamp Power", "Lamp Cone", "Lamp Blend")
+
+
+def _lamp_paths(nd):
+    out = set()
+    for n in _LAMP_PARTS:
+        s = nd.inputs.get(n)
+        if s is not None:
+            out |= {f'nodes["{NODE}"].inputs["{n}"].default_value', s.path_from_id("default_value")}
+    return out
+
+
+def _drop_lamp_drivers(m, nd):
+    ad = m.node_tree.animation_data
+    if ad is None:
+        return
+    paths = _lamp_paths(nd)
+    for fc in [fc for fc in ad.drivers if fc.data_path in paths]:
+        ad.drivers.remove(fc)
+
+
+def lamp_of(ob):
+    """The lamp this fractal is linked to (read from its drivers), or None."""
+    nd = node(ob)
+    if nd is None or "Lamp Location" not in nd.inputs:
+        return None
+    ad = ob.active_material.node_tree.animation_data
+    if ad is None or nd.inputs["Lamp"].default_value < 0.5:
+        return None
+    paths = {f'nodes["{NODE}"].inputs["Lamp Location"].default_value',
+             nd.inputs["Lamp Location"].path_from_id("default_value")}
+    for fc in ad.drivers:
+        if fc.data_path in paths and fc.driver.variables:
+            return fc.driver.variables[0].targets[0].id
+    return None
+
+
+def _drive(sock, index, lamp, kind, what):
+    fc = sock.driver_add("default_value", index) if index is not None else sock.driver_add("default_value")
+    drv = fc.driver
+    drv.type = "AVERAGE"                              # a plain copy: no Python runs, so it works with Blenda off
+    for v in list(drv.variables):
+        drv.variables.remove(v)
+    var = drv.variables.new()
+    t = var.targets[0]
+    if kind == "TRANSFORMS":
+        var.type = "TRANSFORMS"
+        t.id = lamp
+        t.transform_type = what
+        t.transform_space = "WORLD_SPACE"
+        t.rotation_mode = "XYZ"
+    else:
+        var.type = "SINGLE_PROP"
+        t.id_type = "LIGHT"
+        t.id = lamp.data
+        t.data_path = what
+
+
+def link_lamp(ob, lamp):
+    """Link the fractal to a lamp (or to none: Light Angle and Light Height then say where the light is)."""
+    nd = node(ob)
+    if nd is None or "Lamp Location" not in nd.inputs:
+        return False
+    m = ob.active_material
+    _drop_lamp_drivers(m, nd)
+    _remember(ob, lamp if lamp is not None and lamp.type == "LIGHT" else None)
+    if lamp is None or lamp.type != "LIGHT":
+        nd.inputs["Lamp"].default_value = 0.0
+        m.node_tree.update_tag()
+        return True
+    nd.inputs["Lamp"].default_value = 1.0
+    for part, chans in (("Location", ("LOC_X", "LOC_Y", "LOC_Z")), ("Rotation", ("ROT_X", "ROT_Y", "ROT_Z"))):
+        for i, ch in enumerate(chans):
+            _drive(nd.inputs["Lamp " + part], i, lamp, "TRANSFORMS", ch)
+    for i in range(3):
+        _drive(nd.inputs["Lamp Color"], i, lamp, "PROP", f"color[{i}]")
+    _drive(nd.inputs["Lamp Power"], None, lamp, "PROP", "energy")
+    nd.inputs["Lamp Type"].default_value = LAMP_TYPES.index(lamp.data.type) if lamp.data.type in LAMP_TYPES else 0
+    if lamp.data.type == "SPOT":
+        _drive(nd.inputs["Lamp Cone"], None, lamp, "PROP", "spot_size")
+        _drive(nd.inputs["Lamp Blend"], None, lamp, "PROP", "spot_blend")
+    m.node_tree.update_tag()
+    return True
+
+
+def lamp_ok(ob):
+    """The lamp's type is the one it had when linked (a spot's cone, say, is only read from a spot)."""
+    lamp, nd = lamp_of(ob), node(ob)
+    if lamp is None or nd is None:
+        return True
+    t = nd.inputs["Lamp Type"].default_value
+    return 0 <= t < len(LAMP_TYPES) and LAMP_TYPES[t] == lamp.data.type
+
+
+_linking = []
+
+
+def _remember(ob, lamp):
+    """The page's Lamp field shows the linked lamp (kept beside the drivers, which are what count)."""
+    if not hasattr(bpy.types.Object, "b4d_fractal_lamp") or ob.b4d_fractal_lamp == lamp:
+        return
+    _linking.append(ob)
+    try:
+        ob.b4d_fractal_lamp = lamp
+    finally:
+        _linking.pop()
+
+
+def _lamp_update(self, context):
+    if not _linking:
+        link_lamp(self, self.b4d_fractal_lamp)
+
+
+def _lamp_poll(self, ob):
+    return ob.type == "LIGHT"
+
+
+def scene_lamp(scene):
+    """The lamp a new fractal links to: the scene's sun, else its first lamp that renders."""
+    sun = scene_sun(scene)
+    if sun is not None:
+        return sun
+    return next((o for o in scene.objects if o.type == "LIGHT" and not o.hide_render), None)
 
 
 # --- the cut shapes' objects --------------------------------------------------------------------------------------
@@ -1109,6 +1418,7 @@ GROUPS = (("shape", "Shape", None),
           ("fog", "Depth Fog", ("Fog Color", "Fog")),
           ("sun", "Light and Shadow", ("Light Angle", "Light Height", "Shadow Softness", "Shadow Strength",
                                        "Own Light", "Own Light Color")),
+          ("shafts", "Light Shafts", ("Light Shafts", "Shaft Color", "Shaft Glare")),
           ("anim", "Animation", ("Morph", "Morph Speed", "Spin")),
           ("cut", "Cut Shapes", ()))
 
@@ -1139,12 +1449,26 @@ def page(col, ob):
         if body is None:
             continue
         b = body.column()
+        if key == "sun" and "Lamp" in nd.inputs:
+            _lamp_row(b, ob)
+        linked = lamp_of(ob) is not None
         for n in names:
             s = nd.inputs.get(n)
             if s is not None and not s.is_linked:
+                if linked and n in ("Light Angle", "Light Height"):
+                    continue                          # the lamp says where the light is
                 b.prop(s, "default_value", text=n)
-        if key == "sun":
+        if key == "sun" and not linked:
             b.operator(B4D_OT_fractal_match_sun.bl_idname, icon="LIGHT_SUN")
+        if key == "shafts":
+            r = b.row()
+            r.enabled = False
+            if "Lamp" not in nd.inputs:
+                r.label(text="Add this fractal again from Presets > Fractals for shafts", icon="INFO")
+            elif linked:
+                r.label(text=f"The beams come from {lamp_of(ob).name}", icon="INFO")
+            else:
+                r.label(text="Link a lamp in Light and Shadow, or set Light Angle", icon="INFO")
         if key == "cut":
             _cut_page(b, ob, nd)
         if key == "anim" and tid in TYPES:
@@ -1154,6 +1478,14 @@ def page(col, ob):
     r = c.row()
     r.enabled = False
     r.label(text="Fly the camera in: the detail keeps coming", icon="INFO")
+
+
+def _lamp_row(b, ob):
+    b.prop(ob, "b4d_fractal_lamp", text="Lamp")
+    if not lamp_ok(ob):
+        w = b.row()
+        w.alert = True
+        w.label(text="The lamp's type changed: pick it again", icon="ERROR")
 
 
 def _cut_page(b, ob, nd):
@@ -1217,6 +1549,10 @@ def register():
     O.b4d_fractal_size = P.FloatProperty(
         name="Size", get=_size_get, set=_size_set, min=0.001, soft_max=100.0, unit="LENGTH",
         description="How big the fractal's cube is in the scene (its Scale)")
+    O.b4d_fractal_lamp = P.PointerProperty(
+        name="Lamp", type=bpy.types.Object, poll=_lamp_poll, update=_lamp_update,
+        description="The lamp whose light casts the fractal's shadows and its light shafts: move or animate it "
+                    "and they follow (none: Light Angle and Light Height say where the light is)")
     for c in _CLASSES:
         bpy.utils.register_class(c)
     kinds.add(KIND, LABEL, ICON, create=_create, tabs=[("FRACTAL", "Fractal")], pages={"FRACTAL": page},
@@ -1225,7 +1561,7 @@ def register():
 
 
 def unregister():
-    for n in ("b4d_fractal_type", "b4d_fractal_size"):
+    for n in ("b4d_fractal_type", "b4d_fractal_size", "b4d_fractal_lamp"):
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
     kinds.KINDS.pop(KIND, None)

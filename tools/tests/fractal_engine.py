@@ -129,8 +129,13 @@ for i, c in ((1, cs), (2, cb)):
     if max(abs(a - b) for a, b in zip(got, want)) > 1e-4:
         fails.append(f"cut {i} does not follow its shape")
 ad = ob.active_material.node_tree.animation_data
-if not ad or len(ad.drivers) != 18 or any(d.driver.type == "SCRIPTED" for d in ad.drivers):
+lamp_paths = fp._lamp_paths(fp.node(ob))
+cut_fc = [d for d in ad.drivers if d.data_path not in lamp_paths] if ad else []
+if len(cut_fc) != 18 or any(d.driver.type == "SCRIPTED" for d in ad.drivers):
     fails.append("cut drivers")
+# the lamp: a new fractal links to the scene's sun with plain drivers, and shadows and light shafts follow it
+if fp.lamp_of(ob) != sun or len(ad.drivers) - len(cut_fc) != 10:
+    fails.append(f"lamp link {fp.lamp_of(ob)} {len(ad.drivers) - len(cut_fc)}")
 ob.b4d_fractal_type = "MANDELBULB"
 ob.b4d_fractal_type = "SPONGE"
 if fp.cut_object(ob, 2) != cb or fp.node(ob).inputs["Cut 2 Mode"].default_value != 1:
@@ -142,6 +147,21 @@ for e in ENGINES:
     t = time.time()
     bpy.ops.render.render(write_still=True)
     times.append(("cuts", e, time.time() - t))
+# light shafts: beams through the air in both engines (Cycles must not run out of shader stack)
+fp.node(ob).inputs["Light Shafts"].default_value = 1.0
+for e in ENGINES:
+    sc.render.engine = e
+    sc.render.filepath = os.path.join(OUT, f"shafts_{e}.png")
+    t = time.time()
+    bpy.ops.render.render(write_still=True)
+    times.append(("shafts", e, time.time() - t))
+    px = bpy.data.images.load(sc.render.filepath).pixels[:]
+    if max(px[i] for i in range(0, len(px), 4)) <= 0.0:
+        fails.append(f"shafts render black in {e}")
+fp.node(ob).inputs["Light Shafts"].default_value = 0.0
+fp.link_lamp(ob, None)
+if fp.lamp_of(ob) is not None or len(ad.drivers) != 18:
+    fails.append("unlink lamp")
 name = cs.name
 fp.remove_cut(ob, 1)
 if len(fp.cut_slots(ob)) != 1 or name in bpy.data.objects:
