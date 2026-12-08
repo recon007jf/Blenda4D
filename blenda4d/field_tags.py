@@ -170,7 +170,8 @@ def _build(ob):
     name = f"Blenda Field Tags [{ob.name}]"
     old = bpy.data.node_groups.get(name)
     if old is not None:
-        bpy.data.node_groups.remove(old)
+        from .node_arrange import park
+        park(old)                                     # freed after this update, never inside it (node_arrange.park)
     tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
     tree.is_modifier = True
     tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
