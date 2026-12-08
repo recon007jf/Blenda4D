@@ -17,7 +17,7 @@ SMALL = 100.0                # a range this wide or less: Blender's own slider, 
 SEEN = 0.2                   # wider ranges: Blender's own slider only while the fill is at least this much of it
 _PASS = {"emboss", "icon_only", "expand", "slider", "toggle", "invert_checkbox"}
 _FLOAT_KINDS = {"NONE", "FACTOR", "PERCENTAGE", "UNSIGNED", "PIXEL"}
-_targets = {}                # (data-block pointer, stand-in name) -> (owner, attribute, index)
+_targets = {}                # (data-block pointer, stand-in name) -> (data-block session id, path to owner, attribute, index)
 _count = {}                  # (data-block pointer, family) -> stand-ins handed out in this drawing
 _names = []
 _range = {}                  # (data-block, owner, attribute, index) -> [how it was drawn, its value, when it changed]
@@ -35,13 +35,22 @@ def _real(owner, attr, index):
     return v[index] if index >= 0 else v
 
 
+def _owner(self, t):
+    """The setting's owner, looked up again from the data-block: a pointer kept from an earlier drawing can be freed
+    (the owner removed, or the data-block deleted and a new one made at the same address), and reading it crashed."""
+    uid, path, attr, index = t
+    if self.session_uid != uid:                      # another data-block at a freed one's address
+        raise ReferenceError(attr)
+    return (self.path_resolve(path) if path else self), attr, index
+
+
 def _getter(name, kind):
     def get(self):
         t = _targets.get((self.as_pointer(), name))
         if t is not None:
             try:
-                return kind(_real(*t))
-            except (AttributeError, ReferenceError, TypeError, IndexError):
+                return kind(_real(*_owner(self, t)))
+            except (AttributeError, ReferenceError, TypeError, IndexError, ValueError):
                 pass
         return kind(0)
     return get
@@ -52,8 +61,8 @@ def _setter(name):
         t = _targets.get((self.as_pointer(), name))
         if t is None:
             return
-        owner, attr, index = t
         try:
+            owner, attr, index = _owner(self, t)
             p = owner.bl_rna.properties[attr]
             value = min(max(value, p.hard_min), p.hard_max)
             if index >= 0:
@@ -183,8 +192,12 @@ def _stand_in(data, prop, index, ident, fam, i):
     if n >= SLOTS:
         return None
     _count[key] = n + 1
+    try:
+        path = "" if data == ident else data.path_from_id()
+    except (AttributeError, ReferenceError, ValueError):
+        return None                                   # no path from the data-block: a plain field instead
     name = f"b4d_fill_{fam}{i}_{n}"
-    _targets[(ptr, name)] = (data, prop, index)
+    _targets[(ptr, name)] = (ident.session_uid, path, prop, index)
     return name
 
 
