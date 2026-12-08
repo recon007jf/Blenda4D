@@ -987,6 +987,9 @@ def glow_group():
 # The texture's slide round the plume, in turns a frame: a constant driver on the frame, as fast as 1/5.3 of a turn a
 # frame, so it reads as flicker, not turning (5.3 does not divide evenly into the frame rate).
 SCROLL = 1.0 / 5.3
+# How soon the outline fade eases off as the view turns to run along the plume (the power on how end-on it is: 1 eases
+# from the first turn away from the side, 2 keeps the side look further round).
+ALONG_EASE = 1.0
 
 # Each element's own timing, brightness and animation (the Element node in its material).
 ELEMENT_INPUTS = (
@@ -1198,7 +1201,16 @@ def make_material(name, key, texture, values=None):
     inv = b.node("ShaderNodeInvert", name="Invert Color")
     inv.inputs["Fac"].default_value = 1.0
     b.put(inv.inputs["Color"], lw.outputs["Facing"])
-    fac = b.math("POWER", inv.outputs["Color"], el.outputs["Edge Fade"])
+    # seen along the plume (from behind the nozzle or from its tail), every wall of the long thin shells is edge-on, so
+    # the outline fade alone would leave nothing but the round diamonds: the more the view runs along the plume (its
+    # local -Z), the less the outline fades, a glow seen down its length filling in as hot gas does. From the side the
+    # fade is as before.
+    ax = b.node("ShaderNodeVectorTransform", vector_type="VECTOR", convert_from="OBJECT", convert_to="WORLD")
+    ax.inputs["Vector"].default_value = (0.0, 0.0, 1.0)
+    along = b.math("ABSOLUTE", b.vec("DOT_PRODUCT", b.vec("NORMALIZE", ax.outputs["Vector"]),
+                                     b.node("ShaderNodeNewGeometry").outputs["Incoming"]))
+    fade = b.mul(el.outputs["Edge Fade"], b.sub(1.0, b.math("POWER", along, ALONG_EASE)))
+    fac = b.math("POWER", inv.outputs["Color"], fade)
     mx = b.node("ShaderNodeMix", name="Mix", data_type="RGBA", blend_type="MIX", clamp_result=True, clamp_factor=True)
     b.put(mx.inputs[0], fac)                              # (the colour sockets: Factor, A and B, and Result)
     mx.inputs[6].default_value = (0.0, 0.0, 0.0, 1.0)
