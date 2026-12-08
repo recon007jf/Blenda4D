@@ -56,7 +56,13 @@ def setup():
     sc.world = w
     w.use_nodes = True
     bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs[0].default_value = (0.004, 0.004, 0.008, 1.0)
+    bg.inputs[0].default_value = (0.05, 0.06, 0.09, 1.0)
+    # a sun lamp lights it, as in any scene: the fractal's shadows follow it
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+    sun.data.energy = 4.0
+    sun.rotation_euler = (math.radians(55), 0.0, math.radians(-35))
+    sc.collection.objects.link(sun)
+    state["sun"] = sun.name
     sc.eevee.taa_samples = 4
     sc.cycles.samples = 8
     sc.cycles.preview_samples = 4
@@ -222,6 +228,90 @@ def controls():
     redraw()
 
 
+def turn_sun():
+    """The sun lamp moves; Match the Scene's Sun (run as the page's button runs it) points the shadows its way."""
+    from blenda4d import fractal_presets as fp
+    sun = bpy.data.objects[state["sun"]]
+    sun.rotation_euler = (math.radians(40), 0.0, math.radians(60))
+    bpy.context.view_layer.update()
+    ob = bpy.data.objects[state["ob"]]
+    bpy.context.view_layer.objects.active = ob
+    with bpy.context.temp_override(window=W(), area=view3d(), active_object=ob, object=ob):
+        r = bpy.ops.b4d.fractal_match_sun()
+    z = sun.matrix_world.to_3x3().col[2].normalized()
+    want = math.degrees(math.atan2(z.y, z.x))
+    got = fp.node(ob).inputs["Light Angle"].default_value
+    check(r == {"FINISHED"} and abs(got - want) < 0.01, f"Match the Scene's Sun turned the shadows ({got:.1f} for {want:.1f})")
+    redraw()
+
+
+# The cut shapes' group sits below the window's bottom: fold Shape and Colors (a click on their headers) to bring
+# it up, open it, click its Sphere button and then Keep Inside, as a user would (image y counts from the top).
+COLORS_HEAD = (1415, 830)
+SHAPE_HEAD = (1415, 674)
+CUT_HEAD = (1415, 822)
+SPHERE_BTN = (1430, 844)
+KEEP_BTN = (1600, 892)
+
+
+def click(xy):
+    x, y = xy[0], 1000 - xy[1]
+    ev("MOUSEMOVE", "NOTHING", x, y)
+    ev("LEFTMOUSE", "PRESS", x, y)
+    ev("LEFTMOUSE", "RELEASE", x, y)
+
+
+def cut_added():
+    from blenda4d import fractal_presets as fp
+    ob = bpy.data.objects[state["ob"]]
+    slots = fp.cut_slots(ob)
+    cut = slots[0][2] if slots else None
+    check(len(slots) == 1 and slots[0][1] == "SPHERE" and cut is not None and cut.parent == ob,
+          f"the Sphere button cut a sphere into the fractal ({slots})")
+    if cut is not None:
+        state["cut"] = cut.name
+        cut.location = (0.55, -0.55, 0.45)            # moved where it shows, as a user drags it
+        cut.scale = (0.75,) * 3
+        bpy.context.view_layer.objects.active = ob
+        bpy.context.view_layer.update()
+        got = tuple(fp.node(ob).inputs["Cut 1 Location"].default_value)
+        check(max(abs(a - b) for a, b in zip(got, cut.location)) < 1e-4, f"moving the shape moved the cut ({got})")
+    park()
+    redraw()
+
+
+def park():
+    """The mouse rests in the middle of the viewport, away from any button (no tooltip in the pictures)."""
+    v = view3d()
+    ev("MOUSEMOVE", "NOTHING", v.x + v.width // 2, v.y + v.height // 5)
+
+
+def cut_kept():
+    from blenda4d import fractal_presets as fp
+    m = fp.node(bpy.data.objects[state["ob"]]).inputs["Cut 1 Mode"].default_value
+    check(m == 1, f"Keep Inside keeps only the inside ({m})")
+    park()
+    redraw()
+
+
+def cut_after_switch():
+    from blenda4d import fractal_presets as fp
+    ob = bpy.data.objects[state["ob"]]
+    slots = fp.cut_slots(ob)
+    check(len(slots) == 1 and slots[0][2] is not None and slots[0][2].name == state.get("cut"),
+          "the cut and its shape kept across the Type switch")
+
+
+def cut_done():
+    """Remove the cut (the page's X), and unfold Colors and Shape again for the later pictures."""
+    from blenda4d import fractal_presets as fp
+    ob = bpy.data.objects[state["ob"]]
+    fp.remove_cut(ob, 1)
+    check(not fp.cut_slots(ob) and state.get("cut") not in bpy.data.objects, "Remove took the cut and its shape")
+    bpy.context.view_layer.objects.active = ob
+    redraw()
+
+
 def switch_type():
     from blenda4d import fractal_presets as fp
     ob = bpy.data.objects[state["ob"]]
@@ -262,8 +352,14 @@ PLAN += [setup, *N(3), open_presets, *N(6), lambda: shot("fr_ab_presets"), tiles
          lambda: select(False), *N(4), lambda: shot("fr_classic_eevee_unselected"), lambda: select(True),
          click_scale, *N(2), lambda: shot("fr_typing_scale"), type_scale, *N(3), typed,
          wheel_type, *N(4), wheeled, *N(4), lambda: shot("fr_wheel_type"),
-         controls, *N(8), lambda: shot("fr_classic_eevee_controls"),
-         switch_type, *N(8), lambda: shot("fr_classic_eevee_sponge"), back_to_box, *N(6),
+         controls, *N(8), lambda: shot("fr_classic_eevee_controls"), turn_sun, *N(8), lambda: shot("fr_classic_eevee_sun_turned"),
+         lambda: click(COLORS_HEAD), *N(3), lambda: click(SHAPE_HEAD), *N(3), lambda: click(CUT_HEAD), *N(3),
+         lambda: shot("fr_cut_group_open"), lambda: click(SPHERE_BTN), *N(3), cut_added, *N(8),
+         lambda: shot("fr_classic_eevee_cut_away"), lambda: click(KEEP_BTN), *N(3), cut_kept, *N(8),
+         lambda: shot("fr_classic_eevee_cut_keep"), lambda: style("MODERN"), *N(6),
+         lambda: shot("fr_modern_eevee_cut_keep"), lambda: style("CLASSIC"), *N(4),
+         switch_type, cut_after_switch, *N(8), lambda: shot("fr_classic_eevee_sponge"), cut_done, *N(3),
+         lambda: click((COLORS_HEAD[0], 715)), *N(3), lambda: click(SHAPE_HEAD), *N(3), back_to_box, *N(6),
          lambda: frame(True), *N(8), lambda: shot("fr_classic_eevee_inside"), lambda: frame(False),
          lambda: shading("RENDERED", "CYCLES"), *N(25), lambda: shot("fr_classic_cycles"),
          lambda: frame(True), *N(25), lambda: shot("fr_classic_cycles_inside"), lambda: frame(False),

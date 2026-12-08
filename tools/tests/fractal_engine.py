@@ -29,7 +29,14 @@ cam = sc.camera
 cam.location = (3.4, -3.9, 2.6)
 cam.rotation_euler = (math.radians(62), 0, math.radians(41))
 bg = sc.world.node_tree.nodes.get("Background")
-bg.inputs[0].default_value = (0.004, 0.004, 0.008, 1)
+bg.inputs[0].default_value = (0.02, 0.025, 0.04, 1)      # a dim sky
+# the scene's own sun lamp: the fractals are lit by it, and their shadows follow it
+sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+sun.data.energy = 4.0
+sun.data.angle = math.radians(3)
+sun.rotation_euler = (math.radians(55), 0, math.radians(-35))
+sc.collection.objects.link(sun)
+bpy.context.view_layer.update()
 sc.render.film_transparent = False
 try:
     p = bpy.context.preferences.addons["cycles"].preferences
@@ -63,6 +70,19 @@ for pid, p in fp.PRESETS.items():
             shutil.copy(sc.render.filepath, os.path.join(ROOT, "blenda4d", "presets", pid + ".png"))
     ob.hide_render = True
 
+# lit by the scene: a real surface shader, a cube that casts the fractal's shadow, shadows that follow the sun
+ob = bpy.data.objects["Mandelbox Cathedral"]
+g = fp.node(ob).node_tree
+if not any(n.bl_idname == "ShaderNodeBsdfPrincipled" for n in g.nodes):
+    fails.append("no surface shader: the scene's lamps and world would not light it")
+if not ob.visible_shadow:
+    fails.append("the cube casts no shadow")
+z = sun.matrix_world.to_3x3().col[2].normalized()
+want = (math.degrees(math.atan2(z.y, z.x)), math.degrees(math.asin(z.z)))
+got = (fp.node(ob).inputs["Light Angle"].default_value, fp.node(ob).inputs["Light Height"].default_value)
+if abs(want[0] - got[0]) > 0.01 or abs(want[1] - got[1]) > 0.01:
+    fails.append(f"shadows do not follow the sun: {got} for {want}")
+
 # the type switch keeps colours, resets the type's own Zoom/Iterations
 ob = bpy.data.objects["Mandelbox Cathedral"]
 nd = fp.node(ob)
@@ -90,6 +110,42 @@ if any(h.__module__.startswith("blenda4d") for h in bpy.app.handlers.frame_chang
 for o in bpy.data.objects:
     if o.animation_data and any(d.driver.type == "SCRIPTED" for d in o.animation_data.drivers):
         fails.append("driver")
+# cut shapes: a sphere cut away and a box kept, driven by plain (no Python) drivers that follow the shapes, and
+# they survive a Type switch; rendered in each engine
+ob = fp.place(bpy.context, fp.find("Sponge Cube"), location=(0, 0, 0))
+cs = fp.add_cut(bpy.context, ob, "SPHERE")
+cb = fp.add_cut(bpy.context, ob, "BOX")
+cs.location, cs.scale = (0.7, -0.7, 0.7), (0.8,) * 3
+cb.rotation_euler, cb.scale = (0.0, 0.0, 0.5), (0.9, 0.9, 0.9)
+fp.node(ob).inputs["Cut 2 Mode"].default_value = 1
+bpy.context.view_layer.update()
+nd = fp.node(ob)
+if [s for _, s, _ in fp.cut_slots(ob)] != ["SPHERE", "BOX"] or fp.cut_object(ob, 1) != cs:
+    fails.append(f"cut slots {fp.cut_slots(ob)}")
+for i, c in ((1, cs), (2, cb)):
+    got = list(nd.inputs[f"Cut {i} Location"].default_value) + list(nd.inputs[f"Cut {i} Rotation"].default_value) + \
+        list(nd.inputs[f"Cut {i} Size"].default_value)
+    want = list(c.location) + list(c.rotation_euler) + list(c.scale)
+    if max(abs(a - b) for a, b in zip(got, want)) > 1e-4:
+        fails.append(f"cut {i} does not follow its shape")
+ad = ob.active_material.node_tree.animation_data
+if not ad or len(ad.drivers) != 18 or any(d.driver.type == "SCRIPTED" for d in ad.drivers):
+    fails.append("cut drivers")
+ob.b4d_fractal_type = "MANDELBULB"
+ob.b4d_fractal_type = "SPONGE"
+if fp.cut_object(ob, 2) != cb or fp.node(ob).inputs["Cut 2 Mode"].default_value != 1:
+    fails.append("cuts lost in a Type switch")
+for e in ENGINES:
+    sc.render.engine = e
+    sc.render.resolution_x = sc.render.resolution_y = 320
+    sc.render.filepath = os.path.join(OUT, f"cuts_{e}.png")
+    t = time.time()
+    bpy.ops.render.render(write_still=True)
+    times.append(("cuts", e, time.time() - t))
+name = cs.name
+fp.remove_cut(ob, 1)
+if len(fp.cut_slots(ob)) != 1 or name in bpy.data.objects:
+    fails.append("remove cut")
 for pid, e, t in times:
     print(f"TIME {pid} {e} {t:.2f}s")
 print("FRACTAL ENGINE", "FAIL " + ", ".join(fails) if fails else "OK", bpy.app.version_string)

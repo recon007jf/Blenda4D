@@ -31,6 +31,22 @@ bpy.context.view_layer.update()
 cam = sc.camera
 cam.data.clip_start = 0.001
 sc.world.node_tree.nodes["Background"].inputs[0].default_value = (0.006, 0.006, 0.012, 1)
+# lit as a scene would light it: a low sun from the front left and a soft sky that only lights (not seen)
+sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+sun.data.energy = 4.0
+sun.data.angle = math.radians(3)
+sun.rotation_euler = (math.radians(58), 0, math.radians(-40))
+sc.collection.objects.link(sun)
+wt = sc.world.node_tree
+lp, mix, sky = wt.nodes.new("ShaderNodeLightPath"), wt.nodes.new("ShaderNodeMixShader"), wt.nodes.new("ShaderNodeBackground")
+sky.inputs[0].default_value, sky.inputs[1].default_value = (0.35, 0.42, 0.6, 1), 1.0
+bgn = wt.nodes["Background"]
+out = next(n for n in wt.nodes if n.type == "OUTPUT_WORLD")
+wt.links.new(lp.outputs["Is Camera Ray"], mix.inputs[0])
+wt.links.new(sky.outputs[0], mix.inputs[1])
+wt.links.new(bgn.outputs[0], mix.inputs[2])
+wt.links.new(mix.outputs[0], out.inputs[0])
+bpy.context.view_layer.update()
 sc.render.engine = "BLENDER_EEVEE"
 sc.eevee.taa_render_samples = 16
 sc.render.resolution_x = sc.render.resolution_y = 256
