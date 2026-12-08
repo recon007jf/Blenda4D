@@ -719,8 +719,27 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
             self.moving = selected(context)
             _drag.clear()
             context.window.cursor_modal_set("HAND")
+        from .edgescroll import EdgeScroll
+        self.edge = EdgeScroll()                            # held near the top or bottom: the list scrolls (Dec 8)
+        self.edge.start(context, context.area, self.region)
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type == "TIMER" or event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+            if self.mode == "MOVE" and self.edge.tick(context, event):
+                x, y = event.mouse_x - self.region.x, event.mouse_y - self.region.y
+                _i, line = self._index(context, x, y)
+                _drag.clear()
+                if line:
+                    _drag["line"] = line
+                _tag_redraw()
+            if event.type == "TIMER":
+                return {"RUNNING_MODAL"}
+        out = self._modal(context, event)
+        if "RUNNING_MODAL" not in out:
+            self.edge.stop(context)
+        return out
 
     def _index(self, context, x, y):
         """Where a drop at region x, y goes in the shown list: before the tile under it (left half) or after it."""
@@ -752,7 +771,7 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
         if not sel:
             context.window_manager.b4d_material = ""
 
-    def modal(self, context, event):
+    def _modal(self, context, event):
         x, y = event.mouse_x - self.region.x, event.mouse_y - self.region.y
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             if self.mode == "BOX" and getattr(self, "start_mat", None) is not None and not (

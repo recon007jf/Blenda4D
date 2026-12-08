@@ -731,10 +731,36 @@ class BLENDA4D_OT_rq_drag(bpy.types.Operator):
 
     def invoke(self, context, event):
         D["drag_op"] = True
+        from .edgescroll import EdgeScroll
+        self.edge = EdgeScroll()                    # held near the queue's top or bottom: it scrolls (Dec 8)
+        area = next((a for a in context.window.screen.areas if roles.role(a) == ROLE), None)
+        region = next((r for r in area.regions if r.type == "WINDOW"), None) if area else None
+        if region is not None:
+            self.edge.start(context, area, region)
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
 
     def modal(self, context, event):
+        edge = getattr(self, "edge", None)
+        if edge is not None and edge.region is not None and D.get("dragging") and (
+                event.type == "TIMER" or event.type in ("MOUSEMOVE", "INBETWEEN_MOUSEMOVE")):
+            if edge.tick(context, event, unit=pitch()) and D.get("y") is not None:
+                D["y"] -= edge.moved_px                 # the pressed row moved with the list (moved_px + = up)
+                D["mouse_y"] = event.mouse_y
+                redraw()
+        if event.type == "TIMER":
+            return {"RUNNING_MODAL"} if D.get("jid") is not None else self._stop(context, {"FINISHED", "PASS_THROUGH"})
+        out = self._modal(context, event)
+        if "RUNNING_MODAL" not in out and edge is not None:
+            edge.stop(context)
+        return out
+
+    def _stop(self, context, out):
+        if getattr(self, "edge", None) is not None:
+            self.edge.stop(context)
+        return out
+
+    def _modal(self, context, event):
         if D.get("jid") is None or (event.type == "LEFTMOUSE" and event.value == "PRESS"):
             return {"FINISHED", "PASS_THROUGH"}  # its press is over (a new press starts a new drag)
         if event.type in ("MOUSEMOVE", "INBETWEEN_MOUSEMOVE"):
