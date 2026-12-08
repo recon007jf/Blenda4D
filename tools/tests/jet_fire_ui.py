@@ -122,10 +122,13 @@ def report():
     from blenda4d import kinds, jet_fire_presets as jf, jet_engine as je
     new = set(bpy.data.objects) - state["before"]
     kind = je.KIND if ENGINE else jf.KIND
-    ob = next((o for o in new if o.get("b4d_type") == kind), None)
-    check(ob is not None and ob.name == PRESET, f"dragged in: one {PRESET} ({len(new)} objects)")
+    ob = next((o for o in new if o.get("b4d_type") == kind and o.name == PRESET), None)
+    check(ob is not None, f"dragged in: one {PRESET} ({len(new)} objects)")
     if ob is None:
         return
+    if ENGINE:                                        # the engine comes in with its Nozzle Control selected
+        ob = je.control_of(ob)
+        check(ob is not None and ob.name == "Nozzle Control", "its Nozzle Control is there")
     state["ob"] = ob
     check(bpy.context.view_layer.objects.active == ob, "it is the selected object")
     check(kinds.kind_of(ob) == kind, "its kind has a page")
@@ -190,7 +193,7 @@ def check_typed():
     if not os.environ.get("B4D_FIELD"):
         return
     from blenda4d import jet_fire_presets as jf
-    v = state["ob"]["Throttle"] if ENGINE else jf.get(state["ob"], "Throttle")
+    v = state["ob"].parent["Throttle"] if ENGINE else jf.get(state["ob"], "Throttle")
     check(abs(v - 0.3) < 1e-4, f"Throttle typed into on the page: {v:.3f}")
 
 

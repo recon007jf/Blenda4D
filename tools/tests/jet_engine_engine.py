@@ -139,7 +139,11 @@ def main():
     check("jet_engine" not in jf.FLAMES, "the plume-only checks leave the engine out")
     rig = pp.place(bpy.context, a, location=(0, 0, 0))
     check(rig is not None and rig.type == "ARMATURE" and rig.get("b4d_type") == je.KIND, "the drop makes the engine's rig")
-    check(bpy.context.view_layer.objects.active == rig, "the rig is selected")
+    ctl = je.control_of(rig)
+    check(ctl is not None and ctl.type == "EMPTY" and ctl.parent == rig, "it has a Nozzle Control, an object on the rig")
+    check(bpy.context.view_layer.objects.active == ctl and ctl.select_get(), "the Nozzle Control is selected, ready to move")
+    check(not ctl.hide_select and not ctl.hide_get() and ctl.visible_get(), "the Nozzle Control can be seen and clicked")
+    check(kinds.kind_of(ctl) == je.KIND, "the Nozzle Control shows the Jet Engine page")
     check(kinds.kind_of(rig) == je.KIND and "ENGINE" in kinds.KINDS[je.KIND]["pages"], "it has its Jet Engine page")
     check(abs(rig.location.z - je.LIFT) < 1e-4, "it stands on the floor where it was dropped")
     coll = rig.users_collection[0]
@@ -150,34 +154,52 @@ def main():
     check(fl is not None and fl.get("b4d_type") == jf.KIND and fl.parent_bone == "Direction",
           "an Afterburner rides on the nozzle's aim bone")
     arm = rig.data
-    check(arm.collections.get("Nozzle Controller") and arm.collections["Nozzle Controller"].is_visible
-          and not arm.collections["Mechanism"].is_visible, "only the controller shows; the mechanism is hidden")
-    check(rig.pose.bones["Controller"].custom_shape is not None, "the controller is drawn as a circle")
+    check(all(not c.is_visible for c in arm.collections), "the bones are hidden (the Nozzle Control is what moves)")
+    check(ctl.empty_display_type == "CIRCLE", "the Nozzle Control is drawn as a circle")
+    check(not any(o.type == "MESH" and o.hide_viewport for o in coll.all_objects), "no hidden helper meshes")
 
-    # the rig: aim the controller and the flame and every flap follow; scale it and the exit and the flame follow
-    pc = rig.pose.bones["Controller"]
+    # the rig: move the Nozzle Control and the flame and every flap follow; scale it (or use the slider) and the exit
+    # and the flame follow
+    pc = ctl
     bpy.context.view_layer.update()
     rest_axis, rest_exit, rest_width = plume_axis(fl), exit_radius(rig), jf.get(fl, "Width")
     check(rest_axis.dot(Vector((1, 0, 0))) > 0.99, "at rest the flame goes straight back")
-    pc.location = (0.0, 0.0, 0.9)
+    home = pc.location.copy()
+    pc.location = home + Vector((0.0, 0.0, 0.9))
     bpy.context.view_layer.update()
     up = plume_axis(fl)
     check(up.z > 0.2, f"aimed up, the flame points up ({up.z:.2f})")
-    pc.location = (0.9, 0.0, 0.0)
+    pc.location = home + Vector((0.0, 0.9, 0.0))
     bpy.context.view_layer.update()
     side = plume_axis(fl)
     check(abs(side.y) > 0.2 and abs(side.z) < 0.05, f"aimed sideways, the flame points sideways ({side.y:.2f})")
-    pc.location = (0.0, 0.0, 0.0)
-    for s, want in ((0.5, 0.8), (1.5, 1.2)):
-        pc.scale = (s, s, s)
+    pc.location = home + Vector((0.0, 3.0, 0.0))
+    bpy.context.view_layer.update()
+    far = plume_axis(fl)
+    check(abs(far.y - side.y) < 0.02, f"pushed past its reach, the nozzle stops at its limit ({far.y:.2f})")
+    pc.location = home
+    for op, s, want in ((0.0, 0.5, 0.8), (1.0, 1.5, 1.2)):
+        pc.scale = (s, s, s)                          # scaling the circle opens and closes the nozzle
         bpy.context.view_layer.update()
+        check(abs(rig.b4d_jet_opening - op) < 1e-3, f"the circle at size {s} reads Nozzle Opening {op}")
         ex, wd = exit_radius(rig), jf.get(fl, "Width")
         check(abs(wd - want) < 0.01, f"scaled to {s}, the flame's width is {wd:.2f} (want {want})")
         check((ex - rest_exit) * (s - 1) > 0.02, f"scaled to {s}, the nozzle exit goes {rest_exit:.3f} -> {ex:.3f}")
         check(abs(wd / rest_width - ex / rest_exit) < 0.03,
               f"the flame widens with the exit ({wd / rest_width:.2f} / {ex / rest_exit:.2f})")
-    pc.scale = (1, 1, 1)
+    pc.scale = (2.5, 2.5, 2.5)
+    bpy.context.view_layer.update()
+    check(abs(pc.matrix_world.to_scale().x - 1.5) < 1e-3, "scaled past fully open, the circle stops at fully open")
+    rig.b4d_jet_opening = 0.37                        # the page's slider: smooth, in between gives in between
+    bpy.context.view_layer.update()
+    mid = jf.get(fl, "Width")
+    check(abs(pc.scale[0] - 0.87) < 1e-4, f"the slider at 0.37 sizes the circle to 0.87 ({pc.scale[0]:.3f})")
+    check(abs(mid - (1.0 + 0.4 * (0.87 - 1))) < 0.01, f"Nozzle Opening 0.37 gives a flame width in between ({mid:.3f})")
+    ctl.b4d_jet_opening = 0.5                         # (the control's page has the same slider)
+    bpy.context.view_layer.update()
+    check(abs(pc.scale[0] - 1.0) < 1e-4, "the slider on the control's own page works too")
     rig["Throttle"] = 0.0
+    rig.update_tag()                                  # (a property set from Python needs a nudge; the page's field does it)
     bpy.context.view_layer.update()
     check(abs(jf.get(fl, "Throttle")) < 1e-6, "the engine's Throttle drives the flame's")
     rig["Throttle"] = 1.0

@@ -1354,8 +1354,12 @@ def place(context, a, location=None, target=None):
     vl = context.view_layer
     for o in vl.objects:
         o.select_set(False)
-    ob.select_set(True)
-    vl.objects.active = ob
+    sel = ob
+    if PRESETS[a["id"]].get("engine"):                # the engine: its Nozzle Control, ready to move with the gizmo
+        from . import jet_engine
+        sel = jet_engine.control_of(ob) or ob
+    sel.select_set(True)
+    vl.objects.active = sel
     return ob
 
 
