@@ -5,6 +5,7 @@
 #       --enable-event-simulate --window-geometry 100 60 1700 1000 --python tools/tests/jet_fire_ui.py
 # B4D_FIELD=x,y (window pixels from the bottom left): where the page's Throttle field is drawn; it is double-clicked
 # and 0.3 typed in (find it on the first run's jf_page screenshot).
+# B4D_PRESET="Jet Engine": drag the Jet Engine in instead (its rig, and its page; screenshots je_*).
 import os
 import runpy
 
@@ -16,12 +17,14 @@ ns = runpy.run_path(os.path.join(HERE, "..", "try_ui.py"))
 PLAN, _shot, toggle, ev, select = ns["PLAN"], ns["shot"], ns["toggle"], ns["ev"], ns["select"]
 FAIL = []
 state = {}
+PRESET = os.environ.get("B4D_PRESET", "Afterburner")
+ENGINE = PRESET == "Jet Engine"
 
 
 def shot(name):
     with bpy.context.temp_override(window=bpy.context.window_manager.windows[0]):
         bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=2)
-    _shot(name)
+    _shot(name.replace("jf_", "je_", 1) if ENGINE else name)
 
 
 def check(cond, what):
@@ -50,6 +53,16 @@ def redraw():
 
 def setup():
     from blenda4d import kinds, jet_fire_presets as jf
+    real = jf.place
+
+    def place(*args, **kw):                           # (a failed drop only shows a warning; print why)
+        try:
+            return real(*args, **kw)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            raise
+    jf.place = place
     if jf.KIND not in kinds.KINDS:                    # (until the presets register the extras' pages themselves)
         print("B4D NOTE registering the Jet Fire page from the test", flush=True)
         jf.register()
@@ -91,6 +104,7 @@ def drag_start(name):
     state["xy"] = (x, y)
     ev("MOUSEMOVE", "NOTHING", x, y)
     ev("LEFTMOUSE", "PRESS", x, y)
+    ev("MOUSEMOVE", "NOTHING", x + 12, y - 4)        # the drag starts inside the browser (a big first step can leave it)
 
 
 def drag_move(k):
@@ -105,19 +119,20 @@ def drag_end():
 
 
 def report():
-    from blenda4d import kinds, jet_fire_presets as jf
+    from blenda4d import kinds, jet_fire_presets as jf, jet_engine as je
     new = set(bpy.data.objects) - state["before"]
-    ob = next((o for o in new if o.get("b4d_type") == jf.KIND), None)
-    check(ob is not None and ob.name == "Afterburner", f"dragged in: one Afterburner ({sorted(o.name for o in new)})")
+    kind = je.KIND if ENGINE else jf.KIND
+    ob = next((o for o in new if o.get("b4d_type") == kind), None)
+    check(ob is not None and ob.name == PRESET, f"dragged in: one {PRESET} ({len(new)} objects)")
     if ob is None:
         return
     state["ob"] = ob
     check(bpy.context.view_layer.objects.active == ob, "it is the selected object")
-    check(kinds.kind_of(ob) == jf.KIND, "its kind has a page")
+    check(kinds.kind_of(ob) == kind, "its kind has a page")
 
 
 def am_page():
-    bpy.context.window_manager.b4d_am_tab = "JET"
+    bpy.context.window_manager.b4d_am_tab = "ENGINE" if ENGINE else "JET"
     redraw()
 
 
@@ -175,7 +190,7 @@ def check_typed():
     if not os.environ.get("B4D_FIELD"):
         return
     from blenda4d import jet_fire_presets as jf
-    v = jf.get(state["ob"], "Throttle")
+    v = state["ob"]["Throttle"] if ENGINE else jf.get(state["ob"], "Throttle")
     check(abs(v - 0.3) < 1e-4, f"Throttle typed into on the page: {v:.3f}")
 
 
@@ -218,7 +233,7 @@ def done():
 W = [lambda: None] * 5
 last = PLAN.pop()
 PLAN += [setup, lambda: toggle("ASSETS")] + W + [open_presets] + W + [lambda: shot("jf_tab")]
-PLAN += [lambda: drag_start("Afterburner")] + [lambda k=k: drag_move(k) for k in range(1, 7)]
+PLAN += [lambda: drag_start(PRESET)] + [lambda k=k: drag_move(k) for k in range(1, 7)]
 PLAN += [lambda: shot("jf_drag_mid"), drag_end, lambda: None, report, am_page, frame_it] + W + [lambda: shot("jf_page")]
 PLAN += [lambda: shading("RENDERED")] + W * 2 + [lambda: shot("jf_rendered_sel")]
 PLAN += [unselect] + W + [lambda: shot("jf_rendered_unsel"), lambda: shading("SOLID")] + W + [lambda: shot("jf_solid_unsel")]

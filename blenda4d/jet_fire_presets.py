@@ -18,7 +18,10 @@ One master Throttle (0 off, 1 full power; keyframe it) drives them all: each ele
 kicks in and how long it takes to fade in, its own frames on and off, colours, brightness, size, scroll and flicker.
 They are inputs of the node modifier and of each element's material, so everything can be keyframed, and the file
 plays the same in plain Blender with no add-on: no scripts, and the light's one driver is a plain expression that needs
-no Python. The plume leaves the nozzle (the object's origin) along its local -Z axis."""
+no Python. The plume leaves the nozzle (the object's origin) along its local -Z axis.
+
+The folder also holds the Jet Engine (jet_engine/): an afterburning engine with a rigged thrust-vectoring nozzle and an
+Afterburner in it."""
 import math
 import os
 
@@ -141,7 +144,16 @@ PRESETS = {
         "rotation": (0.0, -math.pi / 2, 0.0),
         "lift": 1.6,
     },
+    "jet_engine": {
+        "name": "Jet Engine",
+        "description": "A military afterburning jet engine with a thrust-vectoring nozzle and an Afterburner in it. "
+                       "Move the circle behind the nozzle to aim it, scale it to open or close it; the flame follows. "
+                       "Keyframe the engine's Throttle to light it up",
+        "tags": ("jet", "engine", "turbofan", "afterburner", "thrust vectoring", "nozzle", "rig", "fighter"),
+        "engine": True,
+    },
 }
+FLAMES = tuple(pid for pid, p in PRESETS.items() if not p.get("engine"))     # the plumes (the engine is built apart)
 
 
 def rows():
@@ -1297,6 +1309,9 @@ def _light(context, ob, color):
 def make(context, pid="jet_afterburner", location=None):
     """A jet fire object at location (else the 3D cursor) set to preset pid, with its materials and light."""
     p = PRESETS[pid]
+    if p.get("engine"):
+        from . import jet_engine
+        return jet_engine.make(context, location)
     me = bpy.data.meshes.new(p["name"])
     ob = bpy.data.objects.new(p["name"], me)
     (context.collection or context.scene.collection).objects.link(ob)
@@ -1327,6 +1342,8 @@ def place(context, a, location=None, target=None):
     """The Asset Browser's drop: into space it lands on the floor there; onto an object it goes on it where it was
     dropped and moves with it."""
     ob = make(context, a["id"], location=location)
+    if PRESETS[a["id"]].get("engine"):
+        target = None                                 # the engine stands on its own, on the floor
     if target is not None and target != ob and target.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "EMPTY"):
         if location is not None:
             ob.location = Vector(location)            # on the model: the nozzle where it was dropped
@@ -1468,8 +1485,11 @@ def register():
     from . import kinds
     kinds.add(KIND, LABEL, ICON, tabs=[("JET", "Jet Fire")], pages={"JET": page}, titles={"JET": LABEL},
               describe="A glowing jet or rocket flame: one throttle, and each element's timing, colours and flicker")
+    from . import jet_engine
+    jet_engine.register()
 
 
 def unregister():
-    from . import kinds
+    from . import kinds, jet_engine
     kinds.KINDS.pop(KIND, None)
+    jet_engine.unregister()

@@ -288,7 +288,7 @@ def main():
     # each preset renders, in EEVEE and Cycles: no shader fails to build (Metal allows a shader 31 buffers, and each
     # mesh attribute a material reads takes one: nine overflowed it on Blender 5.3, and EEVEE drew the diamonds alone),
     # and EEVEE's plume glows about as much as Cycles' (a plume material that EEVEE couldn't draw leaves it dark)
-    for pid in jf.PRESETS:
+    for pid in jf.FLAMES:
         sc = fresh()
         o = jf.make(bpy.context, pid, location=(0, 0, 0))
         sc.frame_set(12)
