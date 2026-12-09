@@ -220,6 +220,7 @@ def apply(scene, render_hidden=False):
         result = mix.outputs["Shader"]
     L.new(result, out.inputs["Surface"])
     _octane(scene, nt, out, result, keep)
+    _renderman(scene, render_hidden)
     for n in [n for n in nt.nodes if n.name.startswith(PREFIX) and n.name not in keep]:
         nt.nodes.remove(n)
 
@@ -275,6 +276,78 @@ def _octane(scene, nt, out, result, keep):
     L.new(result, ev.inputs["Surface"])
 
 
+RMAN = "PRMAN_RENDER"
+DOME_TURN = 0.0                          # the dome's own turn that lines its HDRI up with Cycles' (measured)
+
+
+def _dome(scene):
+    return next((o for o in scene.objects if o.get("b4d_sky_dome")), None)
+
+
+def _remove_dome(scene):
+    ob = _dome(scene)
+    if ob is not None:
+        data = ob.data
+        bpy.data.objects.remove(ob)
+        if data is not None and data.users == 0:
+            bpy.data.lights.remove(data)
+
+
+def _renderman(scene, render_hidden=False):
+    """The same sky for RenderMan, which lights a scene only from its own dome light, never from the World: one
+    hidden dome (a helper the Object Manager never lists) with the HDRI (turned by Rotation, with the Sky's Intensity,
+    Contrast and Saturation) or the Sky Color; Hide from Camera hides the dome from the camera. Made only while
+    RenderMan is the renderer (its nodes refuse any other); to Cycles and EEVEE it is an area light with no power."""
+    if scene.render.engine != RMAN or not hasattr(bpy.types.Light, "renderman"):
+        return
+    ob = _dome(scene)
+    try:
+        if ob is None:
+            light = bpy.data.lights.new("Sky (RenderMan)", "AREA")
+            ob = bpy.data.objects.new("Sky (RenderMan)", light)
+            ob["b4d_sky_dome"] = ob["b4d_internal"] = True
+            ob.hide_select = True
+            light.energy = 0.0                   # Cycles and EEVEE: no light from it
+            light.size = 0.01
+            rm = light.renderman
+            rm.renderman_light_role = "RMAN_LIGHT"
+            rm.renderman_lock_light_type = True
+            light.use_nodes = True
+            rm.use_renderman_node = True
+            nt = light.node_tree
+            for n in list(nt.nodes):
+                n.hide = True
+            out = nt.nodes.new("RendermanOutputNode")
+            node = nt.nodes.new("PxrDomeLightLightNode")
+            node.location = (out.location[0] - 300, out.location[1])
+            nt.links.new(node.outputs[0], out.inputs[1])
+            for i in (0, 2, 3):
+                out.inputs[i].hide = True
+            rm.renderman_light_shader = "PxrDomeLight"
+            scene.collection.objects.link(ob)
+        light = ob.data
+        node = light.renderman.get_light_node()
+        image = scene.b4d_sky_image
+        path = ""
+        if image is not None and not render_hidden:
+            try:
+                from RenderManForBlender.rfb_utils import texture_utils
+                path = texture_utils.get_blender_image_path(image)
+            except Exception:
+                path = bpy.path.abspath(image.filepath)
+        if node.lightColorMap != path:
+            node.lightColorMap = path
+        node.intensity = scene.b4d_sky_intensity
+        node.lightColor = GREY if render_hidden else ((1.0, 1.0, 1.0) if path else tuple(scene.b4d_sky_color))
+        g = 2.0 ** (scene.b4d_sky_contrast / 100.0)
+        node.colorMapGamma = (g, g, g)
+        node.colorMapSaturation = scene.b4d_sky_saturation / 100.0
+        light.renderman.light_primary_visibility = not (scene.b4d_sky_hide_camera and path)
+        ob.rotation_euler = (0.0, 0.0, scene.b4d_sky_rotation + DOME_TURN)
+    except (AttributeError, KeyError, RuntimeError, TypeError) as e:
+        print("Blenda 4D: RenderMan sky", e)
+
+
 def _changed(self, context):
     apply(self)
 
@@ -319,6 +392,7 @@ def _removed(scene):
     for key in ("b4d_sky_image", "b4d_sky_color", "b4d_sky_intensity", "b4d_sky_rotation", "b4d_sky_contrast",
                 "b4d_sky_saturation", "b4d_sky_hide_camera"):
         scene.property_unset(key)                # back to the defaults (no Sky: the update callbacks do nothing)
+    _remove_dome(scene)
     if w is not None and w.users == 0:
         bpy.data.worlds.remove(w)
     if img is not None and img.users == 0:
@@ -381,6 +455,8 @@ def sync(scene):
     if scene.world != scene.b4d_sky_world or scene.b4d_sky_world is None:
         _adopt(scene)                            # a World set some other way (a dropped HDRI, say): the Sky takes it
         apply(scene)
+    if scene.render.engine == RMAN and _dome(scene) is None:
+        apply(scene)                             # switched to RenderMan: it needs its own dome for the sky
     if shown(ob)[1] and not scene.b4d_sky_hide_camera and scene.render.film_transparent:
         scene.render.film_transparent = False    # the Sky decides what the camera sees: Hide from Camera, not Film Transparent
     state = 1 if shown(ob)[0] else 0
