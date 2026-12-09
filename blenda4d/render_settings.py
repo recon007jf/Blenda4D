@@ -516,7 +516,11 @@ def page_shown(scene, key):
 def page_title(scene, key):
     if key == "ENGINE":
         e = scene.render.engine
-        return ENGINE_NAMES.get(e, e.replace("_", " ").title())
+        if e in ENGINE_NAMES:
+            return ENGINE_NAMES[e]
+        own = next((getattr(c, "bl_label", "") for c in bpy.types.RenderEngine.__subclasses__()
+                    if getattr(c, "bl_idname", "") == e), "")
+        return own or e.replace("_", " ").title()
     return next(p[1] for p in PAGES if p[0] == key)
 
 
@@ -1228,6 +1232,65 @@ def draw_override(col, scene):
 ENGINE_DRAW = {}             # engine id -> fn(col, scene): its page in Render Settings
 
 
+def _all_panels(base=None):
+    for c in (base or bpy.types.Panel).__subclasses__():
+        yield c
+        yield from _all_panels(c)
+
+
+def _engine_panels(e):
+    """An add-on renderer's own Render-tab panels (Blender's own panels it also shows in are left out: this page has
+    their settings already), in its order: [(panel class, [children ...])]."""
+    own = [c for c in dict.fromkeys(_all_panels()) if getattr(c, "bl_space_type", "") == "PROPERTIES"
+           and getattr(c, "bl_context", "") == "render" and e in getattr(c, "COMPAT_ENGINES", ())
+           and not c.__module__.startswith(("bl_ui", "cycles", "blenda4d")) and hasattr(c, "draw")
+           and getattr(c, "is_registered", False)]
+    ids = {getattr(c, "bl_idname", c.__name__): c for c in own}
+    order = lambda c: (getattr(c, "bl_order", 0), own.index(c))
+    kids = {}
+    for c in own:
+        kids.setdefault(getattr(c, "bl_parent_id", "") if getattr(c, "bl_parent_id", "") in ids else "", []).append(c)
+    def tree(pid):
+        return [(c, tree(getattr(c, "bl_idname", c.__name__))) for c in sorted(kids.get(pid, []), key=order)]
+    return tree("")
+
+
+class _Borrowed:
+    """Stands in for a panel so its draw() can fill a column of this page."""
+    def __init__(self, cls, layout):
+        self._cls, self.layout = cls, layout
+
+    def __getattr__(self, name):
+        a = getattr(self._cls, name)
+        return a.__get__(self) if callable(a) and hasattr(a, "__get__") and not isinstance(a, type) else a
+
+
+def _draw_engine_panels(col, e, nodes=None):
+    ctx = bpy.context
+    for cls, children in (nodes if nodes is not None else _engine_panels(e)):
+        try:
+            if hasattr(cls, "poll") and not cls.poll(ctx):
+                continue
+        except Exception:
+            continue
+        key = f"b4d_rs_{getattr(cls, 'bl_idname', cls.__name__)}"
+        header, body = col.panel(key, default_closed="DEFAULT_CLOSED" in getattr(cls, "bl_options", set()))
+        if hasattr(cls, "draw_header"):
+            try:
+                cls.draw_header(_Borrowed(cls, header), ctx)
+            except Exception:
+                pass
+        header.label(text=getattr(cls, "bl_label", ""))
+        if body is None:
+            continue
+        try:
+            cls.draw(_Borrowed(cls, body), ctx)
+        except Exception as ex:
+            body.label(text=f"(could not show: {ex})", icon="ERROR")
+        if children:
+            _draw_engine_panels(body, e, children)
+
+
 def draw_engine(col, scene):
     """The renderer's own page: what artists change every day in plain sight; for Cycles, the rest of its settings
     under Advanced, closed until opened."""
@@ -1250,6 +1313,8 @@ def draw_engine(col, scene):
                             ("show_cavity", "Cavity"), ("show_object_outline", "Outline"),
                             ("show_specular_highlight", "Specular Highlights")):
             _auto(col, wb, attr, label)
+    elif not e.startswith("BLENDER_EEVEE") and _engine_panels(e):
+        _draw_engine_panels(col, e)                        # an add-on renderer (RenderMan, ...): its own panels
     else:
         ee = scene.eevee
         _group(col, "Sampling")
