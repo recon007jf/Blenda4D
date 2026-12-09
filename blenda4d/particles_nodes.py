@@ -1364,6 +1364,75 @@ def _scene_fall(b):
     return c.outputs[0]
 
 
+FLOW = "Fluid Flow"
+
+
+def fluid_flow(dom, scene):
+    """The hidden Volume that reads a fluid's saved flow (the velocity in its OpenVDB cache, one file per frame),
+    placed on the fluid's box; None if dom is no Fluid Domain. Mantaflow keeps velocity in cells per its own time
+    unit: b4d_flow_scale turns that into metres a second (cell size x 2.5, Blender's 0.1 base step at 25 fps; checked
+    against a 1 m/s inflow). The frame before is read: that flow moves them from it to this one (and in Replay it is
+    saved by then)."""
+    from . import fluids
+    from mathutils import Matrix, Vector
+    d = fluids.domain(dom)
+    if d is None:
+        return None
+    if d.cache_data_format != "OPENVDB":
+        d.cache_data_format = "OPENVDB"
+    if d.use_adaptive_domain:                          # a box that shrinks saves its flow at a scale it can't be read at
+        d.use_adaptive_domain = False
+    name = f"{FLOW} [{dom.name}]"
+    vol = bpy.data.objects.get(name)
+    if vol is None or vol.type != "VOLUME":
+        vd = bpy.data.volumes.new(name)
+        vol = bpy.data.objects.new(name, vd)
+        vol["b4d_internal"] = True
+        vol.hide_select = True
+        vol.hide_render = True
+        vol.display_type = "BOUNDS"
+        scene.collection.objects.link(vol)
+        vol.hide_set(True)
+    vd = vol.data
+    first = d.cache_frame_start
+    path = os.path.join(d.cache_directory, "data", f"fluid_data_{first:04d}.vdb")
+    if vd.filepath != path:
+        vd.filepath = path
+    vd.is_sequence = True
+    vd.frame_start = first + 1                         # scene frame f reads file f - 1
+    vd.frame_duration = max(d.cache_frame_end - first + 1, 1)
+    vd.frame_offset = first - 1
+    vd.sequence_mode = "EXTEND"
+    lo = Vector(min(c[i] for c in dom.bound_box) for i in range(3))
+    m = dom.matrix_world
+    loc, rot, _s = m.decompose()
+    vol.matrix_world = Matrix.LocRotScale(m @ lo, rot, (1.0, 1.0, 1.0))
+    longest = max(dom.dimensions)
+    vol["b4d_flow_scale"] = longest / max(d.resolution_max, 1) * 2.5 * d.time_scale
+    return vol
+
+
+def follow_fluid(b, geo, e, k):
+    """The particles tagged k (made by emitter e): their velocity turned toward the flow of e's fluid where they are,
+    all the way at a Strength of 100%."""
+    vol = bpy.data.objects.get(f"{FLOW} [{e.b4d_pe_fluid.name}]")
+    if vol is None:
+        return geo
+    oi = b.object_info(vol)
+    gg = b.new("GeometryNodeGetNamedGrid", data_type="VECTOR")
+    b.l.new(oi.outputs["Geometry"], gg.inputs["Volume"]); gg.inputs["Name"].default_value = "velocity"
+    sg = b.new("GeometryNodeSampleGrid", data_type="VECTOR")
+    b.l.new(gg.outputs["Grid"], sg.inputs["Grid"])
+    b.put(sg.inputs["Position"], b.new("GeometryNodeInputPosition").outputs[0])
+    rv = b.new("FunctionNodeRotateVector")                # (the fluid's box may be turned)
+    b.put(rv.inputs["Vector"], sg.outputs[0]); b.l.new(oi.outputs["Rotation"], rv.inputs["Rotation"])
+    flow = b.vmath("SCALE", rv.outputs[0], scale=b.driven(vol, '["b4d_flow_scale"]'))
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    s = b.driven(e, "b4d_pe_ff_strength", "min(max(var / 100, 0), 1)")
+    to = b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", flow, v), scale=s))
+    return b.store(geo, "velocity", "FLOAT_VECTOR", to, selection=_int_is(b, b.attr("b4d_ff", "INT"), k))
+
+
 def integrate(b, geo, dt):
     """Move every particle by its velocity, age it, and remove those past their lifetime."""
     age = b.math("ADD", b.attr("age", "FLOAT"), dt)
@@ -1751,6 +1820,7 @@ def build(group_ob, stages, scene, members=None):
     b = B(tree, scene)
     b.group = group_ob
     b.members = members
+    b.followers = []
     if members and members[0] != group_ob:
         gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
         return _show(b, group_ob, tree, go, _follow(b, members[0], members.index(group_ob)), None)
@@ -1833,11 +1903,18 @@ def build(group_ob, stages, scene, members=None):
             continue
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
             gi_ = members.index(ob.b4d_pe_group) if members and ob.b4d_pe_group in members else 0
-            if gi_:                                      # in a cluster: its new particles are in its own group
+            ff = 0
+            if ob.b4d_pe_ff and ob.b4d_pe_fluid is not None and fluid_flow(ob.b4d_pe_fluid, scene) is not None:
+                b.followers.append(ob)
+                ff = len(b.followers)
+            if gi_ or ff:                                # its new particles get tagged: which group, which fluid
                 geo = b.store(geo, "b4d_old", "BOOLEAN", True)
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
+            new = b.math("SUBTRACT", 1.0, b.attr("b4d_old", "FLOAT")) if gi_ or ff else None
             if gi_:
-                geo = b.store(geo, "b4d_grp", "INT", gi_, selection=b.math("SUBTRACT", 1.0, b.attr("b4d_old", "FLOAT")))
+                geo = b.store(geo, "b4d_grp", "INT", gi_, selection=new)
+            if ff:
+                geo = b.store(geo, "b4d_ff", "INT", ff, selection=new)
         elif STAGES.get(kind):
             conds = conditions_above(ob)
             from .particles import _owner_group
@@ -1848,6 +1925,8 @@ def build(group_ob, stages, scene, members=None):
                              extra=extra)
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
+    for k, e in enumerate(b.followers, 1):            # Follow Fluid: carried by the fluid's flow
+        geo = follow_fluid(b, geo, e, k)
     geo = integrate(b, geo, dt)
     for s in spawns:                                    # the Spawns: new particles from this step's hits, deaths, trails
         if s.b4d_sp_when == "TRAIL":

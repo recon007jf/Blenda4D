@@ -106,6 +106,29 @@ def _restart_bodies(scene, was_pushing=False):
     rbw.time_scale = ts
 
 
+def _is_domain(o):
+    from . import fluids
+    return fluids.domain(o) is not None
+
+
+def _fluid_domains(scene):
+    from . import fluids
+    return [o for o in scene.objects if fluids.domain(o) is not None]
+
+
+def _follow_fluid(self, context):
+    """Follow Fluid ticked: the scene's fluid is picked if there is just one, and it is set up so particles can
+    read it (its flow saved as OpenVDB, its box kept full size)."""
+    if self.b4d_pe_ff and self.b4d_pe_fluid is None:
+        doms = _fluid_domains(context.scene)
+        if len(doms) == 1:
+            self.b4d_pe_fluid = doms[0]                # (its own update runs this again, with the fluid set)
+            return
+    if self.b4d_pe_ff and self.b4d_pe_fluid is not None:
+        pn.fluid_flow(self.b4d_pe_fluid, context.scene)
+    _rebuild(self, context)
+
+
 def _rebuild(self, context):
     """A changed mode changes the group's nodes: the next sync builds them again."""
     was = _pushing(bpy.context.scene)
@@ -283,6 +306,15 @@ def _props():
     O.b4d_pe_vspace = P.EnumProperty(name="Space", items=[
         ("LOCAL", "Local", "The Vector turns with the emitter"),
         ("GLOBAL", "Global", "The Vector is in the scene's axes, however the emitter turns")], default="LOCAL", **rb)
+    O.b4d_pe_ff = P.BoolProperty(name="Follow Fluid", default=False, update=_follow_fluid,
+                                 description="The particles are carried along by a smoke, fire or liquid simulation, "
+                                             "as dust or sparks drift in its flow")
+    O.b4d_pe_fluid = P.PointerProperty(type=bpy.types.Object, name="Fluid", update=_follow_fluid,
+                                       poll=lambda self, o: _is_domain(o),
+                                       description="The fluid (its box: the Fluid Domain) whose flow carries them")
+    O.b4d_pe_ff_strength = P.FloatProperty(name="Strength", default=100.0, min=0.0, soft_max=100.0, subtype="PERCENTAGE",
+                                           description="100%: they move just as the fluid does; less: they drift "
+                                                       "into its flow more slowly, keeping some of their own way", **live)
     O.b4d_pe_mdir = P.EnumProperty(name="Direction", items=[
         ("NORMAL", "Normal", "Straight out of the surface, spread inside a cone"),
         ("RANDOM", "Random", "Every way at random"),
@@ -651,7 +683,7 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_ps_axis", "b4d_ps_vector",
          "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert",
          "b4d_pt_start", "b4d_pt_duration", "b4d_pt_gap", "b4d_pt_chance", "b4d_pt_seed",
-         "b4d_pe_vector", "b4d_pe_vspace", "b4d_mt_part", "b4d_mt_axis", "b4d_mt_op", "b4d_mt_value", "b4d_sw_into")
+         "b4d_pe_vector", "b4d_pe_vspace", "b4d_pe_ff", "b4d_pe_fluid", "b4d_pe_ff_strength", "b4d_mt_part", "b4d_mt_axis", "b4d_mt_op", "b4d_mt_value", "b4d_sw_into")
 
 
 # --- the stages of a group -----------------------------------------------------------------------------------------
@@ -827,6 +859,8 @@ def _signature(group, stages, members=None):
         extra = ""
         if k == EMITTER:
             extra = f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_shape}:{o.b4d_pe_direction}:{o.b4d_pe_vspace}:{o.b4d_pe_color_mode}"
+        if k in EMITTERS:
+            extra += f":ff{o.b4d_pe_ff and o.b4d_pe_fluid is not None and o.b4d_pe_fluid.name}"
             h = host(o)
             if h is not None:
                 img = host_image(o, h)
@@ -1290,6 +1324,12 @@ def page_properties(col, ob):
                 _seg(c, ob, "b4d_pe_vspace", "Space")
             if ob.b4d_pe_direction in ("AXIS", "CUSTOM"):
                 c.prop(ob, "b4d_pe_spread")
+        c.prop(ob, "b4d_pe_ff")
+        if ob.b4d_pe_ff:
+            c.prop(ob, "b4d_pe_fluid")
+            c.prop(ob, "b4d_pe_ff_strength")
+            if ob.b4d_pe_fluid is None:
+                _wrapped(c, "Pick the fluid (or drag its Fluid Domain here) whose flow carries them")
     if _section(c, ob, "color", "Color"):
         _seg(c, ob, "b4d_pe_color_mode", "Sample Mode")
         if ob.b4d_pe_color_mode == "CONSTANT":
