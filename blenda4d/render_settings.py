@@ -1274,7 +1274,7 @@ def _draw_engine_panels(col, e, nodes=None):
         except Exception:
             continue
         key = f"b4d_rs_{getattr(cls, 'bl_idname', cls.__name__)}"
-        header, body = col.panel(key, default_closed="DEFAULT_CLOSED" in getattr(cls, "bl_options", set()))
+        header, body = col.panel(key, default_closed=True)  # all folded: the page stays short, the lists in view
         if hasattr(cls, "draw_header"):
             try:
                 cls.draw_header(_Borrowed(cls, header), ctx)
