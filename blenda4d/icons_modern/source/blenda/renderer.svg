@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="6" y="30" width="52" height="28" rx="4" fill="#d6d6d6" stroke="#2c2c2f" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><g transform="matrix(0.86 0 0 0.86 2 4)"><rect x="6" y="30" width="52" height="28" rx="4" fill="#d6d6d6" stroke="#2c2c2f" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>
    <path d="M6 20 H58 V27 H6 Z M14 20 L20 20 L16 27 L10 27 Z M28 20 L34 20 L30 27 L24 27 Z M42 20 L48 20 L44 27 L38 27 Z" fill="#d6d6d6" stroke="#2c2c2f" stroke-width="2" stroke-linejoin="round" paint-order="stroke" fill-rule="evenodd"/>
    <g transform="rotate(-12 7 16)"><path d="M6 9 H57 V16 H6 Z M14 9 L20 9 L16 16 L10 16 Z M28 9 L34 9 L30 16 L24 16 Z M42 9 L48 9 L44 16 L38 16 Z" fill="#d6d6d6" stroke="#2c2c2f" stroke-width="2" stroke-linejoin="round" paint-order="stroke" fill-rule="evenodd"/></g>
-   <path d="M26 36 L40 44 L26 52 Z" fill="#2f9e5c"/></svg>
+   <path d="M26 36 L40 44 L26 52 Z" fill="#2f9e5c"/></g>
+   <path d="M64 53 L64 64 L53 64 Z" fill="#afaac8"/><!-- the corner mark of a button with a menu: a pull-down draws none of its own -->
+</svg>
