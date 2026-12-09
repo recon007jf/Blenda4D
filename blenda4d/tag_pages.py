@@ -250,10 +250,28 @@ class BLENDA4D_OT_om_tag_pick(bpy.types.Operator):
     name: bpy.props.StringProperty(options={"SKIP_SAVE"})
     key: bpy.props.StringProperty(options={"SKIP_SAVE"})
 
+    def invoke(self, context, event):
+        # Issue #80: the button under the mouse outlives a redraw. When a tag is removed, the next tag slides into its
+        # place, but while the mouse stays there Blender keeps the old button and its old tag key. Go by the tag that
+        # is drawn under the mouse, not by the button's key.
+        from . import roles
+        r = context.region
+        if r is not None and roles.role(context.area) == "OBJECTS":
+            rows = managers.visible_rows(context)
+            i = managers.row_at(context, r, event.mouse_y)
+            if 0 <= i < len(rows):
+                ob = rows[i][0]
+                u = managers._unit(r)
+                k = int((event.mouse_x - r.x - managers.status_x(context, r, rows)) // u) - 2 - (ob.type == "CAMERA")
+                tags = managers._tags(ob)
+                if 0 <= k < len(tags) and isinstance(tags[k][2], str):
+                    self.name, self.key = ob.name, tags[k][2]
+        return self.execute(context)
+
     def execute(self, context):
         ob = bpy.data.objects.get(self.name)
-        if ob is None or self.key not in om_menu.TAGS:
-            return {"CANCELLED"}
+        if ob is None or self.key not in om_menu.TAGS or not om_menu.has(ob, self.key):
+            return {"CANCELLED"}                          # never show (and so never Delete) a tag that is not there
         if context.mode != "OBJECT" and context.view_layer.objects.active != ob:
             bpy.ops.object.mode_set(mode="OBJECT")
         for o in context.view_layer.objects.selected:
