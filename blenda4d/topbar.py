@@ -571,7 +571,8 @@ def groups(context):
                              depress=bool(sp and sp.shading.type == "RENDERED"), pic="render_view")),
          (1, lambda g: _hold(g, "blenda4d.render", "BLENDA4D_MT_tb_render", "RENDER_STILL", pic="render")),
          (1, lambda g: g.operator("blenda4d.render_settings", text="", **_pic("render_settings", "SCENE")))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_renderer_menu", "BLENDA4D_MT_tb_renderer", "RESTRICT_RENDER_OFF", pic="renderer"))],
+        # a pull-down, not a pop-up at the mouse: it stays open until a renderer is picked or a click lands elsewhere
+        [(1, lambda g: g.menu("BLENDA4D_MT_tb_renderer", text="", **_pic("renderer", "RESTRICT_RENDER_OFF")))],
     ]
 
 
