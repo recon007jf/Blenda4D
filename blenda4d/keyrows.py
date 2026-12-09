@@ -410,7 +410,12 @@ ACTIONS = (("ADD_KEY", "Add Keyframe", "Key the picked settings on this frame"),
            ("PREV", "Previous Keyframe", "Go to the previous key of the picked settings"),
            ("ADD_TRACK", "Add Track", "Give the picked settings a track, with no key yet"),
            ("DEL_TRACK", "Delete Track", "Delete the picked settings' tracks, every key on them"),
-           ("SHOW_TRACK", "Show Track", "Show the picked settings' tracks in the Timeline (Graph Editor in Blender)"))
+           ("COPY_TRACK", "Copy Track", "Remember the picked settings' tracks, every key, to paste onto others"),
+           ("PASTE_TRACK", "Paste Track", "Put the copied tracks onto the picked settings, in place of their own keys. "
+                                          "Values carry over as they are shown (200 cm onto a rotation is 200 degrees)"),
+           ("SHOW_TRACK", "Show Track", "Pick the settings' tracks in the Timeline and open the Track page"),
+           ("SHOW_FCURVE", "Show F-Curve", "Open the Timeline on its curves (F-Curves) with the picked settings' "
+                                           "tracks picked (Graph Editor in Blender)"))
 
 
 class BLENDA4D_OT_kr_anim(_OnRow, bpy.types.Operator):
@@ -441,6 +446,20 @@ class BLENDA4D_OT_kr_anim(_OnRow, bpy.types.Operator):
                 self.report({"INFO"}, "No key " + ("after" if a == "NEXT" else "before") + " this frame")
                 return {"CANCELLED"}
             context.scene.frame_set(round(f))
+        elif a == "COPY_TRACK":
+            n = copy_tracks(keys)
+            if not n:
+                self.report({"INFO"}, "No track to copy")
+                return {"CANCELLED"}
+            self.report({"INFO"}, f"Copied {n} track" + ("s" if n > 1 else ""))
+            return {"FINISHED"}
+        elif a == "PASTE_TRACK":
+            if not _clip:
+                self.report({"INFO"}, "Copy a track first")
+                return {"CANCELLED"}
+            paste_tracks(context, keys)
+        elif a == "SHOW_FCURVE":
+            show_curves(context, keys)
         elif a == "SHOW_TRACK":
             f = _found(self.key)
             if f is None:
@@ -459,7 +478,7 @@ class BLENDA4D_MT_kr_anim(bpy.types.Menu):
         key = getattr(context, "b4d_kr_key", None) or _menu_key[0]
         lay = self.layout
         for i, (ident, label, _tip) in enumerate(ACTIONS):
-            if i in (2, 4, 6):
+            if i in (2, 4, 6, 8):
                 lay.separator()
             op = lay.operator("blenda4d.kr_anim", text=label)
             op.action = ident
@@ -497,6 +516,103 @@ def _section(menu, context):
     if hasattr(lay, "context_string_set"):
         lay.context_string_set("b4d_kr_key", key)
     lay.menu("BLENDA4D_MT_kr_anim", icon="KEYFRAME")
+
+
+# --- copying tracks, showing curves --------------------------------------------------------------------------------------
+_clip = []                   # copied tracks, one per picked row: [(factor, [(part, [key, ...]), ...])]
+
+
+def _factor(path):
+    """Blender's value times this is the number a row shows: metres to centimetres, radians to degrees."""
+    import math
+    tail = path.rsplit(".", 1)[-1]
+    if tail in {"location", "delta_location"}:
+        return 100.0
+    if tail in {"rotation_euler", "delta_rotation_euler"}:
+        return 180.0 / math.pi
+    return 1.0
+
+
+def _keys_of(fc):
+    return [(tuple(k.co), tuple(k.handle_left), tuple(k.handle_right), k.interpolation, k.easing,
+             k.handle_left_type, k.handle_right_type) for k in fc.keyframe_points]
+
+
+def copy_tracks(keys):
+    """Remember the rows' tracks; how many tracks."""
+    _clip.clear()
+    n = 0
+    for k in keys:
+        f = _found(k)
+        curves = _curves(f) if f else []
+        if curves:
+            _clip.append((_factor(f[1]), [(fc.array_index, _keys_of(fc)) for fc in curves]))
+            n += len(curves)
+    return n
+
+
+def paste_tracks(context, keys):
+    """The copied tracks onto the rows, in order (one copied track goes onto every row), each in place of the row's
+    own keys. How many tracks were written."""
+    n = 0
+    for j, k in enumerate(keys):
+        f = _found(k)
+        if f is None:
+            continue
+        block, path, index = f
+        factor, parts = _clip[j if j < len(_clip) else -1] if len(_clip) > 1 else _clip[0]
+        scale = _factor(path)
+        scale = factor / scale if scale else 1.0
+        try:
+            ad = block.animation_data or block.animation_data_create()
+            if ad.action is None:
+                ad.action = bpy.data.actions.new(f"{block.name}Action")
+        except (AttributeError, RuntimeError):
+            continue
+        if index >= 0:
+            pairs = [(index, parts[0][1])]
+        else:
+            pairs = list(parts)
+        for part, kps in pairs:
+            try:
+                fc = ad.action.fcurve_ensure_for_datablock(block, path, index=part)
+            except (TypeError, RuntimeError, ValueError):
+                continue
+            fc.keyframe_points.clear()
+            for co, hl, hr, interp, ease, tl, tr in kps:
+                kp = fc.keyframe_points.insert(co[0], co[1] * scale, options={"FAST"})
+                kp.interpolation, kp.easing = interp, ease
+                kp.handle_left_type, kp.handle_right_type = tl, tr
+                kp.handle_left = (hl[0], hl[1] * scale)
+                kp.handle_right = (hr[0], hr[1] * scale)
+            fc.update()
+            n += 1
+    try:
+        context.view_layer.update()
+    except AttributeError:
+        pass
+    return n
+
+
+def show_curves(context, keys):
+    """The Timeline open on its curves, the rows' tracks picked in its list."""
+    from . import roles, timeline_edit as E
+    curves = [fc for k in keys if _found(k) for fc in _curves(_found(k))]
+    if curves:
+        E._picked.clear()
+        for ob in E.shown_objects(context):
+            mine = {c.as_pointer() for c in A.all_of(ob)}
+            for c in curves:
+                if c.as_pointer() in mine:
+                    E._folded.discard(f"o:{ob.name}")
+                    E._picked.add(f"t:{ob.name}:{E.track_key(c)}")
+    if roles.areas(context.screen, "TL_EDIT"):
+        E.set_mode(context.workspace, "CURVES")
+    else:
+        try:
+            bpy.ops.blenda4d.tl_dock(mode="CURVES")
+        except RuntimeError:
+            E.set_mode(context.workspace, "CURVES")
 
 
 # --- keys made on the Coordinates copies before Dec 9 -------------------------------------------------------------------
