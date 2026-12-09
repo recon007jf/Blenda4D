@@ -559,10 +559,11 @@ COMMAND_INFO = {             # the command bar's buttons by id: (name, picture i
     "soft": ("Soft Selection", "soft", "PROP_ON"), "symmetry": ("Symmetry", "symmetry", "MOD_MIRROR"),
     "solo": ("Solo", "solo", "SELECT_INTERSECT"), "render_view": ("Render View", "render_view", "SHADING_RENDERED"),
     "render": ("Render", "render", "RENDER_STILL"), "render_settings": ("Render Settings", "render_settings", "SCENE"),
+    "renderer": ("Renderer", "renderer", "RESTRICT_RENDER_OFF"),
     "cycles": ("Cycles", None, "EVENT_C"), "octane": ("Octane", None, "EVENT_O"),
     "materials": ("Material Manager", "materials", "MATERIAL"), "preferences": ("Preferences", "preferences", "PREFERENCES"),
 }
-TOPBAR_IDS = (("axis",), ("snap",), ("workplane",), ("soft",), ("symmetry",), ("solo",), ("render_view", "render", "render_settings"))
+TOPBAR_IDS = (("axis",), ("snap",), ("workplane",), ("soft",), ("symmetry",), ("solo",), ("render_view", "render", "render_settings"), ("renderer",))
 
 
 def palette_groups(context):

@@ -87,7 +87,7 @@ COMMAND = {
     "lock_x_off": "t_lock_x_off", "lock_y_off": "t_lock_y_off", "lock_z_off": "t_lock_z_off",
     "points": "points", "edges": "edges", "polygons": "polygons", "model": "model",
     "axis": "object_axes", "snap": "snap", "workplane": "grid", "soft": "c_soft", "symmetry": "c_symmetry",
-    "solo": "c_solo", "render_view": "render_view", "render": "render", "render_settings": "render_settings",
+    "solo": "c_solo", "render_view": "render_view", "render": "render", "render_settings": "render_settings", "renderer": "renderer",
     "materials": "material_manager", "preferences": "c_preferences",
     "camera_tag": "camera_tag", "camera_tag_off": "camera_tag_off",     # the Object Manager's look-through switch
 }
