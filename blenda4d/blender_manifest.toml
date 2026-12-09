@@ -6,10 +6,16 @@ name = "Blenda 4D"
 tagline = "A motion-design layout, managers and workflows for Blender"
 maintainer = "Blenda 4D contributors"
 type = "add-on"
+website = "https://blenda4d.com"
 
 blender_version_min = "5.2.0"
 
 license = ["SPDX:GPL-3.0-or-later"]
+copyright = [
+  "2026 Blenda 4D contributors",
+  "2026 Bluerei (Marden Blake), Modern icon set, CC0",
+  "2002-2026 Blender Authors, Classic icons recoloured from Blender's icon set",
+]
 tags = ["User Interface", "3D View"]
 
 [permissions]
