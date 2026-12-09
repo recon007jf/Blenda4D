@@ -731,10 +731,36 @@ class BLENDA4D_OT_rq_drag(bpy.types.Operator):
 
     def invoke(self, context, event):
         D["drag_op"] = True
+        from .edgescroll import EdgeScroll
+        self.edge = EdgeScroll()                    # held near the queue's top or bottom: it scrolls (Dec 8)
+        area = next((a for a in context.window.screen.areas if roles.role(a) == ROLE), None)
+        region = next((r for r in area.regions if r.type == "WINDOW"), None) if area else None
+        if region is not None:
+            self.edge.start(context, area, region)
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
 
     def modal(self, context, event):
+        edge = getattr(self, "edge", None)
+        if edge is not None and edge.region is not None and D.get("dragging") and (
+                event.type == "TIMER" or event.type in ("MOUSEMOVE", "INBETWEEN_MOUSEMOVE")):
+            if edge.tick(context, event, unit=pitch()) and D.get("y") is not None:
+                D["y"] -= edge.moved_px                 # the pressed row moved with the list (moved_px + = up)
+                D["mouse_y"] = event.mouse_y
+                redraw()
+        if event.type == "TIMER":
+            return {"RUNNING_MODAL"} if D.get("jid") is not None else self._stop(context, {"FINISHED", "PASS_THROUGH"})
+        out = self._modal(context, event)
+        if "RUNNING_MODAL" not in out and edge is not None:
+            edge.stop(context)
+        return out
+
+    def _stop(self, context, out):
+        if getattr(self, "edge", None) is not None:
+            self.edge.stop(context)
+        return out
+
+    def _modal(self, context, event):
         if D.get("jid") is None or (event.type == "LEFTMOUSE" and event.value == "PRESS"):
             return {"FINISHED", "PASS_THROUGH"}  # its press is over (a new press starts a new drag)
         if event.type in ("MOUSEMOVE", "INBETWEEN_MOUSEMOVE"):
@@ -832,6 +858,9 @@ def _draw_line():
     from gpu_extras.batch import batch_for_shader
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     col = ctx.preferences.themes[0].user_interface.wcol_tool.inner_sel     # the blue of a pressed button
+    from . import style
+    if style.is_modern():
+        col = (0.659, 0.753, 0.861)                  # Modern: the steel-blue accent (its pressed-button colour is too dim)
     gpu.state.line_width_set(2.0)
     batch = batch_for_shader(sh, "LINES", {"pos": [(x0, y), (x1, y)]})
     sh.uniform_float("color", (col[0], col[1], col[2], 1.0))
@@ -1332,6 +1361,9 @@ def _bar(layout, context):
     row = layout.row(align=False)
     sub = row.row(align=True)
     sub.alignment = "LEFT"
+    from . import style
+    if style.is_modern():                                # Modern: plain menu names, as in the other menu rows
+        sub.emboss = "PULLDOWN_MENU"
     for key, label in (("file", "File"), ("jobs", "Jobs"), ("showfilter", "Show/Filter")):
         sub.menu(f"BLENDA4D_MT_rq_{key}", text=label)
     row.separator_spacer()
@@ -1397,8 +1429,13 @@ def _list(layout):
         cells = _cells(body.row(align=True), [c[1] for c in COLUMNS])
         sel = j["id"] in S.selected
         cells[0].label(text=str(pos))
-        cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False,
-                          icon="CHECKBOX_HLT" if j["enabled"] else "CHECKBOX_DEHLT").jid = j["id"]
+        from . import style
+        sw = style._switch_icon(j["enabled"]) if style.is_modern() else 0     # Modern: a switch
+        if sw:
+            cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False, icon_value=sw).jid = j["id"]
+        else:
+            cells[1].operator(BLENDA4D_OT_rq_enable.bl_idname, text="", emboss=False,
+                              icon="CHECKBOX_HLT" if j["enabled"] else "CHECKBOX_DEHLT").jid = j["id"]
         name = os.path.basename(j["file"])
         rows = bpy.context.window_manager.b4d_rq.rows
         if pos - 1 < len(rows) and rows[pos - 1].jid == j["id"]:
@@ -1512,7 +1549,12 @@ def _basic(layout, context, j):
         lab = sp.row()
         lab.alignment = "RIGHT"
         lab.label(text=title)
-        sp.prop(props, attr, text="")
+        from . import style
+        sw = style._switch_icon(bool(getattr(props, attr))) if attr == "auto_rename" and style.is_modern() else 0
+        if sw:                                       # Modern: a switch, its button the width of the cell
+            sp.prop(props, attr, text=" ", icon_value=sw, emboss=False)
+        else:
+            sp.prop(props, attr, text="")
 
 
 def _log(layout, j):
@@ -1555,14 +1597,111 @@ class BLENDA4D_PT_render_queue(roles.RolePanel, bpy.types.Panel):
     role = ROLE
 
     def draw(self, context):
+        from . import style, tabs
+        if style.is_modern():                            # its grip (Make Tab, Undock...) and its name as a tab
+            tabs.draw_title(self.layout, context, "RENDER_QUEUE")
         draw(self.layout, context)
+
+
+# --- as a tab in the viewport's tab row (tabs.py), shown in the viewport's place as Render Settings is ----------------
+def docked(screen):
+    """The Render Queue shown in the viewport's place in this screen (Blenda's layout), or None."""
+    if not roles.areas(screen, "OBJECTS"):
+        return None
+    return next(iter(roles.areas(screen, ROLE)), None)
+
+
+def undock_view(screen):
+    """The viewport back where the Render Queue is shown."""
+    for a in roles.areas(screen, ROLE) if roles.areas(screen, "OBJECTS") else ():
+        a.type = "VIEW_3D"
+        a.tag_redraw()
+
+
+def dock_view(window):
+    """Show the Render Queue where the viewport is, under the viewport's tab row."""
+    from . import render_settings
+    screen = window.screen
+    if docked(screen) is not None:
+        return True
+    render_settings.show_view(screen)
+    views = [a for a in screen.areas if a.type == "VIEW_3D"]
+    if not views:
+        return False
+    area = max(views, key=lambda a: a.width * a.height)
+    area.type = "PROPERTIES"
+
+    def finish(tries=[0]):
+        if not roles.alive(area):
+            return None
+        try:
+            if not roles.set_role(area, ROLE) and tries[0] < 20:
+                tries[0] += 1
+                return 0.02
+            render_settings._header(area)
+            roles.hide_nav(area, window)
+            sync_rows()
+            ensure_watcher()
+            for a in screen.areas:
+                a.tag_redraw()
+        except (ReferenceError, RuntimeError):
+            pass
+        return None
+    if roles.set_role(area, ROLE):
+        finish()
+    else:
+        bpy.app.timers.register(finish, first_interval=0.02)
+    find_engines()
+    if S.jobs:
+        _ensure_timer()
+    return True
+
+
+def make_tab(context):
+    """The floating window closes; the Render Queue is a tab beside Render Viewer from now on, and shown."""
+    from . import tabs
+    main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
+    if main is None:
+        return False
+    tabs.set_view_tab(main, "RENDER_QUEUE", True)
+    _close_window()
+    bpy.app.timers.register(lambda: (dock_view(main) and None), first_interval=0.05)
+    return True
+
+
+def undock(context):
+    """No longer a tab: the viewport back in its place and the Render Queue in a window of its own."""
+    from . import tabs
+    main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
+    if main is not None:
+        tabs.set_view_tab(main, "RENDER_QUEUE", False)
+        undock_view(main.screen)
+    bpy.app.timers.register(lambda: (open_window(bpy.context) and None), first_interval=0.05)
+    return True
+
+
+class BLENDA4D_OT_rq_tab(bpy.types.Operator):
+    bl_idname = "blenda4d.rq_tab"
+    bl_label = "Render Queue"
+    bl_description = "Show the Render Queue in the viewport's place: saved scenes rendered one after the other"
+
+    def execute(self, context):
+        from . import build, viewer
+        win = context.window
+        if roles.areas(win.screen, "PV_TOP"):             # the Render Viewer is there: it leaves first
+            if build.busy():
+                return {"CANCELLED"}
+            build.run_steps(viewer.leave_steps(win), done=lambda: dock_view(win))
+            return {"FINISHED"}
+        return {"FINISHED"} if dock_view(win) else {"CANCELLED"}
 
 
 # --- the window ------------------------------------------------------------------------------------------------------
 def window():
+    """The Render Queue's own floating window (not the main window, where it can be shown as a tab)."""
     wm = bpy.context.window_manager
     for w in wm.windows if wm else ():
-        if any(roles.role(a) == ROLE for a in w.screen.areas):
+        if any(roles.role(a) == ROLE for a in w.screen.areas) and not roles.areas(w.screen, "OBJECTS"):
             return w
     return None
 
@@ -1613,6 +1752,15 @@ class BLENDA4D_OT_render_queue(bpy.types.Operator):
     bl_description = "Open the Render Queue: saved scenes rendered one after the other in the background"
 
     def execute(self, context):
+        from . import tabs
+        main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
+        host = tabs.host_of(main, "RENDER_QUEUE") if main is not None else None
+        if host is not None:                               # a manager's tab (viewtabs.py): shown there
+            tabs.pick(main, host, "RENDER_QUEUE")
+            return {"FINISHED"}
+        if main is not None and "RENDER_QUEUE" in tabs.view_tabs(main):     # a tab now: shown there
+            with context.temp_override(window=main):
+                return bpy.ops.blenda4d.rq_tab()
         return {"FINISHED"} if open_window(context) else {"CANCELLED"}
 
 
@@ -1633,7 +1781,7 @@ class BLENDA4D_OT_add_to_render_queue(bpy.types.Operator):
 def _close_window():
     wm = bpy.context.window_manager
     for w in list(wm.windows) if wm else ():
-        if any(roles.role(a) == ROLE for a in w.screen.areas):
+        if any(roles.role(a) == ROLE for a in w.screen.areas) and not roles.areas(w.screen, "OBJECTS"):
             try:
                 with bpy.context.temp_override(window=w):
                     bpy.ops.wm.window_close()
@@ -1641,7 +1789,7 @@ def _close_window():
                 pass
 
 
-CLASSES = [BLENDA4D_RQRow, BLENDA4D_OT_rq_watch, BLENDA4D_OT_rq_drag, BLENDA4D_OT_rq_result, BLENDA4D_OT_rq_cmd, BLENDA4D_OT_rq_open, BLENDA4D_OT_rq_add_current, BLENDA4D_OT_rq_pick, BLENDA4D_OT_rq_enable,
+CLASSES = [BLENDA4D_OT_rq_tab, BLENDA4D_RQRow, BLENDA4D_OT_rq_watch, BLENDA4D_OT_rq_drag, BLENDA4D_OT_rq_result, BLENDA4D_OT_rq_cmd, BLENDA4D_OT_rq_open, BLENDA4D_OT_rq_add_current, BLENDA4D_OT_rq_pick, BLENDA4D_OT_rq_enable,
            BLENDA4D_OT_rq_set, BLENDA4D_OT_rq_preset, BLENDA4D_OT_rq_edit, BLENDA4D_OT_rq_key, BLENDA4D_MT_rq_rset,
            BLENDA4D_MT_rq_camera, BLENDA4D_MT_rq_variation, BLENDA4D_MT_rq_engine, BLENDA4D_RenderQueueProps, BLENDA4D_PT_render_queue,
            BLENDA4D_OT_render_queue, BLENDA4D_OT_add_to_render_queue] + MENU_CLASSES

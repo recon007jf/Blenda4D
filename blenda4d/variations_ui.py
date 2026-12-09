@@ -178,6 +178,14 @@ def icon_item(x, cy, s, color, kind):
 
 def _box(x, cy, s, opened, c):
     h = 4.5 * s
+    from . import style
+    if style.is_modern():                                # Modern: a round fold mark, as in the Object Manager
+        _circle(x, cy, h * 1.1, c["back"], True)
+        _circle(x, cy, h * 1.1, c["dim"], False)
+        _rect(x - 2.5 * s, cy - 0.5 * s, x + 2.5 * s, cy + 0.5 * s, c["text"])
+        if not opened:
+            _rect(x - 0.5 * s, cy - 2.5 * s, x + 0.5 * s, cy + 2.5 * s, c["text"])
+        return
     _frame(x - h, cy - h, x + h, cy + h, c["dim"])
     _rect(x - 2.5 * s, cy - 0.5 * s, x + 2.5 * s, cy + 0.5 * s, c["text"])
     if not opened:
@@ -185,6 +193,10 @@ def _box(x, cy, s, opened, c):
 
 
 def _dots(x0, y0, x1, y1, s, color):
+    from . import style
+    if style.is_modern():                                # Modern: solid lines, as in the Object Manager
+        _rect(min(x0, x1), min(y0, y1), max(x0, x1) + 1 * s, max(y0, y1) + 1 * s, color)
+        return
     n = int(max(abs(x1 - x0), abs(y1 - y0)) / (2 * s)) + 1
     for i in range(n):
         f = i / max(1, n - 1)
@@ -281,6 +293,10 @@ def _menu_bar(w, top, c):
     _rect(0, top - bar, w, top, c["back"])
     cy = top - bar / 2
     x = 8 * s
+    from . import style, tabs
+    if style.is_modern():                                # Modern: the page's menu icon first, its handle (tabs.menu_icon)
+        tabs.menu_icon(x + 2 * s, top - bar / 2, s, c["text"])
+        x += tabs.MENU_ICON * s
     for name, menu in MENUS:
         tw = _width(name)
         _text(x, cy - 0.35 * _fs(), name, c["text"])
@@ -303,7 +319,13 @@ def _toolbar(w, top, scene, c):
             x += 8 * s
             continue
         cmd, draw_icon, lit = t
-        _rect(x, y0, x + 26 * s, y1, c["button_on"] if lit else c["button"])
+        from . import style
+        if style.is_modern():                            # Modern: a round button, steel blue while pressed
+            from .strip import _round_rect
+            from .theme import M_PUSH
+            _round_rect(x, y0, x + 26 * s, y1, (y1 - y0) / 2, c["button_on"] if lit else M_PUSH)
+        else:
+            _rect(x, y0, x + 26 * s, y1, c["button_on"] if lit else c["button"])
         color = (0.95, 0.3, 0.3, 1.0) if cmd == "record" and lit else c["text_sel"] if lit else c["text"]
         draw_icon(x + 13 * s, (y0 + y1) / 2, s, color)
         _hit((x, y0, x + 26 * s, y1), ("tool", cmd))
@@ -461,8 +483,7 @@ def _change_tree(scene, x0, x1, top, bottom, c):
 
 
 def shows(area):
-    return area is not None and roles.role(area) == "ATTRIBUTES" and \
-        getattr(bpy.context.window_manager, "b4d_right_tab", "") == "VARIATIONS"
+    return roles.shows(area, "VARIATIONS")              # in the Attribute Manager, or a tab of another (tabs.py)
 
 
 def top_of(region):

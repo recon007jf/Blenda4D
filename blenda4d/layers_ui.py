@@ -167,8 +167,7 @@ def shown_switches(scene):
 
 
 def shows(area):
-    return area is not None and roles.role(area) == "ATTRIBUTES" and \
-        getattr(bpy.context.window_manager, "b4d_right_tab", "") == "LAYERS"
+    return roles.shows(area, "LAYERS")                  # the Attribute Manager's Layers tab (tabs.py)
 
 
 def top_of(region):
@@ -184,6 +183,10 @@ def _menu_bar(w, top, c):
     bar = 24 * s
     _rect(0, top - bar, w, top, c["back"])
     x = 8 * s
+    from . import style, tabs
+    if style.is_modern():                                # Modern: the page's menu icon first, its handle (tabs.menu_icon)
+        tabs.menu_icon(x + 2 * s, top - bar / 2, s, c["text"])
+        x += tabs.MENU_ICON * s
     for name, menu in MENUS:
         tw = _width(name)
         _text(x, top - bar / 2 - 0.35 * _fs(), name, c["text"])
@@ -234,6 +237,7 @@ def _tree(scene, w, top, c, cx0):
     rows = L.tree(scene)
     fit = max(1, int(top / rh))
     S.scroll = max(0, min(S.scroll, max(0, len(rows) - fit)))
+    S.list_top = top                                    # for scrolling while a layer is dragged
     y = top
     sws = shown_switches(scene)
     for i, (lay, d) in list(enumerate(rows))[S.scroll:S.scroll + fit]:
@@ -497,6 +501,9 @@ class BLENDA4D_OT_lm_click(bpy.types.Operator):
                 self.selected_now = False
             self.event_mods = (event.shift, event.ctrl or event.oskey)
             self.dragging = False
+            from .edgescroll import EdgeScroll
+            self.edge = EdgeScroll()                     # held near the list's top or bottom: it scrolls (Dec 8)
+            self.edge.start(context, context.area, context.region)
             context.window_manager.modal_handler_add(self)
             redraw()
             return {"RUNNING_MODAL"}
@@ -523,6 +530,15 @@ class BLENDA4D_OT_lm_click(bpy.types.Operator):
                 return {"FINISHED"}
             return {"RUNNING_MODAL"}
         # a layer's name: a click selects, a drag carries the layer somewhere
+        if event.type == "TIMER" or (self.dragging and event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}):
+            r = _manager_region(context)
+            n = self.edge.rows(event, r, getattr(S, "list_top", 0), 0, ROW * _s()) if self.dragging and r else 0
+            if n:
+                S.scroll = max(0, S.scroll + n)
+                S.drop = self._target(context, event)[0]
+                redraw()
+            if event.type == "TIMER":
+                return {"RUNNING_MODAL"}
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             if not self.dragging and max(abs(event.mouse_x - self.start[0]), abs(event.mouse_y - self.start[1])) > 5 * _s():
                 self.dragging = True
@@ -540,12 +556,14 @@ class BLENDA4D_OT_lm_click(bpy.types.Operator):
                 class E:
                     shift, ctrl, oskey = self.event_mods[0], self.event_mods[1], False
                 _select(scene, arg, E)
+            self.edge.stop(context)
             redraw()
             return {"FINISHED"}
         if event.type in {"ESC", "RIGHTMOUSE"}:
             if self.dragging:
                 context.window.cursor_modal_restore()
             S.drop = None
+            self.edge.stop(context)
             redraw()
             return {"CANCELLED"}
         return {"RUNNING_MODAL"}

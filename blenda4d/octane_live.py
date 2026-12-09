@@ -433,6 +433,12 @@ def ball(mat):
     rough, metal = _value(node, "Roughness"), _value(node, "Metallic")
     rough = float(rough) if isinstance(rough, (int, float)) else 0.3
     metal = 1.0 if node.bl_idname == "OctaneMetallicMaterial" else float(metal) if isinstance(metal, (int, float)) else 0.0
+    return paint(base, rough, metal)
+
+
+def paint(base, rough, metal):
+    """A shaded ball (height, width, 4) in one colour, roughness and metalness: for renderers that make no
+    material pictures in Blender (Octane, RenderMan)."""
     key = (tuple(round(float(c), 3) for c in base), round(rough, 2), round(metal, 2))
     if key not in _balls:
         import numpy as np
@@ -507,7 +513,8 @@ def _sync():
             render_settings.ENGINE_DRAW[NAME] = draw_settings
             managers.OCTANE_PAGE[:] = [page]
             matpage.MORE[:] = [_shaders]
-            matman.BALLS[:] = [ball]
+            if ball not in matman.BALLS:
+                matman.BALLS.append(ball)
         else:
             _gone()
     return 2.0
@@ -518,11 +525,36 @@ def _gone():
     render_settings.ENGINE_DRAW.pop(NAME, None)
     managers.OCTANE_PAGE.clear()
     matpage.MORE.clear()
-    matman.BALLS.clear()
+    if ball in matman.BALLS:
+        matman.BALLS.remove(ball)
+
+
+class BLENDA4D_OT_render_engine(bpy.types.Operator):
+    """The Cycles and Octane buttons of the command bar (Modern, with the Octane add-on)."""
+    bl_idname = "blenda4d.render_engine"
+    bl_label = "Render Engine"
+    bl_options = {"REGISTER", "UNDO"}
+    engine: bpy.props.StringProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, props):
+        return "Render with Octane" if props.engine == NAME else "Render with Cycles"
+
+    def execute(self, context):
+        if self.engine == NAME and not installed():
+            return {"CANCELLED"}
+        try:
+            context.scene.render.engine = self.engine
+        except TypeError:                               # that engine is not in this Blender
+            self.report({"WARNING"}, "This Blender has no %s" % ("Octane" if self.engine == NAME else self.engine.title()))
+            return {"CANCELLED"}
+        if self.engine == NAME:
+            _ready(context.scene)
+        return {"FINISHED"}
 
 
 classes = (BLENDA4D_OT_octane_kernel, BLENDA4D_MT_octane_kernel, BLENDA4D_OT_octane_add, BLENDA4D_OT_octane_material,
-           BLENDA4D_MT_octane_materials, BLENDA4D_MT_octane_create)
+           BLENDA4D_MT_octane_materials, BLENDA4D_MT_octane_create, BLENDA4D_OT_render_engine)
 _menus = []
 
 

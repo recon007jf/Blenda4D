@@ -680,10 +680,10 @@ KINDS["motext"] = (_lab, _ins + INTERP + [("Tessellation", "INT", 2, c[3]) if c[
 
 def make_group(name, kind, kids, owner):
     """A fresh node group for one generator object: its settings as inputs, Object Info per child, the builder's output."""
+    from .node_arrange import drop_parts, park
     old = bpy.data.node_groups.get(name)
     if old is not None:
-        bpy.data.node_groups.remove(old)
-    from .node_arrange import drop_parts
+        park(old)                                     # freed after this update, never inside it (node_arrange.park)
     drop_parts(name)                                  # stage groups left from the last build of this generator
     label, inputs, menus, _consumes = KINDS[kind]
     tree = bpy.data.node_groups.new(name, "GeometryNodeTree")

@@ -357,6 +357,12 @@ class BLENDA4D_OT_axis_lock(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _column_on(screen, name):
+    """Is this manager shown: in the layout, or floating in a window of its own (floating.py)?"""
+    from . import floating
+    return bool(roles.areas(screen, name)) or floating.window_of(name) is not None
+
+
 class BLENDA4D_OT_toggle_column(bpy.types.Operator):
     bl_idname = "blenda4d.toggle_column"
     bl_label = "Show / Hide"
@@ -369,7 +375,10 @@ class BLENDA4D_OT_toggle_column(bpy.types.Operator):
                 "ASSETS": "Show or hide the Asset Browser"}.get(properties.name, cls.bl_description)
 
     def execute(self, context):
-        from . import build
+        from . import build, floating
+        if floating.window_of(self.name) is not None:     # floating in a window of its own: that closes it
+            floating.close(self.name)
+            return {"FINISHED"}
         shown = bool(roles.areas(context.window.screen, self.name))
         build.toggle(context.window, self.name, not shown)
         return {"FINISHED"}
@@ -415,30 +424,45 @@ def view_header(self, context):
 
 def view_row(self, context):
     """The viewport's first row: the tabs. Four views have one row of tabs above them all, and each its menu bar here."""
-    if roles.areas(context.screen, "VIEW_TABS"):
+    if roles.areas(context.screen, "VIEW_TABS") or not roles.areas(context.screen, "OBJECTS"):   # or a view window
+        from . import viewtabs                             # the view that had the one viewport's tabs no longer does:
+        viewtabs.forget(context.region)                    # else they were painted over its icons (Joseph)
         return view_header(self, context)
     return view_tabs(self, context)
 
 
 def view_tabs(self, context):
-    """The viewport's tab row: View | Render Settings | Render Viewer."""
+    """The viewport's tab row: View | Render Settings | Render Viewer. Modern paints it as folder tabs (viewtabs.py)."""
     layout = self.layout
+    from . import viewtabs
+    if viewtabs.draw(layout, context):
+        return
+    viewtabs.forget(context.region)
     row = layout.row(align=True)
     row.alignment = "LEFT"
+    from . import render_queue, tabs
     docked = bool(roles.areas(context.screen, "RENDER"))
     viewer = bool(roles.areas(context.screen, "PV_TOP"))
-    row.operator("blenda4d.view_tab", text="View", depress=not docked and not viewer)
+    queue = render_queue.docked(context.screen) is not None
+    row.operator("blenda4d.view_tab", text="View", depress=not docked and not viewer and not queue)
     row.operator("blenda4d.render_settings", text="Render Settings", depress=docked)
     row.operator("blenda4d.render_viewer", text="Render Viewer", depress=viewer)
+    if "RENDER_QUEUE" in tabs.view_tabs(context.window):  # made a tab here (its grip's Make Tab)
+        row.operator("blenda4d.rq_tab", text="Render Queue", depress=queue)
 
 
 def properties_header(self, context):
     """Render Settings shown in the viewport's place keeps the viewport's tab row in its header."""
-    if roles.role(context.area) == "RENDER":
+    from . import render_queue
+    if roles.role(context.area) == "RENDER" or (context.area is not None and render_queue.docked(context.screen) == context.area):
         if roles.areas(context.screen, "VIEW_TABS"):      # four views: their one row of tabs is above all of them
             self.layout.operator("blenda4d.title", text="Render Settings", depress=True).what = "Render Settings"
             return None
         return view_tabs(self, context)
+    from . import footers
+    name = footers.footed(context.area)
+    if name is not None:                                  # Modern: a manager's bottom strip, with its size slider
+        return footers.draw_header(self.layout, context, name)
     return _saved["PROPERTIES_HT_header"](self, context)
 
 
@@ -499,8 +523,11 @@ class BLENDA4D_PT_doc_tabs(roles.RolePanel, bpy.types.Panel):
 PALETTE_GAP = 1.3            # between the command bar groups: about a third of a button, as in the private version
 
 
-def _palette_button(row, op, icon=None, icon_value=0, depress=False, **props):
-    kw = {"icon_value": icon_value} if icon_value else {"icon": icon}
+def _palette_button(row, op, icon=None, icon_value=0, depress=False, pic=None, **props):
+    """One command bar button. `pic`: its name in icon_map.COMMAND, Modern's picture when the set has it."""
+    from . import icon_map, style
+    pv = style.pic(icon_map.COMMAND.get(pic)) if pic else None
+    kw = {"icon_value": pv} if pv else ({"icon_value": icon_value} if icon_value else {"icon": icon})
     o = row.operator(op, text="", depress=depress, **kw)
     for k, v in props.items():
         setattr(o, k, v)
@@ -512,8 +539,75 @@ DROPDOWN = 1.6               # the axis-space dropdown's width in buttons
 PANEL_MARGIN = 10.0          # Blender's inset at each side of a panel
 
 
+def engines_shown():
+    """The Cycles and Octane buttons are in the command bar: Modern, with the Octane add-on."""
+    from . import octane_live, style
+    try:
+        return style.is_modern() and octane_live.installed()
+    except (AttributeError, KeyError):
+        return False
+
+
+COMMAND_INFO = {             # the command bar's buttons by id: (name, picture in icon_map.COMMAND, Blender icon)
+    "undo": ("Undo", "undo", "LOOP_BACK"), "redo": ("Redo", "redo", "LOOP_FORWARDS"),
+    "assets": ("Asset Browser", "assets", "ASSET_MANAGER"), "select": ("Selection", "select", "RESTRICT_SELECT_OFF"),
+    "lock_x": ("Lock X", "lock_x", "EVENT_X"), "lock_y": ("Lock Y", "lock_y", "EVENT_Y"), "lock_z": ("Lock Z", "lock_z", "EVENT_Z"),
+    "orientation": ("Orientation", None, "ORIENTATION_GLOBAL"),
+    "points": ("Points", "points", "VERTEXSEL"), "edges": ("Edges", "edges", "EDGESEL"),
+    "polygons": ("Polygons", "polygons", "FACESEL"), "model": ("Model", "model", "OBJECT_DATAMODE"),
+    "axis": ("Axis", "axis", "EMPTY_ARROWS"), "snap": ("Snapping", "snap", "SNAP_ON"), "workplane": ("Workplane", "workplane", "GRID"),
+    "soft": ("Soft Selection", "soft", "PROP_ON"), "symmetry": ("Symmetry", "symmetry", "MOD_MIRROR"),
+    "solo": ("Solo", "solo", "SELECT_INTERSECT"), "render_view": ("Render View", "render_view", "SHADING_RENDERED"),
+    "render": ("Render", "render", "RENDER_STILL"), "render_settings": ("Render Settings", "render_settings", "SCENE"),
+    "renderer": ("Renderer", "renderer", "RESTRICT_RENDER_OFF"),
+    "cycles": ("Cycles", None, "EVENT_C"), "octane": ("Octane", None, "EVENT_O"),
+    "materials": ("Material Manager", "materials", "MATERIAL"), "preferences": ("Preferences", "preferences", "PREFERENCES"),
+}
+TOPBAR_IDS = (("axis",), ("snap",), ("workplane",), ("soft",), ("symmetry",), ("solo",), ("render_view", "render", "render_settings"), ("renderer",))
+
+
 def palette_groups(context):
-    """The command bar, left to right: groups of (width in buttons, draw(row)). The last group sits at the right."""
+    """The command bar, left to right: groups of (width in buttons, draw(row)). The last group sits at the right.
+    Modern: a gripper first, and the buttons as you arranged them (palettes.py)."""
+    groups = _command_groups(context)
+    from . import catalog, palettes, style
+    flat = []
+    for g in groups:
+        if flat:
+            flat.append(None)
+        flat += g
+    palettes.note_defaults("COMMANDS", flat, lambda it: it[2])
+    flat = palettes.arrange(context.window, "COMMANDS", flat, lambda it: it[2],
+                            extra=lambda i: (lambda d: (1, d, i) if d else None)(catalog.command_draw(i)))
+    out, cur = [], []
+    for it in flat:
+        if it is None:
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append((it[0], it[1]))
+    if cur:
+        out.append(cur)
+    if style.is_modern():
+        out.insert(0, [(GRIP_W, _command_grip)])
+    return out
+
+
+GRIP_W = 1                   # the command bar's gripper, in buttons
+
+
+def _command_grip(g):
+    """The command bar's gripper. Just after a switch to Modern its operator can still be unregistered: Blender then
+    hands back no button properties, and the bar is drawn without the gripper for that one frame."""
+    from . import palettes, style
+    props = g.operator("blenda4d.palette_menu", text="", depress=palettes.editing("COMMANDS"), **style.pic_kw("grip", icon="GRIP"))
+    if props is not None:
+        props.palette = "COMMANDS"
+
+
+def _command_groups(context):
+    """The command bar's own buttons: groups of (width in buttons, draw(row), id)."""
     screen = context.window.screen
     mode = context.mode
     sel = context.tool_settings.mesh_select_mode if mode == "EDIT_MESH" else (
@@ -525,25 +619,42 @@ def palette_groups(context):
 
     def axis(i, letter):
         def draw(g):
-            iv = icons.icon("axis_" + letter.lower(), "axis")    # the letter with its axis colour under it
+            from . import icon_map
+            iv = (style.pic(icon_map.COMMAND["lock_" + letter.lower() + ("" if locks[i] else "_off")])
+                  or icons.icon("axis_" + letter.lower(), "axis"))    # the letter with its axis colour under it
             g.operator("blenda4d.axis_lock", text="" if iv else letter, depress=locks[i], **({"icon_value": iv} if iv else {})).axis = i
         return draw
-    out = [
-        [(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", depress=bool(roles.areas(screen, "ASSETS")), name="ASSETS"))],
-        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, depress=tool.startswith("builtin.select"), name="builtin.select_box"))],
-        [(1, axis(i, c)) for i, c in enumerate("XYZ")] +
-        [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True))],
+    from . import style
+    # the Asset Browser button comes first, before Undo and Redo (Joseph, Dec 8)
+    out = [[(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "ASSET_MANAGER", pic="assets", depress=_column_on(screen, "ASSETS"), name="ASSETS"), "assets")]]
+    if style.is_modern():           # Modern: Undo and Redo next, as in the mock-up (Joseph, 2 December 2026)
+        out.append([(1, lambda g: _palette_button(g, "ed.undo", pic="undo", **style.icon_kw("LOOP_BACK")), "undo"),
+                    (1, lambda g: _palette_button(g, "ed.redo", pic="redo", **style.icon_kw("LOOP_FORWARDS")), "redo")])
+    out += [
+        [(1, lambda g: _palette_button(g, "wm.tool_set_by_id", icon_value=sel_iv, pic="select", depress=tool.startswith("builtin.select"), name="builtin.select_box"), "select")],
+        [(1, axis(i, c), "lock_" + c.lower()) for i, c in enumerate("XYZ")] +
+        [(DROPDOWN, lambda g: g.prop(context.scene.transform_orientation_slots[0], "type", text="", icon_only=True), "orientation")],
         # left to right: Points, Edges, Polygons, Model (Joseph, Nov 20: Model rightmost, then Polygon, Edge, Point)
-        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", depress=sel[0], mode="POINTS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", depress=sel[1], mode="EDGES")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", depress=sel[2], mode="POLYGONS")),
-         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", depress=(mode == "OBJECT"), mode="MODEL"))],
+        [(1, lambda g: _palette_button(g, "blenda4d.set_mode", "VERTEXSEL", pic="points", depress=sel[0], mode="POINTS"), "points"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "EDGESEL", pic="edges", depress=sel[1], mode="EDGES"), "edges"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "FACESEL", pic="polygons", depress=sel[2], mode="POLYGONS"), "polygons"),
+         (1, lambda g: _palette_button(g, "blenda4d.set_mode", "OBJECT_DATAMODE", pic="model", depress=(mode == "OBJECT"), mode="MODEL"), "model")],
     ]
     from . import topbar
     if topbar.registered():          # Axis, Snapping, Workplane, Soft Selection, Symmetry, Solo, Render (topbar.py)
-        out += topbar.groups(context)
-    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", depress=bool(roles.areas(screen, "MATERIALS")), name="MATERIALS")),
-                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES"))])
+        out += [[(w, d, i) for (w, d), i in zip(g, ids)] for g, ids in zip(topbar.groups(context), TOPBAR_IDS)]
+    if engines_shown():              # Modern with Octane: Cycles and Octane, at the right before the last group
+        from . import octane_live
+        engine = context.scene.render.engine
+        def pic(name, letter):      # the designer's picture (engine_cycles.png...), until then a C and an O
+            iv = style.modern_icon(name)
+            return {"icon_value": iv} if iv else {"icon": letter}
+        out.append([(1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == "CYCLES",
+                                                  engine="CYCLES", **pic("engine_cycles", "EVENT_C")), "cycles"),
+                    (1, lambda g: _palette_button(g, "blenda4d.render_engine", depress=engine == octane_live.NAME,
+                                                  engine=octane_live.NAME, **pic("engine_octane", "EVENT_O")), "octane")])
+    out.append([(1, lambda g: _palette_button(g, "blenda4d.toggle_column", "MATERIAL", pic="materials", depress=_column_on(screen, "MATERIALS"), name="MATERIALS"), "materials"),
+                (1, lambda g: _palette_button(g, "screen.userpref_show", "PREFERENCES", pic="preferences"), "preferences")])
     return out
 
 
@@ -573,6 +684,56 @@ def palette_fit(context, groups):
         if here:
             keep.append(here)
     return keep, rest
+
+
+def _palette_region(window):
+    area = next(iter(roles.areas(window.screen, "PALETTE")), None)
+    region = next((r for r in area.regions if r.type == "WINDOW"), None) if area else None
+    return area, region
+
+
+def _palette_units(region):
+    """Region pixels per layout pixel in the command bar."""
+    from . import fitzoom
+    return max(0.1, fitzoom.zoom_of(region)) * bpy.context.preferences.system.ui_scale
+
+
+def palette_cells(window):
+    """While the command bar is edited (every button drawn from the left): (area, region, [(x0, y0, x1, y1, id)])
+    in region pixels, or None."""
+    from . import palettes
+    area, region = _palette_region(window)
+    if region is None:
+        return None
+    u = _palette_units(region)
+    order = palettes.current(window, "COMMANDS")
+    widths = {"orientation": DROPDOWN}
+    x = (PANEL_MARGIN + GRIP_W * BUTTON + PALETTE_GAP * 6.0) * u
+    y0, y1 = region.height * 0.12, region.height * 0.88
+    out, gap = [], False
+    for i in order:
+        if i == "":
+            gap = bool(out)                              # as arrange() draws it: no gap first, never two together
+            continue
+        if i == palettes._edit.get("drag"):
+            continue
+        if gap:
+            x += PALETTE_GAP * 6.0 * u
+            gap = False
+        w = widths.get(i, 1) * BUTTON * u
+        out.append((x, y0, x + w, y1, i))
+        x += w
+    return area, region, out
+
+
+def palette_grip(window):
+    """(region, (x0, y0, x1, y1)) of the command bar's gripper, or None."""
+    from . import style
+    area, region = _palette_region(window)
+    if region is None or not style.is_modern():
+        return None
+    u = _palette_units(region)
+    return region, (PANEL_MARGIN * u, 0, (PANEL_MARGIN + GRIP_W * BUTTON) * u, region.height)
 
 
 class BLENDA4D_OT_palette_more(bpy.types.Operator):
@@ -612,13 +773,20 @@ class BLENDA4D_PT_palette(roles.RolePanel, bpy.types.Panel):
 
     def draw(self, context):
         groups = palette_groups(context)
-        keep, rest = palette_fit(context, groups)
+        from . import palettes
+        if palettes.editing("COMMANDS"):                # every button, left to right, where palette_cells says
+            keep, rest, n_right = groups, [], 0
+        else:
+            keep, rest = palette_fit(context, groups)
+            n_right = None
         whole = self.layout.row(align=False)
         top = whole.row(align=True)                      # joined: only the separators below space the groups
         top.alignment = "LEFT"
         top.scale_y = 1.2
         top.scale_x = 1.2
-        left, right = (keep, []) if rest else (keep[:-1], keep[-1:])
+        if n_right is None:
+            n_right = 2 if engines_shown() else 1        # Cycles and Octane sit at the right too, before the last group
+        left, right = (keep, []) if rest or not n_right else (keep[:-n_right], keep[-n_right:])
         for n, g in enumerate(left):
             if n:
                 top.separator(factor=PALETTE_GAP)
@@ -628,14 +796,17 @@ class BLENDA4D_PT_palette(roles.RolePanel, bpy.types.Panel):
         if rest:
             top.separator(factor=PALETTE_GAP)
             top.operator("blenda4d.palette_more", text="", icon="RIGHTARROW_THIN")
-        for g in right:
+        if right:
             end = whole.row(align=True)
             end.alignment = "RIGHT"
             end.scale_y = 1.2                            # the same size as the buttons on the left
             end.scale_x = 1.2
-            row = end.row(align=True)
-            for _w, draw in g:
-                draw(row)
+            for n, g in enumerate(right):
+                if n:
+                    end.separator(factor=PALETTE_GAP)
+                row = end.row(align=True)
+                for _w, draw in g:
+                    draw(row)
 
 
 MODES_TOOLS = ("builtin.select_box", "builtin.move", "builtin.rotate", "builtin.scale", None, "builtin.extrude_region",
@@ -759,7 +930,7 @@ CREATE_GROUPS = (
                     ("Connect", "AUTOMERGE_OFF"), ("Symmetry", "MOD_MIRROR"), ("Instance", "OUTLINER_OB_GROUP_INSTANCE"),
                     ("Array", "MOD_ARRAY"), ("Remesh", "MOD_REMESH"), ("Reduce Polygons", "MOD_DECIM"),
                     ("Metaball", "META_BALL"))]),
-    ("volume", [(n, i, None, {}) for n, i in (("Volume Builder", "VOLUME_DATA"), ("Volume Mesher", "MOD_VOLUME_TO_MESH"))]),
+    ("volume", [(n, i, None, {}) for n, i in (("Mesh to Volume", "VOLUME_DATA"), ("Volume to Mesh", "MOD_VOLUME_TO_MESH"))]),
     ("moclone", [(n, i, None, {}) for n, i in (("Cloner", "MOD_ARRAY"), ("Matrix", "LIGHTPROBE_VOLUME"), ("Fracture", "MOD_EXPLODE"),
                  ("Voronoi Fracture", "MOD_EXPLODE"), ("Tracer", "CURVE_PATH"))]),
     None,
@@ -772,6 +943,13 @@ CREATE_GROUPS = (
     None,
     ("fields", [(n, i, None, {}) for n, i in (("Linear Field", "FORCE_FORCE"), ("Spherical Field", "FORCE_FORCE"),
                 ("Box Field", "FORCE_FORCE"), ("Random Field", "FORCE_TURBULENCE"))]),
+    None,
+    ("particles", [(n, i, None, {}) for n, i in (("Basic Emitter", "PARTICLES"), ("Mesh Emitter", "MOD_PARTICLES"), ("Spline Emitter", "PARTICLE_PATH"),
+                   ("Particle Group", "PARTICLE_POINT"),
+                   ("Gravity", "FORCE_FORCE"), ("Wind", "FORCE_WIND"), ("Turbulence", "FORCE_TURBULENCE"), ("Rotation", "FORCE_VORTEX"),
+                   ("Attractor", "FORCE_MAGNETIC"), ("Field Force", "FORCE_HARMONIC"), ("Friction", "FORCE_DRAG"),
+                   ("Color Mapper", "COLOR"), ("Data Mapper", "FCURVE"), ("Spin", "DRIVER_ROTATIONAL_DIFFERENCE"),
+                   ("Kill", "X"), ("Collide", "MOD_PHYSICS"), ("Time Condition", "TIME"), ("Field Condition", "MOD_MASK"))]),
     None,
     ("environment", [(n, i, None, {}) for n, i in (("Sky", "WORLD"), ("Floor", "MESH_PLANE"), ("Background", "IMAGE_BACKGROUND"))]),
     ("camera", [("Camera", "OUTLINER_OB_CAMERA", "object.camera_add", {})]),
@@ -795,6 +973,7 @@ class BLENDA4D_OT_create(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
     group: bpy.props.StringProperty(options={"SKIP_SAVE"})
     index: bpy.props.IntProperty(default=-1, options={"SKIP_SAVE"})
+    single: bpy.props.BoolProperty(options={"SKIP_SAVE"})     # a button of its own: the group's button stays as it is
 
     @classmethod
     def description(cls, context, props):
@@ -814,7 +993,7 @@ class BLENDA4D_OT_create(bpy.types.Operator):
         if op is None:
             self.report({"INFO"}, label + ": not available yet")
             return {"CANCELLED"}
-        if self.index >= 0:
+        if self.index >= 0 and not self.single:
             _head[self.group] = self.index
         _run(op, props)
         return {"FINISHED"}
@@ -824,8 +1003,15 @@ GROUP_TIPS = {"null": "Empty objects that hold and move other objects", "splines
               "shapes": "Ready-made spline shapes", "text": "Text objects: a text spline, or MoText", "generators": "Objects that build geometry from their children",
               "volume": "Volume objects", "moclone": "Clone objects in arrays, grids and patterns",
               "deformers": "Objects that bend, twist and shape their parent", "effectors": "Objects that move clones",
-              "fields": "Areas that limit where an effect works", "environment": "Floor, sky and background",
+              "fields": "Areas that limit where an effect works",
+              "particles": "Particles: emitters, groups, forces and mappers", "environment": "Floor, sky and background",
               "camera": "Cameras", "lights": "Lights"}
+
+
+def _entry_kw(label, props, icon, group):
+    """A create entry's icon: Modern's picture (icon_map.py) when it has one, else the group-tinted icon."""
+    from . import icon_map, style
+    return style.pic_kw(icon_map.for_entry(label, props), **icons.kw(icon, group))
 
 
 def _group_menu(group):
@@ -835,7 +1021,7 @@ def _group_menu(group):
         for i, (label, icon, op, props) in enumerate(GROUPS[group]):
             row = self.layout.row()
             row.enabled = op is not None
-            o = row.operator("blenda4d.create", text=label, **icons.kw(icon, group))
+            o = row.operator("blenda4d.create", text=label, **_entry_kw(label, props, icon, group))
             o.group, o.index = group, i
     return type(idname, (bpy.types.Menu,), {"bl_idname": idname, "bl_label": group.title(), "draw": draw,
                                             "bl_description": GROUP_TIPS.get(group, f"Create {group}")})
@@ -852,12 +1038,13 @@ def draw_create(col, group_gap=0.8, strip=False):
             continue
         name, members = g
         label, icon, op, props = members[min(_head.get(name, 0), len(members) - 1)]
+        ekw = _entry_kw(label, props, icon, name)
         cell = col.column(align=True) if strip else col.row(align=True)   # a column fills the strip's width
         cell.active = op is not None                   # nothing behind it yet: shown dimmed, menu still opens
         if len(members) > 1:
-            o = cell.operator_menu_hold("blenda4d.create", text="", menu="BLENDA4D_MT_create_" + name, **icons.kw(icon, name))
+            o = cell.operator_menu_hold("blenda4d.create", text="", menu="BLENDA4D_MT_create_" + name, **ekw)
         else:
-            o = cell.operator("blenda4d.create", text="", **icons.kw(icon, name))
+            o = cell.operator("blenda4d.create", text="", **ekw)
         o.group = name
 
 
@@ -885,7 +1072,7 @@ def _nav_at(context, event):
 
 
 class BLENDA4D_OT_view_nav(bpy.types.Operator):
-    """The viewport's Move, Zoom and Rotate icons, as in C4D: press on the icon and drag to move the view."""
+    """The viewport's Move, Zoom and Rotate icons: press on the icon and drag to move the view."""
     bl_idname = "blenda4d.view_nav"
     bl_label = "Navigate"
     bl_options = {"INTERNAL"}

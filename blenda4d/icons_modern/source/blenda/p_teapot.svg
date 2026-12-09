@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Teapot: drawn for Blenda 4D after Bluerei's primitive icons. The outline is traced (potrace) from a render of
+     Blenda's own Teapot primitive seen from the side; flat blue with a soft gradient and a pale highlight, as his shapes. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -101 421.131460 421.131460">
+  <defs>
+    <radialGradient id="g" cx="150" cy="90" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b9e0ff"/>
+      <stop offset=".55" stop-color="#7cc8f2"/>
+      <stop offset="1" stop-color="#a9daf2"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(-45.342875,359.443613) scale(0.100000,-0.100000)"
+fill="url(#g)" stroke="none">
+<path d="M2294 3586 c-154 -29 -164 -62 -56 -180 l57 -61 -40 -2 c-394 -23
+-633 -70 -741 -144 -35 -24 -52 -47 -84 -113 l-40 -83 -268 -6 c-431 -10 -569
+-46 -640 -166 -34 -58 -39 -201 -8 -289 72 -210 261 -394 567 -552 105 -54
+108 -57 159 -133 38 -56 79 -101 144 -155 50 -41 98 -87 108 -102 159 -260
+1777 -263 1930 -4 11 19 48 56 83 84 93 74 171 163 202 231 27 57 30 60 83 75
+32 9 94 42 150 80 155 104 221 211 310 504 99 322 171 415 419 540 72 36 43
+43 -156 38 -210 -5 -239 -14 -319 -100 -60 -63 -78 -96 -130 -238 -67 -184
+-118 -247 -237 -294 -111 -43 -119 -40 -152 52 -69 195 -256 583 -299 619 -87
+73 -297 123 -613 145 -95 7 -173 15 -173 18 0 3 27 37 61 74 60 68 70 98 40
+129 -33 34 -248 54 -357 33z m-987 -758 c-138 -319 -197 -509 -197 -639 0 -58
+-5 -60 -79 -18 -222 126 -379 340 -383 523 -1 86 52 113 277 140 91 10 387 5
+382 -6z"/>
+</g>
+  <path fill="none" stroke="#b7e3fa" stroke-width="7" stroke-linecap="round" d="M112,40 Q198,52 284,40"/>
+  <ellipse fill="#b7e3fa" cx="112" cy="105" rx="13" ry="30" transform="rotate(20 112 105)"/>
+</svg>

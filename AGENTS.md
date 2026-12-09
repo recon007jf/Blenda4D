@@ -13,7 +13,10 @@ changing anything, then pick an item from `ROADMAP.md`.
   own code, drawn from simple shapes, coloured from the theme, never copied from another program. Blender's own icons
   recoloured by group (`blenda4d/icons/`, made by `tools/tint_icons.py`, see its NOTICE.md)
   are the one exception: cyan shapes and splines, green generators, violet deformers, pink cloners, pale lavender scene
-  objects.
+  objects. The Modern interface style's pictures in `blenda4d/icons_modern/` (the switch, the designer's icon set; see
+  `MODERN_UI.md`) are the other.
+- The interface style (`style.py`): Classic is the default; Modern is a skin over the same layout. Never move,
+  reorder, add or remove a button for Modern; Classic must look exactly as before (compare screenshots).
 - None of Blender's own editor layout shows while Blenda mode is on; everything is a Blenda panel in a role area
   (`roles.py`).
 - The Blenda 4D | Blender switch must restore everything it changes (tool settings, theme, keymap, layout).
@@ -51,6 +54,12 @@ changing anything, then pick an item from `ROADMAP.md`.
 - Property names start with `b4d_`, operators with `blenda4d.`, classes with `BLENDA4D_`.
 
 ## Testing
+
+**ALWAYS DO A VISUAL CHECK (Joseph, Dec 5 2026).** Blenda is a UI/UX product. Nothing is done (feature, fix or test)
+until you have looked at screenshots of the real UI, reached through the real menus and clicks: the Object Manager rows,
+the Attribute Manager page, and the viewport in Solid and Rendered, with the object selected and unselected. Headless
+checks are extra and never replace this: in December every headless check passed while stray Object Manager rows and a
+grey haze in the Rendered viewport were on screen.
 
 - Always in a separate plain Blender (never someone's working session), with `BLENDER_USER_CONFIG` pointing at a
   scratch folder:

@@ -161,7 +161,7 @@ def toggle(sp, key):
 class BLENDA4D_OT_display(bpy.types.Operator):
     bl_idname = "blenda4d.display"
     bl_label = "Display"
-    bl_description = "How the viewport draws the scene, as in C4D's Display menu"
+    bl_description = "How the viewport draws the scene: shaded, wireframe, lines or boxes"
     mode: bpy.props.StringProperty()
 
     @classmethod
@@ -227,6 +227,18 @@ def draw_strip(layout, context):
     and the whole Display menu."""
     sp = context.space_data
     now = shading_of(sp)
+    from . import style
+    if style.is_modern():
+        # Modern (Joseph): five choices only, Wireframe, Solid, Wireframe on Solid, Textured, Rendered, then the menu,
+        # which keeps everything else (Constant, Hidden Line, Backface Culling, X-Ray...) and its N keys
+        row = layout.row(align=True)
+        for key in "GAB":
+            _k, name, icon = next(s for s in SHADING if s[0] == key)
+            row.operator("blenda4d.display", text="", icon=icon, depress=(now == key)).mode = key
+        for mode, icon in (("MATERIAL", "SHADING_TEXTURE"), ("RENDERED", "SHADING_RENDERED")):
+            row.operator("blenda4d.shading", text="", icon=icon, depress=(sp.shading.type == mode)).mode = mode
+        layout.menu(MENU, text="", icon="DOWNARROW_HLT")
+        return
     row = layout.row(align=True)
     for key in "ABEFG":
         _k, name, icon = next(s for s in SHADING if s[0] == key)

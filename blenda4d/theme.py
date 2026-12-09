@@ -115,7 +115,11 @@ def apply():
         _set(w, "roundness", 0.1)
     _set(ui.wcol_numslider, "inner", (0.11, 0.11, 0.11, 1.0))
     _set(ui.wcol_numslider, "item", (0.329, 0.353, 0.60, 1.0))
+    _set(ui.wcol_numslider, "inner_sel", (0.16, 0.16, 0.16, 1.0))   # while dragged: dark, so the blue fill stays seen
     _set(ui, "widget_emboss", (0, 0, 0, 0))
+    # keyed, animated or driven values keep their own field colour: the key diamond beside the name shows the state
+    # (keyrows.py), as in the reference app; Blender tints the field yellow or green instead
+    _set(ui.wcol_state, "blend", 0.0)
     _set(ui, "editor_border", (0.09, 0.09, 0.09))
     _set(ui, "editor_outline", (0.09, 0.09, 0.09))
     _set(ui, "editor_outline_active", (0.09, 0.09, 0.09))
@@ -187,6 +191,145 @@ def apply():
     # Gizmos, the floor's axis lines and the view axis all take these
     _set(ui, "axis_y", (0.157, 0.565, 1.0))
     _set(ui, "axis_z", (0.545, 0.863, 0.0))
+    from . import style
+    if style.chosen() == "MODERN":
+        _modern(th, ui)
+
+
+# --- Modern (style.py): laid over Classic's values, measured from the community mock-ups (MODERN_UI.md) -------------
+M_BACK = (0.145, 0.145, 0.145, 1.0)     # 252525: every panel, no lines between areas
+M_VIEW = (0.255, 0.255, 0.255)          # 414141: the viewport
+M_VIEW_HEAD = (0.184, 0.184, 0.184, 1.0)  # 2f2f2f
+M_FIELD = (0.118, 0.118, 0.118, 1.0)    # 1e1e1e: value fields and tab strips, fully rounded
+M_PILL = (0.286, 0.336, 0.394, 1.0)     # 495665: steel blue, a pressed tool or toggle
+M_PUSH = (0.239, 0.239, 0.251, 1.0)     # 3d3d40: a plain push button's fill (dialogs, Attribute Manager buttons)
+M_ACCENT = (0.659, 0.753, 0.861, 1.0)   # a8c0dc: steel blue, for what is on: a ticked box, a switch, the text cursor
+M_FILL = (0.302, 0.420, 0.580, 1.0)     # 4d6b94: the accent, deeper: a slider's fill under light text
+M_CHOSEN = OM_ACTIVE + (1.0,)           # f5c74d: Classic's orange, for what is chosen: the shown tab, the picked choice
+M_RAISED = (0.235, 0.235, 0.247, 1.0)   # 3c3c3f: the chosen choice's pill, a little lighter than its strip
+M_TEXT = (0.86, 0.86, 0.86, 1.0)        # dcdcdc
+M_CLEAR = (0.0, 0.0, 0.0, 0.0)
+
+
+def _fit(owner, attr, value):
+    """_set, with a colour cut to the length the theme keeps (some colours have no alpha)."""
+    try:
+        n = len(getattr(owner, attr))
+    except (AttributeError, TypeError):
+        n = None
+    if n is not None and isinstance(value, tuple) and len(value) != n:
+        value = (value + (1.0,))[:n]
+    _set(owner, attr, value)
+
+
+def _modern(th, ui):
+    for name in ("wcol_regular", "wcol_tool", "wcol_toolbar_item", "wcol_text", "wcol_num", "wcol_numslider",
+                 "wcol_option", "wcol_toggle", "wcol_box", "wcol_menu", "wcol_pulldown", "wcol_tab", "wcol_radio",
+                 "wcol_progress", "wcol_scroll", "wcol_list_item", "wcol_menu_item", "wcol_pie_menu"):
+        w = getattr(ui, name, None)
+        if w is None:
+            continue
+        _fit(w, "roundness", 1.0)                       # pills
+        _fit(w, "outline", M_CLEAR)                     # no outlines: shapes are told apart by their fill
+        _fit(w, "outline_sel", M_CLEAR)
+    for name in ("wcol_text", "wcol_num", "wcol_numslider"):        # value fields: dark pills, centred light text
+        w = getattr(ui, name)
+        _fit(w, "inner", M_FIELD)
+        _fit(w, "inner_sel", (0.16, 0.16, 0.16, 1.0))
+        _fit(w, "text", M_TEXT)
+    _fit(ui.wcol_numslider, "item", M_FILL)             # a slider's fill: the steel-blue accent, deep enough for light text
+    _fit(ui.wcol_radio, "inner", M_FIELD)               # page tabs and choice rows: one dark strip, a pill for the chosen
+    _fit(ui.wcol_radio, "inner_sel", M_RAISED)         # the chosen one: a raised grey pill, its name in orange
+    _fit(ui.wcol_radio, "text", (0.78, 0.78, 0.78))
+    _fit(ui.wcol_radio, "text_sel", M_CHOSEN[:3])
+    _fit(ui.wcol_list_item, "inner_sel", M_RAISED)     # a list's selected row: quiet grey, its name in orange
+    _fit(ui.wcol_list_item, "text_sel", M_CHOSEN[:3])
+    for name in ("wcol_toolbar_item", "wcol_toggle"):  # bars: plain icons, a pill on the pressed one
+        w = getattr(ui, name)
+        _fit(w, "inner", M_CLEAR)
+        _fit(w, "inner_sel", M_PILL)
+    _fit(ui.wcol_tool, "inner", M_PUSH)                 # push buttons (a dialog's Don't Save and Cancel, Fit Box to
+    _fit(ui.wcol_tool, "inner_sel", M_PILL)             # Object) share this colour: a grey button, never bare words
+    _fit(ui.wcol_regular, "inner", M_PUSH)              # push buttons: plain grey pills (colour is kept for state)
+    _fit(ui.wcol_regular, "inner_sel", M_PILL)
+    _fit(ui.wcol_menu, "inner", M_PUSH)                 # dropdowns: plain grey, as push buttons
+    _fit(ui.wcol_menu, "text", M_TEXT)
+    _fit(ui.wcol_option, "inner", M_FIELD)              # any checkbox left: round, lavender when on
+    _fit(ui.wcol_option, "inner_sel", M_PILL)
+    _fit(ui.wcol_option, "item", M_ACCENT)
+    _fit(ui.wcol_tab, "inner", M_CLEAR)                 # workspace tabs: plain names, the current one in orange
+    _fit(ui.wcol_tab, "inner_sel", M_CLEAR)
+    _fit(ui.wcol_tab, "text_sel", M_CHOSEN[:3])
+    _fit(ui.wcol_menu_back, "inner", M_FIELD)           # menus and pop-ups: rounded, a pill on the hovered row
+    _fit(ui.wcol_menu_back, "outline", (0.20, 0.20, 0.20, 1.0))
+    _fit(ui.wcol_menu_back, "roundness", 0.35)
+    _fit(ui.wcol_menu_item, "inner_sel", M_PILL)
+    _fit(ui.wcol_box, "inner", (0.165, 0.165, 0.165, 1.0))   # boxes (lists, hints): a soft card, rounded
+    _fit(ui.wcol_box, "roundness", 0.3)
+    sq = ui.wcol_pie_menu                               # square tiles: Blenda draws no pie menus, so their style is the
+    _fit(sq, "roundness", 0.0)                          # Asset Browser's picture tiles (a picture keeps straight corners)
+    _fit(sq, "inner", M_PUSH)
+    _fit(sq, "inner_sel", M_PILL)
+    _fit(sq, "text", M_TEXT)
+    _fit(sq, "text_sel", (1.0, 1.0, 1.0))
+    _fit(ui.wcol_tooltip, "inner", M_FIELD)
+    _fit(ui.wcol_tooltip, "roundness", 0.35)
+    _fit(ui, "widget_text_cursor", M_ACCENT[:3])
+    _fit(ui, "menu_shadow_fac", 0.35)
+    for v in ("editor_border", "editor_outline", "editor_outline_active"):
+        _fit(ui, v, M_BACK[:3])
+    for sp_name in ("view_3d", "properties", "dopesheet_editor", "outliner", "image_editor", "node_editor",
+                    "text_editor", "spreadsheet", "preferences", "info", "file_browser", "topbar", "statusbar"):
+        sp = getattr(th, sp_name, None)
+        if sp is None:
+            continue
+        s = sp.space
+        _fit(s, "header", M_BACK)
+        _fit(s, "back", M_BACK)
+        _fit(s, "button", M_BACK)
+        _fit(s, "navigation_bar", M_BACK)
+        _fit(s, "execution_buts", M_BACK)
+        if hasattr(s, "tab_back"):
+            _fit(s, "tab_back", M_BACK)
+            _fit(s, "tab_inactive", M_BACK[:3])
+            _fit(s, "tab_active", M_PILL[:3])
+            _fit(s, "tab_outline", M_BACK[:3])
+    _fit(th.view_3d.space, "header", M_VIEW_HEAD)
+    _fit(th.view_3d.space.gradients, "high_gradient", M_VIEW)
+    _fit(th.statusbar.space, "header", M_BACK)
+    _fit(th.dopesheet_editor.space, "back", (0.137, 0.137, 0.137))
+    _fit(th.dopesheet_editor, "time_scrub_background", (0.137, 0.137, 0.137, 1.0))
+    _fit(th.dopesheet_editor, "frame_current", (0.22, 0.533, 0.839))   # #3888d6, the mock-up's playhead blue
+    _fit(th.dopesheet_editor, "view_sliders", M_BACK)
+    _node_editor(th.node_editor)
+    _fit(th.properties, "match", M_ACCENT[:3])
+    _fit(th.properties, "active_modifier", M_ACCENT)
+    _fit(ui, "panel_roundness", 0.4)
+
+
+def _hex(h):
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+# Node Editor, from Joseph's node mock-up (2 December 2026): a near-black canvas with no grid to speak of, nodes the panel
+# grey with no outline, and quieter header colours. The mock-up shows input, output, texture, shader and Mix nodes; the
+# other kinds take the same strength (about 60% bright, half saturated) in their own Blender hue.
+M_NODE_HEADS = {"input_node": "a8595f", "output_node": "a8595f", "texture_node": "a36938", "shader_node": "40854c",
+                "color_node": "616161", "converter_node": "467a8c", "vector_node": "5a5a99", "geometry_node": "3f8c78",
+                "attribute_node": "4a5a8c", "group_node": "6b8c46", "script_node": "468080", "filter_node": "7a5a99",
+                "matte_node": "8c5a5a", "distor_node": "4a8085", "pattern_node": "8c7a46"}
+M_NODE_CANVAS = _hex("151515")
+
+
+def _node_editor(ne):
+    _fit(ne.space, "back", M_NODE_CANVAS)
+    _fit(ne, "grid", _hex("1b1b1b"))                    # the grid barely there, as in the mock-up
+    _fit(ne, "node_backdrop", M_BACK)
+    _fit(ne, "node_outline", M_CLEAR)
+    _fit(ne, "wire", M_NODE_CANVAS + (1.0,))            # a wire's edge and an unselected node's edge melt into the canvas
+    for attr, h in M_NODE_HEADS.items():
+        if hasattr(ne, attr):
+            _fit(ne, attr, _hex(h))
 
 
 def restore():

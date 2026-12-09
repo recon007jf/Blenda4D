@@ -17,6 +17,7 @@ import bpy
 import numpy as np
 
 from . import build, roles
+from . import viewer_fx as FX
 
 TOP, SIDE, BOTTOM = "PV_TOP", "PV_SIDE", "PV_BOTTOM"
 PARTS = (TOP, SIDE, BOTTOM)
@@ -40,6 +41,7 @@ class Seq:
     def __init__(self, name, folder, fps):
         self.name, self.folder, self.fps, self.frames, self.open = name, folder, fps, [], True
         self.settings, self.kept = None, True              # kept: its files are the user's own, never deleted here
+        self.graded = False                                # a graded copy: its effects are in its files already
         self.rendered = False                              # made by a render here, not opened from a file (delete_files)
 
     @property
@@ -55,6 +57,7 @@ class State:
         self.tab_top, self.tab_side = "Navigator", "History"
         self.scroll, self.hits, self.rendering, self.side_on = 0, {}, False, True
         self.filter = dict(FILTER)
+        self.fx, self.fx_scroll, self.fx_note, self.fx_job = FX.fresh(), 0, "", None
         self.pixels, self.pixels_key, self.hist_mode = None, None, "RGB"
         self.queue, self.keep_display, self.restore_path = [], None, None
         self.resume, self.goal, self.span, self.layers, self.transform = None, 0, None, False, "EMBEDDED"
@@ -231,6 +234,8 @@ def open_docked(context):
     main = next((w for w in context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), None)
     if main is None:
         return open_window(context)
+    from . import render_queue
+    render_queue.undock_view(main.screen)                # the Render Queue was in the viewport's place, as a tab
     if not build.busy():
         build.run_steps(dock_steps(main))
     return True
@@ -358,6 +363,8 @@ def show(seq, index):
         S.live = frame.state == "rendering" or not frame.path
     if not frame.path or (frame.state == "rendering" and S.rendering):
         sp.image = bpy.data.images.get("Render Result")
+    elif S.fx["on"] and not S.play and not seq.graded and FX.changed(S.fx) and _fx_preview(frame):
+        pass
     elif S.filter["on"]:
         px = pixels()
         if px is not None:
@@ -452,6 +459,215 @@ def to_screen(px, size):
 def refresh():
     if S.seq is not None and current() is not None:
         show(S.seq, S.index)
+
+
+# --- the Color tab: the look put on finished frames (viewer_fx.py) ------------------------------------------------------------
+_fx = {"key": None, "want": None, "path": ""}
+
+
+def _fx_key(frame):
+    return frame.path, frame.number, tuple(sorted(S.fx.items()))
+
+
+def _fx_preview(frame):
+    """The picture with the look on it. Making it takes a moment, so it is made from a timer: while a slider moves the
+    last one stays up, and only the newest settings are made."""
+    if not frame.path or not os.path.exists(frame.path):
+        return False
+    key = _fx_key(frame)
+    if _fx["key"] == key:
+        _fx_put(False)
+        return True
+    if (_fx["key"] is None or _fx["key"][0] != frame.path) and not FX.is_movie(frame.path):
+        sp = _space()                                    # another file: the original until its look is ready
+        if sp is not None:
+            sp.image = _image_of(frame)
+    _fx["want"] = (frame, key)
+    if not bpy.app.timers.is_registered(_fx_tick):
+        bpy.app.timers.register(_fx_tick, first_interval=0.06)
+    return True
+
+
+def _fx_tick():
+    want, _fx["want"] = _fx["want"], None
+    if want is None or S.rendering or not S.fx["on"]:
+        return None
+    frame, key = want
+    if current() is not frame:
+        return None
+    path = FX.preview_path(frame.path)
+    try:                                                 # a movie's frame: its place in the movie
+        FX.grade(dict(S.fx), [frame.path], [path], [frame.number], [S.seq.frames.index(frame) + 1])
+    except Exception as e:                               # the original stays up; the reason goes to the tab
+        S.fx_note = f"Could not show the color correction: {e}"
+        print("Blenda 4D: Effects preview", e)
+        redraw()
+        return None
+    _fx["key"], _fx["path"] = key, path
+    _fx_put(True)
+    return 0.01 if _fx["want"] is not None else None
+
+
+def _fx_put(fresh):
+    path = _fx["path"]
+    if S.filter["on"]:                                   # the Filter is looked through, on top of the look
+        px, size = load_pixels(path)
+        to_screen(filtered(px, S.filter), size)
+        return redraw()
+    name = PREFIX + "look"
+    img = bpy.data.images.get(name)
+    if img is not None and (fresh or bpy.path.abspath(img.filepath) != path):
+        bpy.data.images.remove(img)
+        img = None
+    if img is None:
+        img = bpy.data.images.load(path, check_existing=False)
+        img.name = name
+    img.use_view_as_render = S.transform == "SCENE"
+    sp = _space()
+    if sp is not None:
+        sp.image = None
+        sp.image = img
+    redraw()
+
+
+def fx_changed():
+    """A setting moved: the picture follows, and the file keeps the look."""
+    S.fx_note = ""
+    if FX.changed(S.fx):
+        FX.build(S.fx)
+    refresh()
+
+
+def fx_reset():
+    S.fx.clear()
+    S.fx.update(FX.fresh())
+    ng = bpy.data.node_groups.get(FX.GROUP)
+    if ng is not None:
+        bpy.data.node_groups.remove(ng)
+    S.fx_note = ""
+    refresh()
+
+
+def fx_can_save():
+    q = S.seq
+    return (q is not None and not S.rendering and S.fx_job is None and FX.changed(S.fx) and not q.graded
+            and any(f.state == "done" and f.path and os.path.exists(f.path) for f in q.frames))
+
+
+def fx_save():
+    """Every frame of the picked render through the look, then into History as a render of its own. A still or a
+    sequence goes into a new folder beside it; a movie becomes '<name> graded.mp4' beside it, with its sound. The
+    originals are not touched. A few frames at a time, so Blender keeps answering."""
+    if not fx_can_save():
+        return
+    q = S.seq
+    frames = [f for f in q.frames if f.state == "done" and f.path and os.path.exists(f.path)]
+    movie = FX.is_movie(frames[0].path)
+    if movie:                                            # its frames are graded into a folder of our own first
+        folder = tempfile.mkdtemp(prefix="blenda_look_")
+        todo = [(f, i + 1, os.path.join(folder, f"frame_{i + 1:06d}.png")) for i, f in enumerate(q.frames) if f in frames]
+    else:
+        folder = FX.graded_folder(q.folder or os.path.dirname(frames[0].path), q.name)
+        try:
+            os.makedirs(folder)
+        except OSError as e:
+            S.fx_note = f"Could not make the folder: {e}"
+            return redraw()
+        todo = [(f, None, FX.graded_name(f.path, folder)) for f in frames]
+    out = Seq(f"{q.name} graded", os.path.dirname(frames[0].path) if movie else folder, q.fps)
+    out.graded, out.kept = True, True
+    S.fx_job = {"todo": todo, "done": 0, "seq": out, "fx": dict(S.fx), "folder": folder,
+                "movie": frames[0].path if movie else None, "made": []}
+    S.fx_note = f"Grading 0 of {len(frames)}"
+    bpy.app.timers.register(_fx_save_tick, first_interval=0.01)
+    redraw()
+
+
+def fx_cancel():
+    if S.fx_job is not None:
+        S.fx_job["cancel"] = True
+
+
+def _fx_save_tick():
+    job = S.fx_job
+    if job is None:
+        return None
+    if job.get("cancel") or not job["todo"]:
+        return _fx_save_end(job)
+    chunk, job["todo"] = job["todo"][:6 if job["movie"] else 1], job["todo"][6 if job["movie"] else 1:]
+    try:                                                 # a movie is read once for a few of its frames
+        FX.grade(job["fx"], [f.path for f, _p, _d in chunk], [d for _f, _p, d in chunk], [f.number for f, _p, _d in chunk],
+                 [p for _f, p, _d in chunk] if job["movie"] else None)
+    except Exception as e:
+        S.fx_note = f"Stopped at frame {chunk[0][0].number}: {e}"
+        job["todo"].clear()
+        return _fx_save_end(job, failed=True)
+    for f, _p, dst in chunk:
+        g = Frame(f.number)
+        g.path, g.state, g.saved, g.size, g.seconds = dst, "done", True, f.size, f.seconds
+        job["seq"].frames.append(g)
+        job["made"].append(dst)
+    job["done"] += len(chunk)
+    total = job["done"] + len(job["todo"])
+    S.fx_note = f"Grading {job['done']} of {total}" + (" (then the movie is made)" if job["movie"] else "")
+    redraw()
+    return 0.001
+
+
+def _movie_rate(path, fallback):
+    """A movie's own frame rate (a movie clip knows it; an image does not)."""
+    try:
+        clip = bpy.data.movieclips.load(path, check_existing=False)
+    except RuntimeError:
+        return fallback
+    try:
+        return clip.fps or fallback
+    finally:
+        bpy.data.movieclips.remove(clip)
+
+
+def _fx_save_end(job, failed=False):
+    S.fx_job = None
+    seq = job["seq"]
+    if job["movie"]:                                     # the graded frames become one movie, with the sound
+        whole = not failed and not job.get("cancel") and seq.frames
+        if whole:
+            S.fx_note = "Making the movie..."
+            redraw()
+            try:
+                size = bpy.data.images.load(job["made"][0], check_existing=False)
+                w_h = tuple(size.size)
+                bpy.data.images.remove(size)
+                out = FX.encode(job["made"], _movie_rate(job["movie"], seq.fps), w_h, job["movie"], FX.graded_movie(job["movie"]))
+                for f in seq.frames:
+                    f.path = out
+                job["folder"] = out
+            except Exception as e:
+                S.fx_note, whole = f"Could not make the movie: {e}", False
+        for path in job["made"]:                         # the frames were only on the way to the movie
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        try:
+            os.rmdir(job["folder"] if not whole else os.path.dirname(job["made"][0]))
+        except OSError:
+            pass
+        if not whole:
+            seq.frames.clear()
+            failed = failed or bool(S.fx_note.startswith("Could not"))
+    if seq.frames:
+        S.seqs.append(seq)
+        if not failed:
+            S.fx_note = (f"Saved the graded movie as {job['folder']}" if job["movie"] else
+                         f"Saved {len(seq.frames)} graded frame{'s' if len(seq.frames) > 1 else ''} to {job['folder']}")
+        S.lo, S.hi = seq.frames[0].number, seq.frames[-1].number
+        show(seq, 0)
+        bpy.app.timers.register(_thumbs, first_interval=0.1)
+    elif not failed:
+        S.fx_note = "Stopped: nothing was saved"
+    redraw()
+    return None
 
 
 def _forget_images():
@@ -625,7 +841,7 @@ def begin(scene, first, last, keep, seq=None):
     prefs = bpy.context.preferences.view
     S.keep_display = prefs.render_display_type
     prefs.render_display_type = "NONE"                     # the render shows here, not in a window of Blender's
-    for h, fn in (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_end)):
+    for h, fn in (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_cancel)):
         hs = getattr(bpy.app.handlers, h)
         if fn not in hs:
             hs.append(fn)
@@ -666,6 +882,45 @@ def _on_end(*_a):
         S.queue.append(("end", 0, time.time(), None))
 
 
+@bpy.app.handlers.persistent
+def _on_cancel(*_a):
+    if S.rendering:
+        S.queue.append(("end", 0, time.time(), "cancel"))
+
+
+def _keep_result(seq):
+    """A render that wrote no file (Blender's F12, Shift+R, Ctrl+R, Render Selection, a script) is kept from Blender's
+    Render Result in this session's files, so every picture rendered goes into History (Joseph, Dec 5)."""
+    last = seq.frames[-1] if seq.frames else None
+    if last is not None and last.state == "done" and last.path:
+        return
+    img = bpy.data.images.get("Render Result")
+    if img is None:
+        return
+    scene = bpy.context.scene
+    r = scene.render
+    if last is None:                                       # the render began before the viewer was following it
+        last = Frame(scene.frame_current)
+        last.size = (r.resolution_x * r.resolution_percentage // 100, r.resolution_y * r.resolution_percentage // 100)
+        seq.frames.append(last)
+    ims, fmt = r.image_settings, r.image_settings.file_format
+    if r.is_movie_format:                                  # one picture: a movie format has no still to write
+        ims.file_format = "PNG"
+    path = os.path.join(seq.folder, "f%04d%s" % (last.number, r.file_extension))
+    try:
+        img.save_render(path, scene=scene)
+    except RuntimeError as e:
+        print("Blenda 4D: Render Viewer could not keep the render", e)
+    finally:
+        ims.file_format = fmt
+    if os.path.isfile(path):
+        last.path, last.state, last.saved = path, "done", False
+        last.seconds = time.time() - last.seconds if last.seconds else 0.0
+        S.goal = last.number                               # a still: nothing more to render later
+        if len(seq.frames) == 1:
+            seq.kept = False                               # a file of this session's, not the user's own
+
+
 def _drain():
     while S.queue:
         kind, number, now, paths = S.queue.pop(0)
@@ -689,6 +944,8 @@ def _drain():
             if OWN["on"]:
                 _own_want()
         elif kind == "end":
+            if paths != "cancel":
+                _keep_result(seq)
             _ended(seq)
             return None
     if S.rendering and S.live:
@@ -992,6 +1249,9 @@ def _loaded(*_a):
     """Another file: History stays, its images are read again when they are shown."""
     S.play, S.four, S.pixels_key, S.ab = 0, False, None, False
     _ready.clear()
+    S.fx.clear()
+    S.fx.update(FX.load_settings())                    # the look kept in this file, or none
+    _fx["key"] = None
     bpy.app.timers.register(_own_end, first_interval=0.1)      # a file saved while the viewer painted the picture
 
 
@@ -1019,6 +1279,9 @@ def _adopt():
         begin(scene, now, last, keep=True)            # Blender writes where the scene says: nothing is moved
     except Exception as e:
         print("Blenda 4D: Render Viewer could not follow the render", e)
+        return None
+    if not bpy.app.is_job_running("RENDER"):          # a script's render that held Blender until done: it has ended
+        S.queue.append(("end", 0, time.time(), None))
     return None
 
 
@@ -1057,12 +1320,12 @@ def register():
 def unregister():
     from . import viewer_ui
     viewer_ui.unregister()
-    for name, fn in HANDLERS + (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_end)):
+    for name, fn in HANDLERS + (("render_pre", _on_pre), ("render_write", _on_write), ("render_complete", _on_end), ("render_cancel", _on_cancel)):
         h = getattr(bpy.app.handlers, name)
         if fn in h:
             h.remove(fn)
     _own_end()
-    for t in (_playback, _drain, _thumbs, _own_tick):
+    for t in (_playback, _drain, _thumbs, _own_tick, _fx_tick, _fx_save_tick):
         if bpy.app.timers.is_registered(t):
             bpy.app.timers.unregister(t)
     if S.keep_display:

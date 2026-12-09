@@ -220,6 +220,7 @@ def apply(scene, render_hidden=False):
         result = mix.outputs["Shader"]
     L.new(result, out.inputs["Surface"])
     _octane(scene, nt, out, result, keep)
+    _renderman(scene, render_hidden)
     for n in [n for n in nt.nodes if n.name.startswith(PREFIX) and n.name not in keep]:
         nt.nodes.remove(n)
 
@@ -275,6 +276,155 @@ def _octane(scene, nt, out, result, keep):
     L.new(result, ev.inputs["Surface"])
 
 
+RMAN = "PRMAN_RENDER"
+DOME_TURN = math.pi / 2                 # RenderMan's dome faces a quarter turn from Cycles' (measured Dec 8)
+
+
+_ocio = {"path": None}
+
+
+def _rman_ocio_config(src):
+    """RenderMan 28 ships its AgX colour config as OCIO 2.4 (ACES 2.0 views), but its texture tool reads only OCIO
+    2.3, so every texture fails to convert and renders as the missing-texture grid. The same config without the
+    ACES 2.0 parts, made once in Blenda's config folder, is one both read; the look (AgX) is unchanged."""
+    import os
+    import re
+    text = open(src, encoding="utf-8").read()
+    if not re.search(r"^ocio_profile_version:\s*2\.4", text, re.M):
+        return None
+    base = os.path.dirname(src)
+    out, block = [], []
+
+    def flush():
+        if block and not any("_2.0}" in l or re.search(r"name:\s*ACES 2\.0", l) for l in block):
+            out.extend(block)
+
+    for line in text.split("\n"):
+        if re.match(r"  - !<(ColorSpace|ViewTransform|NamedTransform|Look)>", line):
+            flush()
+            block = [line]
+            continue
+        if block and (line.startswith("   ") or not line.strip()):
+            block.append(line)
+            continue
+        flush()
+        block = []
+        if "!<View>" in line and "ACES 2.0" in line:
+            continue
+        if line.startswith("active_views:") and "[" in line:
+            views = line[line.index("[") + 1:line.rindex("]")].split(", ")
+            line = "active_views: [" + ", ".join(v for v in views if not v.startswith("ACES 2.0")) + "]"
+        line = re.sub(r"^ocio_profile_version:\s*2\.4", "ocio_profile_version: 2.3", line)
+        m = re.match(r'search_path:\s*"?([^"]*)"?', line)
+        if m:
+            line = 'search_path: "' + ":".join(os.path.join(base, p) for p in m.group(1).split(":")) + '"'
+        out.append(line)
+    flush()
+    folder = bpy.utils.user_resource("CONFIG", path="blenda4d/renderman_ocio", create=True)
+    dst = os.path.join(folder, "config.ocio")
+    new = "\n".join(out)
+    if not os.path.exists(dst) or open(dst, encoding="utf-8").read() != new:
+        with open(dst, "w", encoding="utf-8") as f:
+            f.write(new)
+    return dst
+
+
+def rman_ocio():
+    """Point RenderMan (its renderer and texture tool read $OCIO) at the readable copy, only while $OCIO is the
+    RenderMan AgX config it sets itself (or unset, or Blender's own): a config the user chose is left alone.
+    Blender itself reads $OCIO only at start, so its own colours are untouched."""
+    import os
+    cur = os.environ.get("OCIO", "")
+    if _ocio["path"] and cur == _ocio["path"]:
+        return
+    tree = os.environ.get("RMANTREE", "")
+    if not tree:
+        import glob
+        found = sorted(glob.glob("/Applications/Pixar/RenderManProServer-*"))
+        tree = found[-1] if found else ""
+    src = os.path.join(tree, "lib", "ocio", "AgX", "config.ocio") if tree else ""
+    blender_cfg = os.path.join(bpy.utils.resource_path("LOCAL"), "datafiles", "colormanagement", "config.ocio")
+    if not src or not os.path.exists(src) or cur not in ("", src, blender_cfg):
+        return
+    try:
+        if _ocio["path"] is None:
+            _ocio["path"] = _rman_ocio_config(src) or ""
+        if _ocio["path"]:
+            os.environ["OCIO"] = _ocio["path"]
+    except OSError as e:
+        print("Blenda 4D: RenderMan colour config", e)
+        _ocio["path"] = ""
+
+
+def _dome(scene):
+    return next((o for o in scene.objects if o.get("b4d_sky_dome")), None)
+
+
+def _remove_dome(scene):
+    ob = _dome(scene)
+    if ob is not None:
+        data = ob.data
+        bpy.data.objects.remove(ob)
+        if data is not None and data.users == 0:
+            bpy.data.lights.remove(data)
+
+
+def _renderman(scene, render_hidden=False):
+    """The same sky for RenderMan, which lights a scene only from its own dome light, never from the World: one
+    hidden dome (a helper the Object Manager never lists) with the HDRI (turned by Rotation, with the Sky's Intensity,
+    Contrast and Saturation) or the Sky Color; Hide from Camera hides the dome from the camera. Made only while
+    RenderMan is the renderer (its nodes refuse any other); to Cycles and EEVEE it is an area light with no power."""
+    if scene.render.engine != RMAN or not hasattr(bpy.types.Light, "renderman"):
+        return
+    rman_ocio()                                  # before RenderMan converts the HDRI to its texture format
+    ob = _dome(scene)
+    try:
+        if ob is None:
+            light = bpy.data.lights.new("Sky (RenderMan)", "AREA")
+            ob = bpy.data.objects.new("Sky (RenderMan)", light)
+            ob["b4d_sky_dome"] = ob["b4d_internal"] = True
+            ob.hide_select = True
+            light.energy = 0.0                   # Cycles and EEVEE: no light from it
+            light.size = 0.01
+            rm = light.renderman
+            rm.renderman_light_role = "RMAN_LIGHT"
+            rm.renderman_lock_light_type = True
+            light.use_nodes = True
+            rm.use_renderman_node = True
+            nt = light.node_tree
+            for n in list(nt.nodes):
+                n.hide = True
+            out = nt.nodes.new("RendermanOutputNode")
+            node = nt.nodes.new("PxrDomeLightLightNode")
+            node.location = (out.location[0] - 300, out.location[1])
+            nt.links.new(node.outputs[0], out.inputs[1])
+            for i in (0, 2, 3):
+                out.inputs[i].hide = True
+            rm.renderman_light_shader = "PxrDomeLight"
+            scene.collection.objects.link(ob)
+        light = ob.data
+        node = light.renderman.get_light_node()
+        image = scene.b4d_sky_image
+        path = ""
+        if image is not None and not render_hidden:
+            try:
+                from RenderManForBlender.rfb_utils import texture_utils
+                path = texture_utils.get_blender_image_path(image)
+            except Exception:
+                path = bpy.path.abspath(image.filepath)
+        if node.lightColorMap != path:
+            node.lightColorMap = path
+        node.intensity = scene.b4d_sky_intensity
+        node.lightColor = GREY if render_hidden else ((1.0, 1.0, 1.0) if path else tuple(scene.b4d_sky_color))
+        g = 2.0 ** (scene.b4d_sky_contrast / 100.0)
+        node.colorMapGamma = (g, g, g)
+        node.colorMapSaturation = scene.b4d_sky_saturation / 100.0
+        light.renderman.light_primary_visibility = not (scene.b4d_sky_hide_camera and path)
+        ob.rotation_euler = (0.0, 0.0, DOME_TURN - scene.b4d_sky_rotation)    # the dome turns the other way to Cycles
+    except (AttributeError, KeyError, RuntimeError, TypeError) as e:
+        print("Blenda 4D: RenderMan sky", e)
+
+
 def _changed(self, context):
     apply(self)
 
@@ -319,6 +469,7 @@ def _removed(scene):
     for key in ("b4d_sky_image", "b4d_sky_color", "b4d_sky_intensity", "b4d_sky_rotation", "b4d_sky_contrast",
                 "b4d_sky_saturation", "b4d_sky_hide_camera"):
         scene.property_unset(key)                # back to the defaults (no Sky: the update callbacks do nothing)
+    _remove_dome(scene)
     if w is not None and w.users == 0:
         bpy.data.worlds.remove(w)
     if img is not None and img.users == 0:
@@ -366,6 +517,9 @@ def _dropped_world(scene):
     return True
 
 
+_engine = {}                                     # scene -> its renderer at the last sync
+
+
 def sync(scene):
     ob = find(scene)
     if ob is None and _dropped_world(scene):
@@ -381,6 +535,10 @@ def sync(scene):
     if scene.world != scene.b4d_sky_world or scene.b4d_sky_world is None:
         _adopt(scene)                            # a World set some other way (a dropped HDRI, say): the Sky takes it
         apply(scene)
+    key = scene.as_pointer()
+    if scene.render.engine == RMAN and (_dome(scene) is None or _engine.get(key) != RMAN):
+        apply(scene)                             # switched to RenderMan: its dome catches up with the Sky (an HDRI
+    _engine[key] = scene.render.engine           # dropped meanwhile on Cycles), or is made
     if shown(ob)[1] and not scene.b4d_sky_hide_camera and scene.render.film_transparent:
         scene.render.film_transparent = False    # the Sky decides what the camera sees: Hide from Camera, not Film Transparent
     state = 1 if shown(ob)[0] else 0
@@ -395,6 +553,10 @@ def _tick():
         return 0.3
     _busy[0] = True
     try:
+        if hasattr(bpy.types.Light, "renderman"):
+            rman_ocio()                          # RenderMan may load after Blenda and set $OCIO again
+        from . import rman_ball
+        rman_ball.sync_editors()                 # no empty node previews while RenderMan renders
         for scene in {w.scene for w in bpy.context.window_manager.windows}:
             sync(scene)
     except Exception as ex:                      # never let the timer die
@@ -551,7 +713,7 @@ class BLENDA4D_OT_sky_from_file(bpy.types.Operator):
 
 
 class BLENDA4D_FH_sky_drop(bpy.types.FileHandler):
-    """An .hdr or .exr dragged onto the 3D view or the Object Manager becomes the scene's Sky, as in C4D"""
+    """An .hdr or .exr dragged onto the 3D view or the Object Manager becomes the scene's Sky"""
     bl_idname = "BLENDA4D_FH_sky_drop"
     bl_label = "Use as Sky"
     bl_import_operator = "blenda4d.sky_from_file"
@@ -596,6 +758,8 @@ def register():
         bpy.utils.register_class(c)
     from . import sky_resolution
     sky_resolution.register()
+    from . import rman_ball                              # material pictures when RenderMan renders
+    rman_ball.register()
     S = bpy.types.Scene
     S.b4d_sky_world = bpy.props.PointerProperty(description='The world the Sky object made', type=bpy.types.World)
     S.b4d_sky_prev_world = bpy.props.PointerProperty(description='The world in use before the Sky object, put back when the Sky is deleted', type=bpy.types.World)
@@ -678,6 +842,8 @@ def _order_environment():
 
 
 def unregister():
+    from . import rman_ball
+    rman_ball.unregister()
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
     for h, f in ((bpy.app.handlers.render_init, _render_start), (bpy.app.handlers.render_complete, _render_end),

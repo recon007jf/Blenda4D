@@ -12,7 +12,7 @@ import numpy as np
 from gpu_extras.batch import batch_for_shader
 from gpu_extras.presets import draw_texture_2d
 
-from . import menus, roles, strip, viewer as V
+from . import menus, roles, strip, viewer as V, viewer_fx as FX
 
 S = V.S
 BG = (0.169, 0.169, 0.169, 1.0)
@@ -81,6 +81,25 @@ def _disc(cx, cy, r, color):
     strip._round_rect(cx - r, cy - r, cx + r, cy + r, r, color)
 
 
+def _fill_color():
+    """A slider's fill: the theme's (theme.py sets it to the accent in both styles)."""
+    try:
+        return tuple(bpy.context.preferences.themes[0].user_interface.wcol_numslider.item)
+    except (AttributeError, IndexError):
+        return (0.33, 0.36, 0.6, 1.0)
+
+
+def _track(a, b, y, t):
+    """A slider's track from a to b at height y, filled in the accent up to its knob at t (0 to 1)."""
+    s = _s()
+    t = min(max(t, 0.0), 1.0)
+    x = a + (b - a) * t
+    _button(a, y - 2 * s, b, y + 2 * s, FIELD)
+    if x > a + 1:
+        _button(a, y - 2 * s, x, y + 2 * s, _fill_color())
+    _disc(x, y, 5.5 * s, (0.86, 0.86, 0.90, 1))
+
+
 def _tri(pts, color):
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     batch = batch_for_shader(sh, "TRIS", {"pos": pts})
@@ -102,9 +121,10 @@ def _transport(name, cx, cy, r, color):
     _tri([(cx + w * r * .6, cy), (cx - w * r * .55, cy + r * .8), (cx - w * r * .55, cy - r * .8)], color)
 
 
-def _tab(role, x0, y0, x1, y1, label, on, action):
+def _tab(role, x0, y0, x1, y1, label, on, action, size=12):
     _button(x0, y0, x1, y1, ACTIVE if on else BUTTON)
-    _label((x0 + x1 - _width(label)) / 2, (y0 + y1) / 2 - 4 * _s(), label, WHITE if on else TEXT)
+    label = _clip(label, x1 - x0 - 4 * _s(), size)
+    _label((x0 + x1 - _width(label, size)) / 2, (y0 + y1) / 2 - 4 * _s(), label, WHITE if on else TEXT, size)
     _hit(role, (x0, y0, x1, y1), action)
 
 
@@ -141,12 +161,13 @@ def _draw_side(region):
         y -= 112 * s
     strip._rect(m, y, w - m, y + 1, LINE)
     y -= 5 * s
-    quarter = (w - 2 * m - 9 * s) / 4
-    for i, name in enumerate(("History", "Info", "Layer", "Filter")):
-        x0 = m + i * (quarter + 3 * s)
-        _tab(V.SIDE, x0, y - 22 * s, x0 + quarter, y, name, S.tab_side == name, ("tab_side", name))
+    names = ("History", "Info", "Layer", "Filter", "Color")
+    fifth = (w - 2 * m - 3 * s * (len(names) - 1)) / len(names)
+    for i, name in enumerate(names):
+        x0 = m + i * (fifth + 3 * s)
+        _tab(V.SIDE, x0, y - 22 * s, x0 + fifth, y, name, S.tab_side == name, ("tab_side", name), 11)
     y -= 29 * s
-    {"History": _history, "Info": _info, "Filter": _filter, "Layer": _layer}[S.tab_side](region, y, m)
+    {"History": _history, "Info": _info, "Filter": _filter, "Layer": _layer, "Color": _effects}[S.tab_side](region, y, m)
 
 
 def _navigator(region, y, m):
@@ -169,8 +190,7 @@ def _navigator(region, y, m):
     yz, pc = y - 92 * s, V.zoom_percent()
     _field(V.SIDE, m, yz - 10 * s, m + 62 * s, yz + 10 * s, f"{pc} %", ("menu", "zoom"))
     x0, x1 = m + 74 * s, w - m - 8 * s
-    _button(x0, yz - 1.5 * s, x1, yz + 1.5 * s, FIELD)
-    _disc(x0 + min(max(np.log2(max(pc, 1) / 12.5) / 6.0, 0.0), 1.0) * (x1 - x0), yz, 5 * s, (0.45, 0.45, 0.65, 1))
+    _track(x0, x1, yz, np.log2(max(pc, 1) / 12.5) / 6.0)
     _hit(V.SIDE, (x0 - 5 * s, yz - 10 * s, x1 + 5 * s, yz + 10 * s), ("zoom", x0, x1), True)
 
 
@@ -321,8 +341,7 @@ def _filter(region, y, m):
         _field(V.SIDE, x0, y - 8 * s, x1, y + 8 * s, f"{v:.0f} %" if unit else f"{v:.2f}")
         a, b = x1 + 8 * s, w - m - 8 * s
         if b > a + 10 * s:
-            _button(a, y - 1.5 * s, b, y + 1.5 * s, FIELD)
-            _disc(a + (b - a) * (v - lo) / (hi - lo), y, 5 * s, (0.45, 0.45, 0.65, 1))
+            _track(a, b, y, (v - lo) / (hi - lo))
             _hit(V.SIDE, (a - 5 * s, y - 9 * s, b + 5 * s, y + 9 * s), ("filter", key, lo, hi, a, b), True)
         y -= 20 * s
     x = m + 4 * s
@@ -331,6 +350,89 @@ def _filter(region, y, m):
         x += 30 * s + _width(label)
     y -= 24 * s
     _field(V.SIDE, m + 4 * s, y - 10 * s, m + 94 * s, y + 10 * s, "Reset Filter", ("cmd", "FILTER_RESET"))
+
+
+def _fx_rows():
+    """The Color tab, top to bottom: (kind, height, what). The rows of an effect show once it is on."""
+    rows = [("on", 22, None), ("head", 20, "Color")]
+    rows += [("slider", 20, r) for r in FX.COLOR]
+    rows.append(("head", 22, "Effects"))
+    for label, key, tip, sub in FX.EFFECTS:
+        rows.append(("effect", 20, (label, key)))
+        if S.fx[key]:
+            rows += [("sub", 20, r) for r in sub]
+    rows += [("gap", 6, None), ("save", 26, None), ("note", 30, None)]
+    return rows
+
+
+def _effects(region, y, m):
+    """The Color tab: color correction, and a few lens effects, on the render shown. The picture shows them; Save Graded Copy writes them into
+    new files beside the originals (viewer_fx.py)."""
+    s, w = _s(), region.width
+    top, rows = y, _fx_rows()
+    total = sum(h for _k, h, _w in rows) * s
+    S.fx_scroll = max(0, min(S.fx_scroll, int(max(0, total - (top - 4 * s)) / s)))
+    y = top + S.fx_scroll * s
+    on, graded = S.fx["on"], S.seq is not None and S.seq.graded
+    for kind, h, what in rows:
+        h *= s
+        mid = y - h / 2
+        if mid > top - 6 * s or mid < 0:
+            y -= h
+            continue
+        if kind == "on":
+            _check(m + 4 * s, mid, "Enable Color Correction", on, ("fxflag", "on"))
+            _field(V.SIDE, w - m - 52 * s, mid - 9 * s, w - m - 4 * s, mid + 9 * s, "Reset", ("cmd", "FX_RESET"))
+        elif kind == "head":
+            _label(m + 4 * s, mid - 4 * s, what, DIM, 11)
+            strip._rect(m + 10 * s + _width(what, 11), mid, w - m - 4 * s, mid + 1, LINE)
+        elif kind in ("slider", "sub"):
+            label, key, lo, hi, _d, unit = what
+            v, x = S.fx[key], m + (16 if kind == "sub" else 4) * s
+            _label(x, mid - 4 * s, label, TEXT if on else DIM, 11)
+            x0, x1 = m + 76 * s, m + 124 * s
+            text = f"{v:.0f}{' ' + unit if unit in ('%', '°') else ''}" if unit else f"{v:.2f}"
+            _field(V.SIDE, x0, mid - 8 * s, x1, mid + 8 * s, text)
+            a, b = x1 + 8 * s, w - m - 8 * s
+            if b > a + 10 * s:
+                _track(a, b, mid, (v - lo) / (hi - lo))
+                _hit(V.SIDE, (a - 5 * s, mid - 9 * s, b + 5 * s, mid + 9 * s), ("fx", key, lo, hi, a, b), True)
+            _hit(V.SIDE, (x0, mid - 8 * s, x1, mid + 8 * s), ("fxreset", key))
+        elif kind == "effect":
+            _check(m + 4 * s, mid, what[0], S.fx[what[1]], ("fxflag", what[1]))
+        elif kind == "save":
+            if S.fx_job is not None:
+                _field(V.SIDE, m + 4 * s, mid - 10 * s, w - m - 4 * s, mid + 10 * s, "Stop Grading", ("cmd", "FX_CANCEL"))
+            else:
+                _button(m + 4 * s, mid - 10 * s, w - m - 4 * s, mid + 10 * s, ACTIVE if V.fx_can_save() else BUTTON)
+                text = "Save Graded Copy"
+                _label((w - _width(text)) / 2, mid - 4 * s, text, WHITE if V.fx_can_save() else DIM)
+                _hit(V.SIDE, (m + 4 * s, mid - 10 * s, w - m - 4 * s, mid + 10 * s), ("cmd", "FX_SAVE"))
+        elif kind == "note":
+            note = ("This is a graded copy: its look is in its files." if graded else S.fx_note
+                    or ("Saves a graded copy beside the original: a movie as a new movie, frames in a new folder."
+                        if S.seq is not None else ""))
+            words, line, n = note.split(), "", 0
+            for word in words:                             # wrapped to the column
+                if line and _width(line + " " + word, 10) > w - 2 * m - 8 * s:
+                    _label(m + 4 * s, y - (11 + 13 * n) * s, line, DIM, 10)
+                    line, n = word, n + 1
+                else:
+                    line = (line + " " + word).strip()
+            if line:
+                _label(m + 4 * s, y - (11 + 13 * n) * s, line, DIM, 10)
+        y -= h
+    if total > top:                                        # more below (or above): a thin bar shows where you are
+        bar = top * top / total
+        at = top - (top - bar) * S.fx_scroll * s / max(total - top, 1)
+        strip._rect(w - 4 * s, at - bar, w - 2 * s, at, BUTTON)
+
+
+def _fx_flag(key):
+    S.fx[key] = not S.fx[key]
+    if key != "on" and S.fx[key]:
+        S.fx["on"] = True                                  # picking an effect turns the tab on
+    V.fx_changed()
 
 
 # --- the frames below -------------------------------------------------------------------------------------------------------
@@ -580,6 +682,9 @@ C = {
     "ALPHA": ("Image Transparency", "IMAGE_ALPHA", _alpha, _shown, _alpha_on, "Show the picture's transparency"),
     "FILTER": ("Filter", "MODIFIER", lambda: _flag("on"), _shown, lambda: S.filter["on"], "Change how the picture looks here; the file is not changed"),
     "FILTER_RESET": ("Reset Filter", "LOOP_BACK", lambda: (S.filter.update(V.FILTER), V.refresh()), None, None, "Put every filter value back"),
+    "FX_RESET": ("Reset Effects", "LOOP_BACK", V.fx_reset, None, None, "Put every color value back and turn every effect off"),
+    "FX_SAVE": ("Save Graded Copy", "FILE_TICK", V.fx_save, V.fx_can_save, None, "Write every frame of this render with its color and effects into a new folder beside it, and add it to History. The originals are not changed"),
+    "FX_CANCEL": ("Stop Grading", "CANCEL", V.fx_cancel, lambda: S.fx_job is not None, None, "Stop saving the graded copy; the frames already saved are kept"),
     "FOLD": ("Fold All", "TRIA_RIGHT", lambda: [setattr(q, "open", False) for q in S.seqs], None, None, "Close every render in History"),
     "UNFOLD": ("Unfold All", "TRIA_DOWN", lambda: [setattr(q, "open", True) for q in S.seqs], None, None, "Open every render in History"),
     "EMBEDDED": ("Embedded", "IMAGE_DATA", lambda: _transform("EMBEDDED"), None, lambda: S.transform == "EMBEDDED", "Show pictures as they were saved"),
@@ -870,6 +975,11 @@ def _do(action):
         action[1].open = not action[1].open
     elif kind == "flag":
         _flag(action[1])
+    elif kind == "fxflag":
+        _fx_flag(action[1])
+    elif kind == "fxreset":                                # a value's box: back to its default
+        S.fx[action[1]] = FX.DEFAULTS[action[1]]
+        V.fx_changed()
 
 
 class BLENDA4D_OT_viewer_press(bpy.types.Operator):
@@ -939,6 +1049,16 @@ class BLENDA4D_OT_viewer_press(bpy.types.Operator):
             if not S.filter["on"]:
                 S.filter["on"] = True
             V.refresh()
+        elif kind == "fx":
+            _k, key, lo, hi, x0, x1 = a
+            v = lo + (hi - lo) * min(max((x - x0) / max(x1 - x0, 1), 0.0), 1.0)
+            if FX.DEFAULTS[key] and abs(v - FX.DEFAULTS[key]) < (hi - lo) * 0.015:
+                v = FX.DEFAULTS[key]                       # it settles on its default as it passes
+            elif not FX.DEFAULTS[key] and abs(v) < (hi - lo) * 0.015:
+                v = 0.0
+            S.fx[key] = v
+            S.fx["on"] = True
+            V.fx_changed()
         V.redraw()
 
 
@@ -956,6 +1076,7 @@ class BLENDA4D_OT_viewer_wheel(bpy.types.Operator):
             if event.type != "TRACKPADPAN" and _many():
                 V.go(S.index + (-1 if event.type == "WHEELUPMOUSE" else 1))
             return {"FINISHED"}
+        before = S.scroll
         if event.type == "TRACKPADPAN":
             S.pan += event.mouse_y - event.mouse_prev_y
             step = 20 * _s()
@@ -964,6 +1085,9 @@ class BLENDA4D_OT_viewer_wheel(bpy.types.Operator):
             S.scroll += whole
         else:
             S.scroll += -3 if event.type == "WHEELUPMOUSE" else 3
+        if S.tab_side == "Color":                          # the Color tab scrolls itself, by rows of 20
+            S.fx_scroll = max(0, S.fx_scroll + (S.scroll - before) * 20)
+            S.scroll = before
         V.redraw()
         return {"FINISHED"}
 
@@ -973,6 +1097,8 @@ class BLENDA4D_OT_viewer_drag(bpy.types.Operator):
     bl_label = "Render Viewer picture"
     bl_description = "Drag the picture, or the line between A and B. Double-click: 100%, or the whole picture"
     bl_options = {"INTERNAL"}
+
+    line_only: bpy.props.BoolProperty(options={"SKIP_SAVE"})   # from the Sample tool's keymap: only a press on the line
 
     @classmethod
     def poll(cls, context):
@@ -985,6 +1111,8 @@ class BLENDA4D_OT_viewer_drag(bpy.types.Operator):
             if abs(mouse - (lo + (hi - lo) * S.line)) < 8 * _s():
                 context.window_manager.modal_handler_add(self)
                 return {"RUNNING_MODAL"}
+        if self.line_only:
+            return {"PASS_THROUGH"}
         if event.value == "DOUBLE_CLICK":
             V.fit() if V.zoom_percent() == 100 else V.set_zoom(100)
             return {"FINISHED"}
@@ -1030,6 +1158,11 @@ def register():
     ki = kc.keymaps.new(name="Image", space_type="IMAGE_EDITOR", region_type="WINDOW")
     for value in ("PRESS", "DOUBLE_CLICK"):
         _keymaps.append((ki, ki.keymap_items.new(BLENDA4D_OT_viewer_drag.bl_idname, "LEFTMOUSE", value, head=True)))
+    # The picture's tool (Sample) is asked before the Image keymap and takes every press, so the A/B line is grabbed there
+    kt = kc.keymaps.new(name="Image Editor Tool: Sample", space_type="IMAGE_EDITOR", region_type="WINDOW")
+    kmi = kt.keymap_items.new(BLENDA4D_OT_viewer_drag.bl_idname, "LEFTMOUSE", "PRESS", head=True)
+    kmi.properties.line_only = True
+    _keymaps.append((kt, kmi))
     kn = kc.keymaps.new(name="Info", space_type="INFO", region_type="WINDOW")     # the picture while a GPU engine renders
     for keymap in (km, ki, kn):
         for kind, mods, cmd in KEYS:

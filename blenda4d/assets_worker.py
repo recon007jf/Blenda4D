@@ -234,6 +234,7 @@ def _group(objs, stem, scene):
             scene.collection.objects.link(objs[0])
         return objs[0]
     coll = bpy.data.collections.new(stem)
+    coll["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     for o in objs:
         for c in list(o.users_collection):
             c.objects.unlink(o)

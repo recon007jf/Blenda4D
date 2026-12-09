@@ -16,6 +16,13 @@ from . import roles
 
 DOC_TABS_PX = 30
 PALETTE_PX = 62
+MODERN_BAR = 0.82            # Modern's command bar is drawn 18 % smaller than Classic's (Joseph), its strip as much lower
+
+
+def palette_px():
+    """The command bar's height at scale 1 in the style showing now."""
+    from . import style
+    return int(round(PALETTE_PX * MODERN_BAR)) if style.is_modern() else PALETTE_PX
 TIMELINE_PX = 97              # three rows (timeline.py)
 TOOL_ZOOM = {"PALETTE": 7}   # zoom steps (as Ctrl+scroll): larger icons, boxes stay square
 CREATE_PX = 57                # as wide as the viewport's own strip: the column stays put when it becomes an area
@@ -106,14 +113,27 @@ def curtain_off():
     _curtain[0] = 0.0
 
 
+_epoch = [0]                                             # raised when the add-on goes away: its layout steps stop
+
+
+def stop_all():
+    """The add-on is unregistered: every layout still being built stops (its next step would run on panels and
+    modules that are gone; in a background Blender it crashed Blender)."""
+    _epoch[0] += 1
+    _active[0] = 0
+
+
 def run_steps(gen, done=None):
     """Run a generator one step per redraw; a step that fails while the window is not ready is retried."""
     from . import magnify
     magnify.leave_all()                                    # areas are split and joined: plain views only
     state = {"retries": 20}
     _active[0] += 1
+    epoch = _epoch[0]
 
     def tick():
+        if _epoch[0] != epoch:
+            return None
         try:
             next(gen)
             return 0.0                                   # the next step as soon as Blender has laid out the last
@@ -260,13 +280,38 @@ def settle(window, *pairs):
         roles.hide_nav(area, window)
 
 
+def _below(window, main):
+    """A manager docked at the bottom (dock.py): a strip across the viewport's foot, just above the Timeline, or beside
+    the other manager already docked there (the Asset Browser on the left, the Material Manager on the right)."""
+    from . import dock
+    other = next((a for n in dock.HOME if n != main and dock.side(window, n) == "BOTTOM"
+                  for a in roles.areas(window.screen, n)), None)
+    if other is not None:                                  # its half by where it lies: both halves start as the other one
+        from . import footers
+        col = yield from split(window, other, "VERTICAL", round(other.width / 2), "RIGHT" if main == "MATERIALS" else "LEFT")
+        for a in roles.areas(window.screen, roles.role(other) or ""):
+            footers.show(window, a)
+        return col
+    view = biggest_view(window.screen)
+    return split_now(window, view, "HORIZONTAL", min(px(dock.HEIGHT) + EDGE, round(view.height * 0.45)), "BOTTOM")
+
+
 def _add_column(window, width_px, side, main, bar):
-    """A column beside the viewport with its bottom strip, each one its final editor from the frame it appears in."""
+    """A column beside the viewport with its bottom strip, each one its final editor from the frame it appears in.
+    Docked at the bottom (side "BOTTOM"), a strip across the viewport's foot instead."""
     view = biggest_view(window.screen)
     # Blender makes the smaller part the new area: the column stays the smaller one, or it would land on the other side
-    col = split_now(window, view, "VERTICAL", min(px(width_px) + EDGE, round(view.width * 0.45)), side)
+    if side == "BOTTOM":
+        col = yield from _below(window, main)
+    else:
+        col = split_now(window, view, "VERTICAL", min(px(width_px) + EDGE, round(view.width * 0.45)), side)
     role_now(col, main, window)
     lay_out(window, col)                                   # the column has its size before it is split
+    from . import footers
+    if not footers.apart():                                # Modern: the strip is the column's own header (footers.py)
+        yield from settle(window, (col, main))
+        footers.show(window, col)
+        return
     strip = split_now(window, col, "HORIZONTAL", px(MM_BAR_PX) + EDGE, "BOTTOM")
     role_now(strip, bar, window)
     yield from settle(window, (col, main), (strip, bar))
@@ -280,21 +325,26 @@ def _width(window, key, usual):
 def add_assets(window):
     """The Asset Browser column, left of the viewport, with its bottom strip."""
     from . import toolcol
-    tools = 0 if roles.areas(window.screen, "MODES") else toolcol.WIDTH       # it hosts the tools column
-    yield from _add_column(window, _width(window, "assets", ASSETS_PX + toolcol.WIDTH) - toolcol.WIDTH + tools, "LEFT", "ASSETS", "AB_BAR")
+    from . import dock
+    side = dock.side(window, "ASSETS")
+    hosts = side == "LEFT" and not roles.areas(window.screen, "MODES")       # it hosts the tools column
+    tools = toolcol.WIDTH if hosts else 0
+    yield from _add_column(window, _width(window, "assets", ASSETS_PX + toolcol.WIDTH) - toolcol.WIDTH + tools, side, "ASSETS", "AB_BAR")
 
 
 def add_materials(window, own_create=True):
     """The Material Manager column between the viewport and the create column, with its bottom strip. Where the create
     column is still the viewport's own strip, it first becomes a column of its own at the right edge."""
 
-    if own_create and not roles.areas(window.screen, "CREATE"):   # four views lay out their own create column
+    from . import dock
+    side = dock.side(window, "MATERIALS")                  # docked at the viewport's left (grip.py): no create column needed
+    if side == "RIGHT" and own_create and not roles.areas(window.screen, "CREATE"):   # four views lay out their own create column
         create = yield from split(window, biggest_view(window.screen), "VERTICAL", px(CREATE_PX) + EDGE, "RIGHT")
         yield from make_role(window, create, "CREATE")
         for a in window.screen.areas:
             if a.type == "VIEW_3D":
                 dress_view(a)                              # its own strip hides: the column shows the buttons now
-    yield from _add_column(window, _width(window, "materials", MATERIALS_PX), "RIGHT", "MATERIALS", "MM_BAR")
+    yield from _add_column(window, _width(window, "materials", MATERIALS_PX), side, "MATERIALS", "MM_BAR")
 
 
 COLUMNS = {"MATERIALS": (add_materials, "MM_BAR"), "ASSETS": (add_assets, "AB_BAR")}
@@ -324,8 +374,9 @@ def view_top(window, area):
 def intact(screen):
     """The layout is all there (each strip once, a viewport, its timeline and editors): nothing to rebuild."""
     from . import layouts, nodetabs, uvtab
+    from . import footers
     spec = layouts.spec_of(screen)
-    if any(len(roles.areas(screen, r)) != 1 for r in CORE):
+    if any(len(roles.areas(screen, r)) != 1 for r in CORE if r != "OM_BAR") or not footers.bars_ok(screen):
         return False
     stacked, keys = bool(spec["editors"]), spec["editors"] == "KEYS"
     four = sum(a.type == "VIEW_3D" for a in screen.areas) > 1
@@ -343,9 +394,10 @@ def intact(screen):
     if old_timelines(screen):
         return False
     for main, (_add, bar) in COLUMNS.items():
-        if len(roles.areas(screen, main)) != len(roles.areas(screen, bar)) or len(roles.areas(screen, main)) > 1:
+        if len(roles.areas(screen, main)) > 1:
             return False
-    return True
+    from . import splitpage
+    return splitpage.intact(screen)
 
 
 # --- the parts a layout adds under and beside the viewport ----------------------------------------------------------
@@ -463,6 +515,8 @@ def renew_steps(window):
         yield from quadview.expand_steps(window, _persp(screen))
     yield from remove_stack(window)
     yield from add_stack(window, spec, "MATERIALS" in on, "ASSETS" in on)
+    from . import footers
+    yield from footers.fix_steps(window)                   # the managers' bottom strips to the style
     if not intact(screen):
         yield from steps(window, materials="MATERIALS" in on, assets="ASSETS" in on)
     if four:
@@ -520,10 +574,11 @@ def drifted(screen, sizes):
     def one(role):
         return next(iter(roles.areas(screen, role)), None)
     attr, palette = one("ATTRIBUTES"), one("PALETTE")
-    if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(PALETTE_PX)) > 6:
+    if abs(attr.width - px(sizes.get("managers", MANAGERS_PX))) > 8 or abs(palette.height - EDGE - px(palette_px())) > 6:
         return True
-    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES"))
-    if abs(attr.height / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
+    whole = sum(one(r).height for r in ("OBJECTS", "OM_HEAD", "OM_BAR", "ATTRIBUTES", "SPLIT") if one(r) is not None)
+    below = attr.height + (one("SPLIT").height if one("SPLIT") is not None else 0)   # a page split off under it
+    if abs(below / max(1, whole) - sizes.get("attributes", ATTRIBUTES)) > 0.02:
         return True
     return any(abs(a.height - px(TIMELINE_PX)) > 8 for a in roles.areas(screen, "TIMELINE"))
 
@@ -537,6 +592,13 @@ def switch_steps(window, name):
     from . import viewer
     yield from viewer.leave_steps(window)
     whole = intact(screen) and not drifted(screen, new["sizes"])
+    layouts.remember(ws, layouts.current(ws))             # the layout you leave keeps its arrangement
+    arr = layouts.arrangement_for(ws, name)
+    if arr is not None and arr != layouts.arrangement(ws):
+        before = layouts.arrangement(ws)
+        layouts.put_arrangement(ws, arr)                  # palettes, dock sides, tab groups, fixed sizes
+        if any(before.get(k) != arr.get(k) for k in layouts.REBUILD):
+            whole = False                                 # other areas: built again as the arrangement says
     layouts.set_current(ws, name)
     views = quadview.views(screen)
     if whole and len(views) > 1:                           # four views: back to the Perspective one
@@ -623,7 +685,7 @@ def steps(window, materials=False, assets=False, spec=None):
     yield from make_role(window, tabs, "DOC_TABS")
     managers = yield from split(window, biggest_view(screen), "VERTICAL", px(sizes.get("managers", MANAGERS_PX)) + EDGE, "RIGHT")
     yield from make_role(window, managers, "OBJECTS")
-    palette = yield from split(window, biggest_view(screen), "HORIZONTAL", px(PALETTE_PX) + EDGE, "TOP")
+    palette = yield from split(window, biggest_view(screen), "HORIZONTAL", px(palette_px()) + EDGE, "TOP")
     yield from make_role(window, palette, "PALETTE")
     # the create column is drawn in the viewport's own toolbar strip (bars.BLENDA4D_PT_view_tools), moved to the
     # viewport's right edge: the strip keeps its width when the window is resized; a separate area would stretch
@@ -642,7 +704,8 @@ def steps(window, materials=False, assets=False, spec=None):
     if len(objs) > 1:                                      # the split can hand back the other half
         yield from make_role(window, objs[0], "ATTRIBUTES")
     objs = sorted(roles.areas(screen, "OBJECTS"), key=lambda a: a.y)
-    if objs:                                               # the Object Manager's bottom strip: its Size slider
+    from . import footers
+    if objs and footers.apart():                           # the Object Manager's bottom strip: its Size slider (Classic)
         om_bar = yield from split(window, objs[-1], "HORIZONTAL", px(MM_BAR_PX) + EDGE, "BOTTOM")
         yield from make_role(window, om_bar, "OM_BAR")
         objs = sorted(roles.areas(screen, "OBJECTS") + roles.areas(screen, "OM_BAR"), key=lambda a: a.y)
@@ -654,6 +717,9 @@ def steps(window, materials=False, assets=False, spec=None):
         yield from make_role(window, head, "OM_HEAD")
         if len(roles.areas(screen, "OBJECTS")) == 2:       # the split handed back the other half
             yield from make_role(window, max(roles.areas(screen, "OBJECTS"), key=lambda a: a.y), "OM_HEAD")
+    from . import splitpage
+    yield from splitpage.add_steps(window)                 # a page split off under the Attribute Manager
+    yield from footers.fix_steps(window)                   # Modern: the managers' bottom strips are their headers
     # 3. the viewport and timeline lose Blender's own chrome; the toolbar strip moves to the viewport's right edge
     for a in screen.areas:
         if a.type == "VIEW_3D":
@@ -719,7 +785,15 @@ def dress_view(area):
 
 
 def toggle(window, name, on):
-    """Show or hide an optional column (Material Manager, Asset Browser): only that column changes."""
+    """Show or hide an optional column (Material Manager, Asset Browser): only that column changes. Shown, it leaves
+    the tab group it was in; closed, the tabs it held go home (tabs.py)."""
+    from . import floating, tabs
+    if on:
+        if name in floating.floating(window.workspace):   # floating: shown in the layout instead (its window closes)
+            floating.close(name)
+        tabs.remove(window, name)
+    else:
+        tabs.closed(window, name)
     run_steps(column_steps(window, name, on))
 
 

@@ -2,7 +2,7 @@
 """Blenda 4D: a motion-design layout, managers and workflows for Blender, built from Blender's own UI elements."""
 import bpy
 
-from . import settings, switch
+from . import settings, style, switch
 
 
 def _start():
@@ -35,7 +35,12 @@ def register():
     from . import keymap
     keymap.add_preset_path()
     settings.register()
+    style.register()
     switch.register()
+    from . import scenefile                               # read-only .c4d reader (clean-room, see scenefile/__init__.py)
+    scenefile.register()
+    from . import ui_scale_guard                          # asks before keeping a very large interface size
+    ui_scale_guard.register()
     try:                                                  # before Blender first draws its splash
         on = settings.get().mode
     except (KeyError, AttributeError):
@@ -49,10 +54,17 @@ def register():
 
 
 def unregister():
+    from . import build
+    build.stop_all()                                      # no layout step runs after the add-on has gone
     switch.splash(False)
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
+    from . import ui_scale_guard
+    ui_scale_guard.unregister()
+    from . import scenefile
+    scenefile.unregister()
     switch.unregister()
+    style.unregister()
     settings.unregister()
     from . import keymap
     keymap.remove_preset_path()

@@ -34,6 +34,7 @@ ROLE_FLAGS = {
     "PV_BOTTOM": ("show_properties_scene", "show_properties_bone"),
     "UV_BAR": ("show_properties_output", "show_properties_view_layer"),
 }
+FOOTED = ("OBJECTS", "MATERIALS", "ASSETS")
 _by_flags = {}
 
 
@@ -51,6 +52,16 @@ def _flags(space):
     return [p.identifier for p in space.bl_rna.properties if p.identifier.startswith("show_properties_")]
 
 
+def shows(area, name):
+    """Does this area show this manager (its own area, or as a tab of another manager: tabs.py)?"""
+    if area is None:
+        return False
+    if name in ("MATERIALS", "ASSETS", "VARIATIONS", "ATTRIBUTES", "LAYERS"):
+        from . import tabs
+        return tabs.shows(area, name)
+    return role(area) == name
+
+
 def role(area):
     if area is None or area.type != "PROPERTIES" or not len(area.spaces):
         return None                            # an area being changed can have no editor yet: never read it
@@ -60,9 +71,10 @@ def role(area):
     if not getattr(space, "show_properties_tool", True):
         return None
     if space.show_region_header:               # only Render Settings, shown in the viewport's place, keeps its header:
-        if getattr(space, "show_properties_render", False) and "RENDER" in ROLE_FLAGS:   # the viewport's tab row
-            return "RENDER" if _named(space) == "RENDER" else None
-        return None
+        name = _named(space)
+        if getattr(space, "show_properties_render", False) and "RENDER" in ROLE_FLAGS and name == "RENDER":
+            return "RENDER"                    # the viewport's tab row                   # and in Modern the managers whose bottom strip is their header (footers.py),
+        return name if name in FOOTED or name == "RENDER_QUEUE" else None   # and the Render Queue as a tab (tabs.py)
     return _named(space)
 
 

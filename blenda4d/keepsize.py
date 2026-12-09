@@ -18,7 +18,7 @@ import bpy
 from . import build, roles
 
 #          strip: (its height, the edge that moves): the one towards the panel that may grow
-STRIPS = (("DOC_TABS", build.DOC_TABS_PX, "BOTTOM"), ("PALETTE", build.PALETTE_PX, "BOTTOM"), ("VIEW_TABS", build.VIEW_TABS_PX, "BOTTOM"),
+STRIPS = (("DOC_TABS", build.DOC_TABS_PX, "BOTTOM"), ("PALETTE", None, "BOTTOM"), ("VIEW_TABS", build.VIEW_TABS_PX, "BOTTOM"),
           ("PV_TOP", None, "BOTTOM"), ("TIMELINE", build.TIMELINE_PX, "TOP"), ("PV_BOTTOM", None, "TOP"), ("TL_BAR", None, "BOTTOM"),
           ("OM_HEAD", build.OM_HEAD_PX, "BOTTOM"), ("OM_BAR", build.MM_BAR_PX, "TOP"), ("MM_BAR", build.MM_BAR_PX, "TOP"), ("AB_BAR", build.MM_BAR_PX, "TOP"), ("UV_BAR", build.UV_BAR_PX, "TOP"))
 #          column: (its width when fixed, the edge that moves), from the window's edges inwards
@@ -40,14 +40,24 @@ def _columns(screen):
         if a is None:
             return (2, 0)
         return (0, -a.x) if edge == "LEFT" else (1, a.x)
-    return sorted(COLUMNS, key=key)
+    from . import dock
+    flip = {"LEFT": "RIGHT", "RIGHT": "LEFT"}
+    cols = [(n, px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS   # docked on the other side,
+            if n not in dock.HOME or dock.side(screen, n) != "BOTTOM"]                    # or at the bottom: no column
+    return sorted(cols, key=key)
+
+
+def _held_strips(screen):
+    """STRIPS, and the managers docked at the bottom (dock.py), which keep their height as a strip does."""
+    from . import dock
+    return STRIPS + tuple((n, dock.HEIGHT, "TOP") for n in dock.HOME if dock.side(screen, n) == "BOTTOM")
 
 
 def _height(name, px):
     if px is not None:
         return px
     from . import timeline_edit, viewer
-    return {"PV_TOP": viewer.top_px(), "PV_BOTTOM": viewer.BOTTOM_PX, "TL_BAR": timeline_edit.BAR_PX}[name]
+    return {"PALETTE": build.palette_px(), "PV_TOP": viewer.top_px(), "PV_BOTTOM": viewer.BOTTOM_PX, "TL_BAR": timeline_edit.BAR_PX}[name]
 
 
 def _one(screen, name):
@@ -59,10 +69,43 @@ def _state(win):
 
 
 def _widths(win):
-    """The columns' widths from corner to corner, in unscaled pixels."""
+    """The columns' widths from corner to corner, in unscaled pixels, and ("h:" + name) the heights of the two managers
+    that share a column (one of them may keep its height: grip.py)."""
     s, c = build._scale(), Corners(win)
-    return {name: (c.size(a)[0] if c.ok else a.width + build.EDGE) / s for name, _px, _e in COLUMNS
-            if (a := _one(win.screen, name)) is not None}
+    out = {name: (c.size(a)[0] if c.ok else a.width + build.EDGE) / s for name, _px, _e in COLUMNS
+           if (a := _one(win.screen, name)) is not None}
+    for name in ("OBJECTS", "ATTRIBUTES"):
+        a = _one(win.screen, name)
+        if a is not None:
+            out["h:" + name] = (c.size(a)[1] if c.ok else a.height + build.EDGE) / s
+    return out
+
+
+def _held(name):
+    """Does this column keep its width (grip.py's Fixed Width; on unless turned off)?"""
+    from . import grip
+    return grip.width_fixed(None, grip.COLUMN.get(name, name))
+
+
+def _shared_height(screen, c, widths):
+    """The Object or Attribute Manager that keeps its height (grip.py's Fixed Height): the Size strip between them moves,
+    so the other one takes what the window gained or lost. True when something moved."""
+    from . import grip
+    name = grip.height_fixed()
+    a, bar = (_one(screen, name), _one(screen, "OM_BAR")) if name else (None, None)
+    objects = _one(screen, "OBJECTS")
+    if a is None or objects is None or not widths.get("h:" + name) or _one(screen, "ATTRIBUTES") is None:
+        return False
+    by = c.size(a)[1] - round(widths["h:" + name] * build._scale())
+    if not by:
+        return False
+    by = by if name == "OBJECTS" else -by              # the Object Manager is above the strip, the Attributes below
+    if bar is None:                                    # Modern: no strip, the two managers share one edge
+        c.move(objects, "BOTTOM", by)
+        return True
+    for edge in (("TOP", "BOTTOM") if by > 0 else ("BOTTOM", "TOP")):   # the leading line first: they never meet
+        c.move(bar, edge, by)
+    return True
 
 
 # --- the corners of the panels, as Blender keeps them -----------------------------------------------------------------------
@@ -191,7 +234,7 @@ class Corners:
 def _solve(win, c, widths):
     """Put every strip and column at its own size. True when something moved."""
     s, screen, moved, fixed = build._scale(), win.screen, False, set()
-    for name, px, edge in STRIPS:
+    for name, px, edge in _held_strips(screen):
         a = _one(screen, name)
         if a is None:
             continue
@@ -201,9 +244,11 @@ def _solve(win, c, widths):
         if by:
             c.move(a, edge, by if edge == "BOTTOM" else -by)
             moved = True
+    if _shared_height(screen, c, widths):
+        moved = True
     for name, px, edge in _columns(screen):
         a = _one(screen, name)
-        if a is None:
+        if a is None or (not px and name != "MODES" and not _held(name)):
             continue
         want = build.side_px() if name == "MODES" else build.px(px) + build.EDGE if px else round(widths.get(name, 0) * s)
         if not px and name != "MODES" and not widths.get(name):
@@ -248,13 +293,15 @@ def _move(win, area, edge, by):
 
 def _wrong(win, widths):
     s, screen = build._scale(), win.screen
-    for name, px, edge in STRIPS:
+    for name, px, edge in _held_strips(screen):
         a = _one(screen, name)
         if a is not None and abs(a.height - build.px(_height(name, px)) - 1) > 8:
             by = a.height - build.px(_height(name, px)) - 1
             yield a, edge, by if edge == "BOTTOM" else -by
     for name, px, edge in _columns(screen):
         a = _one(screen, name)
+        if a is not None and not px and name != "MODES" and not _held(name):
+            continue
         want = 0 if a is None else build.side_px() if name == "MODES" else build.px(px) if px else widths.get(name, 0) * s - build.EDGE
         if want > 0 and abs(a.width - want) > 8:
             by = a.width - want
@@ -360,10 +407,38 @@ def _strips(win):
             b.tag_redraw()
 
 
+_column = {}                 # window pointer -> {"x": the create column's left edge while it had its width, "asked": time}
+
+
+def _create_column(win):
+    """The create column as a panel of its own (beside the Material Manager, or with four views) keeps its width
+    (Joseph: it must act as C4D's). After either of its edges is dragged, the other one follows: the column moves with
+    the edge you dragged, and the Material Manager or the managers take the difference."""
+    a = _one(win.screen, "CREATE")
+    seen = _column.setdefault(win.as_pointer(), {"x": None, "asked": 0.0})
+    if a is None or _dragging(win):
+        return
+    by = a.width - build.px(build.CREATE_PX)
+    if abs(by) <= 4:
+        seen["x"] = a.x
+        return
+    if time.monotonic() - seen["asked"] < 0.3:             # Blender lays the panels out again first
+        return
+    seen["asked"] = time.monotonic()
+    left = seen["x"] is not None and seen["x"] != a.x      # its left edge was dragged: the right one follows
+    if left:
+        _move(win, a, "RIGHT", -by)
+    else:
+        _move(win, a, "LEFT", by)
+    for b in win.screen.areas:
+        b.tag_redraw()
+
+
 class BLENDA4D_OT_strip_edge(bpy.types.Operator):
-    """The create column's left edge, as in C4D: the column keeps its width and moves with the managers' edge, so the
+    """The create column's left edge: the column keeps its width and moves with the managers' edge, so the
     viewport on one side and the managers on the other give and take. Pressed anywhere else, the click goes on."""
     bl_idname = "blenda4d.strip_edge"
+    bl_description = "Drag to move the create column; it keeps its width while the viewport and the managers give and take"
     bl_label = "Move the Create Column"
     bl_options = {"INTERNAL"}
 
@@ -436,6 +511,9 @@ def _draw():
         if not _later:
             old["margin"] = _margin(win, Corners(win))
             old["widths"] = _widths(win)                   # nothing changed: the widths as they are now are the ones to keep
+            if _bar_squeezed(win) and not _dragging(win) and time.monotonic() - old.get("bar_asked", 0) > 1.0:
+                old["bar_asked"] = time.monotonic()        # the command bar's edge was dragged (or pushed): it goes back
+                _ask(win, "STEPS", old["widths"])
         return
     same = old is not None and old["state"][3] == now[3]
     old_until = {"until": time.monotonic() + LISTEN}
@@ -449,6 +527,13 @@ def _draw():
             _ask(win, "REFRESH", widths)
     elif any(True for _ in _wrong(win, widths)):
         _ask(win, "STEPS", widths)
+
+
+def _bar_squeezed(win):
+    """Is the command bar's strip off its height? Its buttons keep their size (fitzoom), so a lower strip would cut
+    them in half (Joseph: that must never happen)."""
+    a = _one(win.screen, "PALETTE")
+    return a is not None and abs(a.height - build.px(build.palette_px()) - 1) > 8
 
 
 def _ask(win, what, widths):
@@ -491,6 +576,7 @@ def _tick():
         for win in bpy.context.window_manager.windows:
             if not build.busy() and _ours(win):
                 _strips(win)
+                _create_column(win)
     except (AttributeError, ReferenceError):
         pass
     return 0.0
@@ -524,6 +610,42 @@ def _catch():
         pass
 
 
+EDGE_LINE = (0.27, 0.27, 0.27, 1.0)    # #454545: a subtle grey line, a shade above the panels' #252525
+_edge_handles = []           # (handle, region type)
+
+
+def _add_edge_line():
+    if not _edge_handles:
+        for rt in ("WINDOW", "HEADER"):
+            _edge_handles.append((bpy.types.SpaceProperties.draw_handler_add(_edge_line, (), rt, "POST_PIXEL"), rt))
+    return None
+
+
+def _edge_line():
+    """Modern: a subtle grey line down the managers' left edge, the edge between them and the create column, which
+    can be dragged (Joseph: it should show that it can be moved). Modern draws no other lines between panels."""
+    ctx = bpy.context
+    area, win, region = ctx.area, ctx.window, ctx.region
+    if area is None or win is None or region is None or win.screen is None or area.x < 8:
+        return
+    from . import style
+    if not style.is_modern():
+        return
+    om = _one(win.screen, "OBJECTS")
+    if om is None or area.x != om.x or region.x != area.x:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    x0 = 1                                                 # Blender's area border covers the first pixel
+    x1 = x0 + max(1, round(ctx.preferences.system.ui_scale))
+    h = region.height
+    sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    batch = batch_for_shader(sh, "TRIS", {"pos": [(x0, 0), (x1, 0), (x1, h), (x0, 0), (x1, h), (x0, h)]})
+    sh.bind()
+    sh.uniform_float("color", EDGE_LINE)
+    batch.draw(sh)
+
+
 @bpy.app.handlers.persistent
 def _loaded(*_args):
     _seen.clear()
@@ -539,6 +661,7 @@ def register():
         km = kc.keymaps.new(name="Screen Editing", space_type="EMPTY", region_type="WINDOW")
         _keymaps.append((km, km.keymap_items.new(BLENDA4D_OT_strip_edge.bl_idname, "LEFTMOUSE", "PRESS", head=True)))
     _handles.append(bpy.types.SpaceProperties.draw_handler_add(_draw, (), "WINDOW", "POST_PIXEL"))
+    bpy.app.timers.register(_add_edge_line, first_interval=0.0)   # after every module's handlers: over the title strips
     bpy.app.handlers.load_post.append(_loaded)
     if not bpy.app.background:
         bpy.app.handlers.depsgraph_update_post.append(_before)
@@ -559,6 +682,11 @@ def unregister():
         pass
     while _handles:
         bpy.types.SpaceProperties.draw_handler_remove(_handles.pop(), "WINDOW")
+    if bpy.app.timers.is_registered(_add_edge_line):
+        bpy.app.timers.unregister(_add_edge_line)
+    while _edge_handles:
+        h, rt = _edge_handles.pop()
+        bpy.types.SpaceProperties.draw_handler_remove(h, rt)
     if _loaded in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_loaded)
     if _before in bpy.app.handlers.depsgraph_update_post:

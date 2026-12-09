@@ -41,12 +41,14 @@ DEFORMERS = {
                {"b4d_def_strength": 100.0}),
     "displace": ("Displace", "MOD_DISPLACE", "EMPTY", "Push the object's points in and out with a noise pattern", {}),
     "wave": ("Wave", "MOD_WAVE", "EMPTY", "Ripple the object with a travelling wave", {}),
+    "splinewrap": ("Spline Wrap", "MOD_CURVE", "EMPTY", "Bend the object along a spline: particles, Tracer trails "
+                   "and polygon objects alike", {"b4d_def_strength": 100.0}),
 }
 from . import moclone_deform as _md  # noqa: E402  PolyFX and MoExtrude use this system too
 DEFORMERS.update(_md.KINDS)
 BOX_KINDS = ("bend", "bulge", "shear", "taper", "twist")
 FIT_KINDS = BOX_KINDS + ("lattice",)
-ORDER = ("Bend", "Bulge", "Shear", "Taper", "Twist", "Lattice", "Shrinkwrap", "Smooth", "Displace", "Wave")
+ORDER = ("Bend", "Bulge", "Shear", "Taper", "Twist", "Lattice", "Shrinkwrap", "Smooth", "Spline Wrap", "Displace", "Wave")
 
 # setting -> (default, how the field shows). Enum settings are whole numbers, shown through a menu property below.
 P = math.pi
@@ -86,9 +88,14 @@ SETTINGS = {
     "b4d_def_detail": (2.0, dict(min=0.0, max=15.0, description="How much finer detail is layered on the bumps")),
     "b4d_def_seed": (0, dict(description="Pick a different pattern")),
     "b4d_def_along": (0, None),
+    "b4d_def_axis": (0, None),
+    "b4d_def_fit": (1, None),
+    "b4d_def_offset": (0.0, dict(soft_min=-10000.0, soft_max=10000.0, precision=1, step=100,
+                                 description="Slide the object along the spline, in centimetres")),
 }
 KIND_SETTINGS = {k: sorted({path.split("[")[0] for _n, path in dn.VALUES.get(k, [])}) for k in DEFORMERS}
 KIND_SETTINGS["shrinkwrap"] = KIND_SETTINGS["shrinkwrap"] + ["b4d_def_target"]
+KIND_SETTINGS["splinewrap"] = KIND_SETTINGS["splinewrap"] + ["b4d_def_target"]
 KIND_SETTINGS["lattice"] = ["b4d_def_strength"]
 
 
@@ -138,9 +145,10 @@ def stamp(ob, kind, start=None):
                                   "toward the top (with Soft Ends, an S), and past 100 % it overshoots")
             if ob["b4d_def_curvature"] < 0.0:
                 ob["b4d_def_curvature"] = 0.0
-    if kind == "shrinkwrap":
+    if kind in ("shrinkwrap", "splinewrap"):
         try:
-            ob.id_properties_ui("b4d_def_target").update(id_type="OBJECT", description="The surface to wrap onto")
+            ob.id_properties_ui("b4d_def_target").update(id_type="OBJECT", description="The surface to wrap onto"
+                                                         if kind == "shrinkwrap" else "The spline to bend along")
         except (TypeError, KeyError):
             pass
     return added
@@ -162,6 +170,8 @@ def targets(deformer):
     out = []
 
     def walk(ob):
+        if ob.get("b4d_stop_def"):                # a Stop tag (more_tags.py): this object and what is under it
+            return
         if ob.type == "MESH" and not is_deformer(ob):
             out.append(ob)
         for c in ob.children:
@@ -251,10 +261,11 @@ def _ensure_tree(ob, kind, seen):
             dn.retarget(tree, ob)
         ob[TREE] = tree
     seen.add(tree.name)
-    if kind == "shrinkwrap":
+    if kind in ("shrinkwrap", "splinewrap"):
         n = dn.target_info(tree)
         t = ob.get("b4d_def_target")
-        t = t if isinstance(t, bpy.types.Object) and t.type == "MESH" and t != ob else None
+        t = t if isinstance(t, bpy.types.Object) and t != ob and \
+            t.type == ("MESH" if kind == "shrinkwrap" else t.type) and not is_deformer(t) else None
         if n is not None and n.inputs["Object"].default_value != t:
             n.inputs["Object"].default_value = t
     if kind in BOX_KINDS:
@@ -429,6 +440,8 @@ def _creator(kind):
 
 # --- menu settings (stored as whole numbers in the custom properties) -------------------------------------------
 MENU_TIPS = {"b4d_def_mode": "Where the deformer acts: inside its box, or beyond it too",
+             "b4d_def_axis": "The object's direction (in the deformer's own axes) that is laid along the spline",
+             "b4d_def_fit": "How the object's length maps onto the spline",
              "b4d_def_origin": "The point the deformer works from",
              "b4d_def_wrap_mode": "How the object is wrapped around the shape",
              "b4d_def_shape": "The shape the object is wrapped onto",
@@ -487,6 +500,14 @@ def _menus():
         "b4d_def_along": _menu("b4d_def_along", "Direction", (
             ("NORMAL", "Along Normals", "Points move straight out from the surface"),
             ("AXIS", "Along Deformer Z", "Points move along the deformer's Z"))),
+        "b4d_def_axis": _menu("b4d_def_axis", "Axis", (
+            ("+X", "+X", "The deformer's X runs along the spline"), ("-X", "-X", "The deformer's X runs back along it"),
+            ("+Y", "+Y", "The deformer's Y runs along the spline"), ("-Y", "-Y", "The deformer's Y runs back along it"),
+            ("+Z", "+Z", "The deformer's Z runs along the spline"), ("-Z", "-Z", "The deformer's Z runs back along it"))),
+        "b4d_def_fit": _menu("b4d_def_fit", "Mode", (
+            ("FIT", "Fit Spline", "The object's whole length is stretched or squeezed onto the whole spline"),
+            ("KEEP", "Keep Length", "Each centimetre along the axis, from the deformer's centre, is a centimetre along "
+                                    "the spline: particles flowing on keep flowing along it"))),
         "b4d_def_grid": bpy.props.FloatVectorProperty(
             name="Grid Size", size=3, get=_lattice_size_get, set=_lattice_size_set, precision=1, step=100,
             description="Size of the lattice cage in centimetres"),
@@ -639,8 +660,20 @@ def page_wave(col, ob):
     _not_reaching(col, ob)
 
 
+def page_splinewrap(col, ob):
+    _row(col, ob, "b4d_def_target", "Spline")
+    col.prop(ob, "b4d_def_axis", text="Axis")
+    col.prop(ob, "b4d_def_fit", text="Mode")
+    _row(col, ob, "b4d_def_strength", "Strength")
+    _row(col, ob, "b4d_def_offset", "Offset")
+    _row(col, ob, "b4d_def_angle", "Rotation")
+    if not isinstance(ob.get("b4d_def_target"), bpy.types.Object):
+        col.label(text="Pick the spline to bend along", icon="INFO")
+    _not_reaching(col, ob)
+
+
 PAGES = {**{k: page_box for k in BOX_KINDS}, "lattice": page_lattice, "shrinkwrap": page_shrinkwrap,
-         "smooth": page_smooth, "displace": page_displace, "wave": page_wave}
+         "smooth": page_smooth, "displace": page_displace, "wave": page_wave, "splinewrap": page_splinewrap}
 
 
 # --- registration -----------------------------------------------------------------------------------------------------

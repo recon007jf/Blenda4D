@@ -40,6 +40,30 @@ TIP_BG = (0.11, 0.11, 0.11, 0.97)
 TIP_BORDER = (0.30, 0.30, 0.30, 1.0)
 TIP_COLOR = (0.88, 0.88, 0.88, 1.0)
 
+BAND = 0               # px: the width of the dark column inside the strip (0: the whole strip). The rest is painted
+PANEL = BG             # in the panel colour, as the strip's own width is Blender's to set
+CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
+           "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL,
+           "EDGE": None, "GRIP": 0}
+GRIP = 0               # px: the gripper above the first button (Modern: palettes.py)
+EDGE = None            # the line down the column's left edge, which drags (Modern only)
+MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.py): 151515, darker than the panels
+          "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
+          "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.20, 0.22, 1.0),   # boxes, a steel-blue pill when pressed
+          "PRESSED": (0.286, 0.336, 0.394, 1.0),
+          "MARK": (0.53, 0.58, 0.66, 1.0), "RADIUS": 6,
+          # sizes measured on the mock-ups (MODERN_UI.md, drawn at 1.25x ours): a 32 px column of 30 px cells, 16 px
+          # icons, 6 px between groups
+          "CELL": 30, "SIDE": 1, "TOP": 4, "GAP": 6, "ICON": 0.68, "BAND": 32, "PANEL": (0.145, 0.145, 0.145, 1.0),
+          # a subtle grey line down the left edge: that edge drags the column and the managers with it
+          "EDGE": (0.36, 0.36, 0.39, 1.0), "GRIP": 10}
+
+
+def palette(modern):
+    """The colours the strips (this column, the tools column) are painted in, for the interface style."""
+    globals().update(MODERN if modern else CLASSIC)
+
+
 _state = {"hover": None, "pressed": None, "boxes": [], "region": None}
 _tip = {}
 _tex = {}
@@ -85,8 +109,49 @@ def _texture(path):
     return tex
 
 
+def _area_matrix(n_in, n_out):
+    """Weights that shrink n_in pixels to n_out by averaging the area each new pixel covers."""
+    import numpy as np
+    m = np.zeros((n_out, n_in), dtype=np.float32)
+    step = n_in / n_out
+    for i in range(n_out):
+        a, b = i * step, (i + 1) * step
+        for j in range(int(a), min(n_in, int(np.ceil(b)))):
+            m[i, j] = min(b, j + 1) - max(a, j)
+    return m / step
+
+
+def _sized_texture(path, px):
+    """A Modern set picture shrunk to exactly px pixels by area averaging (alpha-weighted), so it stays smooth: the
+    GPU's own sampling of a 128 px picture drawn at 20 px skips pixels and looks jagged."""
+    key = (path, px)
+    tex = _tex.get(key)
+    if tex is None and os.path.exists(path):
+        import numpy as np
+        img = bpy.data.images.load(path, check_existing=False)
+        w, h = img.size
+        a = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(a)
+        bpy.data.images.remove(img)
+        a = a.reshape(h, w, 4)
+        al = a[..., 3]
+        my, mx = _area_matrix(h, px), _area_matrix(w, px)
+        alpha = my @ al @ mx.T
+        rgb = np.stack([my @ (a[..., c] * al) @ mx.T for c in range(3)], axis=-1)
+        rgb = np.where(alpha[..., None] > 1e-6, rgb / np.maximum(alpha[..., None], 1e-6), 0.0)
+        out = np.concatenate([rgb, alpha[..., None]], axis=-1).astype(np.float32)
+        tex = _tex[key] = gpu.types.GPUTexture((px, px), format="RGBA32F",
+                                               data=gpu.types.Buffer("FLOAT", px * px * 4, out.ravel().tolist()))
+    return tex
+
+
 def _icon(path, x, y, size, alpha=1.0):
-    tex = _texture(path)
+    from . import style
+    if os.path.dirname(path) == style.SET:            # Modern's set: drawn at whole pixels, shrunk smoothly
+        x, y, size = round(x), round(y), max(8, int(round(size)))
+        tex = _sized_texture(path, size)
+    else:
+        tex = _texture(path)
     if tex is None:
         return
     sh = gpu.shader.from_builtin("IMAGE_COLOR")
@@ -110,6 +175,15 @@ def _icon_path(name, icon, members):
 
 
 def _items():
+    """The column's buttons (None: a gap), as you arranged them (palettes.py)."""
+    from . import catalog, palettes
+    items = _default_items()
+    ident = lambda it: it["group"]
+    palettes.note_defaults("CREATE", items, ident)
+    return palettes.arrange(bpy.context.window, "CREATE", items, ident, extra=catalog.create_item)
+
+
+def _default_items():
     out = []
     for g in bars.CREATE_GROUPS:
         if g is None:
@@ -117,7 +191,9 @@ def _items():
             continue
         name, members = g
         label, icon, op, props = members[min(bars._head.get(name, 0), len(members) - 1)]
-        out.append({"group": name, "label": label, "op": op, "members": members, "path": _icon_path(name, icon, members)})
+        from . import icon_map, style
+        path = style.pic_path(icon_map.for_entry(label, props)) or _icon_path(name, icon, members)   # Modern's set first
+        out.append({"group": name, "label": label, "op": op, "members": members, "path": path})
     return out
 
 
@@ -127,13 +203,14 @@ def _layout(region):
     items = _items()
     n = sum(1 for it in items if it)
     gaps = sum(1 for it in items if it is None)
-    cell = min(CELL * s, region.width - 2 * SIDE * s)    # as big as the tools column's, at every scale; when the
-    total = n * cell + gaps * GAP * s + 2 * TOP * s       # strip is shorter it scrolls, as that column does
+    band = min(region.width, BAND * s) if BAND else region.width
+    cell = min(CELL * s, band - 2 * SIDE * s)             # as big as the tools column's, at every scale; when the
+    total = n * cell + gaps * GAP * s + 2 * TOP * s + GRIP * s   # strip is shorter it scrolls, as that column does
     high = region.height - _inset()
     _state["max_scroll"] = max(0.0, total - high)
     _state["scroll"] = min(max(_state.get("scroll", 0.0), 0.0), _state["max_scroll"])
-    x0 = (region.width - cell) / 2
-    y = high - TOP * s + _state["scroll"]
+    x0 = (band - cell) / 2
+    y = high - TOP * s - GRIP * s + _state["scroll"]     # the gripper heads the column
     boxes = []
     for it in items:
         if it is None:
@@ -155,10 +232,14 @@ def _strip_region(context):
 def _inset():
     """Its own area starts level with the viewport's header, the strip below it: the cells stay where they are."""
     ctx = bpy.context
-    if ctx.region is None or ctx.region.type != "WINDOW" or roles.role(ctx.area) != "CREATE":
+    return _inset_of(ctx.area, ctx.region)
+
+
+def _inset_of(area, region):
+    if region is None or area is None or region.type != "WINDOW" or roles.role(area) != "CREATE":
         return 0
     from . import build
-    return build.view_top(ctx.window, ctx.area)
+    return build.view_top(bpy.context.window, area)
 
 
 def _shows(area):
@@ -173,7 +254,10 @@ def _draw():
     s = context.preferences.system.ui_scale
     boxes = _layout(region)
     _state["boxes"], _state["region"] = boxes, region.as_pointer()
-    _rect(0, 0, region.width, region.height, BG)
+    band = min(region.width, BAND * s) if BAND else region.width
+    _rect(0, 0, band, region.height, BG)                  # the column, against the viewport
+    if band < region.width:
+        _rect(band, 0, region.width, region.height, PANEL)
     runs = []
     for b in boxes:                                       # touching cells share one rounded button
         if runs and abs(runs[-1][-1][1] - b[3]) < 0.5:
@@ -201,7 +285,32 @@ def _draw():
             batch.draw(sh)
             gpu.state.blend_set("NONE")
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
-        _rect(0, region.height - _inset(), region.width, region.height, BG)
+        _rect(0, region.height - _inset(), band, region.height, BG)
+    if _state.get("max_scroll", 0) > 1:                   # more buttons above or below: an arrow says so, as in
+        mid, aw = band / 2, 7 * s                         # the tools column
+        sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+        top = region.height - _inset()
+
+        def tri(pts):
+            gpu.state.blend_set("ALPHA")
+            sh.bind()
+            sh.uniform_float("color", MARK)
+            batch_for_shader(sh, "TRIS", {"pos": pts}).draw(sh)
+            gpu.state.blend_set("NONE")
+        if _state["scroll"] > 1:
+            _rect(0, top - 11 * s, band, top, BG)
+            tri([(mid - aw, top - 9 * s), (mid + aw, top - 9 * s), (mid, top - 3 * s)])
+        if _state["scroll"] < _state["max_scroll"] - 1:
+            _rect(0, 0, band, 11 * s, BG)
+            tri([(mid - aw, 9 * s), (mid + aw, 9 * s), (mid, 3 * s)])
+    if GRIP:
+        from . import palettes
+        y1 = region.height - _inset() - TOP * s + _state["scroll"]
+        _rect(0, y1 - GRIP * s, band, min(region.height - _inset(), y1 + TOP * s), BG)
+        on = palettes.editing("CREATE") or _state.get("grip_hover")
+        palettes.draw_grip(0, y1 - GRIP * s, band, y1, palettes.LINE if on else (0.45, 0.45, 0.45, 1.0))
+    if EDGE:
+        _rect(0, 0, max(1.0, round(s)), region.height, EDGE)
 
 
 def _hit(region, x, y):
@@ -277,8 +386,15 @@ class BLENDA4D_OT_strip_hover(bpy.types.Operator):
 
     def invoke(self, context, event):
         i, box = (None, None)
+        from . import palettes
+        if palettes.editing():
+            return {"PASS_THROUGH"}
         if switch.is_on() and _strip_region(context):
             i, box = _hit(context.region, event.mouse_region_x, event.mouse_region_y)
+            g = GRIP > 0 and palettes.grip_hit(context.window, "CREATE", event.mouse_x, event.mouse_y)
+            if g != bool(_state.get("grip_hover")):
+                _state["grip_hover"] = g
+                _redraw(context)
         if i != _state["hover"]:
             _state["hover"] = i
             _tip_set(context, box)
@@ -295,6 +411,12 @@ class BLENDA4D_OT_strip_click(bpy.types.Operator):
     def invoke(self, context, event):
         if not switch.is_on() or not _strip_region(context):
             return {"PASS_THROUGH"}
+        from . import palettes
+        if palettes.editing():
+            return {"PASS_THROUGH"}
+        if GRIP and palettes.grip_hit(context.window, "CREATE", event.mouse_x, event.mouse_y):
+            bpy.ops.blenda4d.palette_menu("INVOKE_DEFAULT", palette="CREATE")
+            return {"FINISHED"}
         self.index, self.box = _hit(context.region, event.mouse_region_x, event.mouse_region_y)
         if self.box is None:
             return {"FINISHED"}                           # a click between cells does nothing
@@ -342,7 +464,12 @@ class BLENDA4D_OT_strip_click(bpy.types.Operator):
         if it["op"] is None:
             self.report({"INFO"}, it["label"] + ": not available yet")
             return {"CANCELLED"}
-        bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=it["group"])
+        from . import catalog
+        g, n = catalog.split(it["group"])
+        if n is None:
+            bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=g)
+        else:                                             # one object of a group, a button of its own
+            bpy.ops.blenda4d.create("INVOKE_DEFAULT", group=g, index=n, single=True)
         return {"FINISHED"}
 
     def _menu(self, context, it):

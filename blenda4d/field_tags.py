@@ -15,6 +15,8 @@ clones the effectors and the clone bodies use. Field Driver sets one setting of 
 the object, between Minimum and Maximum."""
 import bpy
 
+from . import icon_map as _icon_map, style as _style
+
 from . import gen_caps as gc
 from . import kinds
 from .primitives import _math
@@ -73,8 +75,10 @@ def add(context, ob, key):
     t = ob.b4d_ftags.add()
     t.kind = key
     t.name = SPECS[key][1]
-    if key == "VERTEX_MAP" and t.name not in ob.vertex_groups:
-        ob.vertex_groups.new(name=t.name)
+    t["_was"] = t.name
+    if key in ("VERTEX_MAP", "VERTEX_COLOR"):            # the group or colour attribute it paints into, ready at once
+        from . import tag_paint
+        tag_paint.target(ob, key, t)
     if key == "FIELD_DRIVER":
         t.use_fields = True
     _touch(ob)
@@ -87,6 +91,11 @@ def remove(context, ob, key):
         return
     if key == "VERTEX_MAP" and t.name in ob.vertex_groups:
         ob.vertex_groups.remove(ob.vertex_groups[t.name])
+    if key == "VERTEX_COLOR" and ob.type == "MESH" and ob.data.color_attributes.get(t.name) is not None:
+        ob.data.color_attributes.remove(ob.data.color_attributes[t.name])
+    if context.mode in ("PAINT_WEIGHT", "PAINT_VERTEX") and context.view_layer.objects.active == ob:
+        from . import tag_paint
+        tag_paint._mode_set(context, "OBJECT")            # nothing left to paint into
     ob.b4d_ftags.remove(i)
     _touch(ob)
 
@@ -161,7 +170,8 @@ def _build(ob):
     name = f"Blenda Field Tags [{ob.name}]"
     old = bpy.data.node_groups.get(name)
     if old is not None:
-        bpy.data.node_groups.remove(old)
+        from .node_arrange import park
+        park(old)                                     # freed after this update, never inside it (node_arrange.park)
     tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
     tree.is_modifier = True
     tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
@@ -302,7 +312,7 @@ def page(col, ob, key):
             c.prop(t, "transfer", text="Transfer")
         else:
             c.prop(t, "use_fields", text="Use Fields")
-    if key == "VERTEX_COLOR":
+    if key == "VERTEX_COLOR" and using(t):             # the colour the fields give; painting has its own
         c.prop(t, "color", text="Color")
     if key in DOMAIN or key == "MG_SEL":
         c.prop(t, "threshold", text="Threshold")
@@ -311,8 +321,10 @@ def page(col, ob, key):
         if t.target == "CUSTOM":
             c.prop(t, "custom_path", text="Setting")
         c.prop(t, "minimum", text="Minimum"); c.prop(t, "maximum", text="Maximum")
-    if key == "VERTEX_MAP" and not using(t):
-        c.label(text="Paint it in Weight Paint, or set Transfer to Fields", icon="INFO")
+    if key in ("VERTEX_MAP", "VERTEX_COLOR") and not using(t):
+        from . import tag_paint
+        c.separator()
+        tag_paint.draw(c, ob, key)
     if using(t):
         c.separator()
         c.label(text="Fields")
@@ -336,7 +348,7 @@ def _field_list(col, ob, i, t):
             left.label(text="(gone)", icon="ERROR")
         else:
             left.prop(it, "on", text="")
-            op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False, **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "fields"))
+            op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False, **_style.pic_kw(_icon_map.KIND.get(it.obj.get("b4d_type")), **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "fields")))
             op.name = it.obj.name
             row.prop(it, "opacity", text="")
         r = row.operator("blenda4d.ftag_field_remove", text="", icon="X", emboss=False)
@@ -403,6 +415,20 @@ def _changed(self, context):
         _touch(ob)
 
 
+def _renamed(self, context):
+    """A Vertex Map's group and a Vertex Color's attribute keep the tag's name, so what was painted stays with it."""
+    ob, old = self.id_data, self.get("_was")
+    if isinstance(ob, bpy.types.Object) and ob.type == "MESH" and old and old != self.name:
+        if self.kind == "VERTEX_MAP" and old in ob.vertex_groups and self.name not in ob.vertex_groups:
+            ob.vertex_groups[old].name = self.name
+        elif self.kind == "VERTEX_COLOR":
+            at = ob.data.color_attributes.get(old)
+            if at is not None and ob.data.attributes.get(self.name) is None:
+                at.name = self.name
+    self["_was"] = self.name
+    _changed(self, context)
+
+
 def _live(self, context):
     ob = self.id_data
     if isinstance(ob, bpy.types.Object):
@@ -418,7 +444,7 @@ class B4DTagField(bpy.types.PropertyGroup):
 
 class B4DFieldTag(bpy.types.PropertyGroup):
     kind: bpy.props.StringProperty()
-    name: bpy.props.StringProperty(name="Name", default="Tag", update=_changed, description="The name materials and other tools find it by")
+    name: bpy.props.StringProperty(name="Name", default="Tag", update=_renamed, description="The name materials and other tools find it by")
     transfer: bpy.props.EnumProperty(name="Transfer", items=TRANSFER, default="OFF", update=_changed)
     use_fields: bpy.props.BoolProperty(name="Use Fields", default=False, update=_changed, description="The fields in the list set the values")
     fields: bpy.props.CollectionProperty(type=B4DTagField)
@@ -435,9 +461,10 @@ classes = (B4DTagField, B4DFieldTag, BLENDA4D_OT_ftag_field_remove)
 
 
 def register():
-    from . import managers, om_menu, tag_pages
+    from . import managers, om_menu, tag_pages, tag_paint
     for c in classes:
         bpy.utils.register_class(c)
+    tag_paint.register()
     bpy.types.Object.b4d_ftags = bpy.props.CollectionProperty(type=B4DFieldTag)
     for key, sp in SPECS.items():
         om_menu.TAGS[key] = sp[:4]
@@ -466,5 +493,7 @@ def unregister():
         tag_pages.EXTRA_PAGES.pop(key, None)
     if hasattr(bpy.types.Object, "b4d_ftags"):
         del bpy.types.Object.b4d_ftags
+    from . import tag_paint
+    tag_paint.unregister()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

@@ -10,12 +10,18 @@ import bpy
 SCALE = 0.01
 
 
+def swap(v):
+    """Blender's (x, y, z) as Blenda shows it, Y up, with no change of units; it is its own inverse, so it also turns
+    shown values back into Blender's. Every X/Y/Z row in Blenda goes through this, so all of them agree."""
+    return (v[0], v[2], v[1])
+
+
 def to_shown(v):
-    return (v[0] / SCALE, v[2] / SCALE, v[1] / SCALE)
+    return tuple(c / SCALE for c in swap(v))
 
 
 def from_shown(v):
-    return (v[0] * SCALE, v[2] * SCALE, v[1] * SCALE)
+    return tuple(c * SCALE for c in swap(v))
 
 
 def _get_pos(self):
@@ -27,21 +33,19 @@ def _set_pos(self, value):
 
 
 def _get_rot(self):
-    e = self.rotation_euler
-    return (math.degrees(e.x), math.degrees(e.z), math.degrees(e.y))
+    return tuple(math.degrees(c) for c in swap(self.rotation_euler))
 
 
 def _set_rot(self, value):
-    self.rotation_euler = (math.radians(value[0]), math.radians(value[2]), math.radians(value[1]))
+    self.rotation_euler = tuple(math.radians(c) for c in swap(value))
 
 
 def _get_scale(self):
-    s = self.scale
-    return (s[0], s[2], s[1])
+    return swap(self.scale)
 
 
 def _set_scale(self, value):
-    self.scale = (value[0], value[2], value[1])
+    self.scale = swap(value)
 
 
 def _get_size(self):

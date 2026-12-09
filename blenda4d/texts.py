@@ -44,6 +44,16 @@ def _row(col, owner, attr, label, **kw):
     r = col.row(align=True)
     r.use_property_split = False
     r.use_property_decorate = False
+    from . import keyrows                             # a keyable setting: [diamond] name | value (keyrows.py)
+
+    def _field(lay, _i):
+        lay = lay.row(align=True)
+        if kw.get("expand"):
+            lay.prop(owner, attr, **kw)
+        else:
+            lay.prop(owner, attr, text="", **kw)
+    if keyrows.animatable(owner, attr) and keyrows.row(r, owner, attr, {"text": label}, field=_field):
+        return r
     sp = r.split(factor=LABEL_SPLIT, align=True)
     lab = sp.row()
     lab.alignment = "RIGHT"
@@ -131,7 +141,7 @@ def register():
                                            set=_height_set, description="Height of the letters (Blender: Size)")
     O = bpy.types.Object
     O.b4d_spline_interp = bpy.props.EnumProperty(name="Interpolation", update=_spline_changed, default="ADAPTIVE",
-        description="How many points the letters' outlines get inside an Extrude (C4D Spline Interpolation)",
+        description="How many points the letters' outlines get inside an Extrude",
         items=[("NONE", "None", "The corner points only", 0), ("NATURAL", "Natural", "Blender's own steps", 1),
                ("UNIFORM", "Uniform", "Points spread evenly along each outline: smooth under a Bend deformer", 2),
                ("ADAPTIVE", "Adaptive", "More points where the outline bends", 3),

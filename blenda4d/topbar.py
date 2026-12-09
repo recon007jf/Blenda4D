@@ -454,6 +454,67 @@ class BLENDA4D_MT_tb_render_view(bpy.types.Menu):
         self.layout.prop(context.scene.render, "use_border", text="Use Render Region")
 
 
+class BLENDA4D_OT_tb_renderer(bpy.types.Operator):
+    bl_idname = "blenda4d.tb_renderer"
+    bl_label = "Renderer"
+    bl_description = "Make this the renderer for the scene"
+    bl_options = {"UNDO"}
+    engine: bpy.props.StringProperty()
+
+    def execute(self, context):
+        try:
+            context.scene.render.engine = self.engine
+        except TypeError as ex:
+            self.report({"ERROR"}, str(ex))
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+TIP_RENDERER = "Switch the renderer (EEVEE, Cycles, RenderMan...) without opening Render Settings"
+
+
+def engines():
+    """(identifier, name) of every renderer: Blender's own, then each add-on's (the RNA list leaves those out)."""
+    out = {}
+    for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items:
+        out[item.identifier] = {"BLENDER_EEVEE": "EEVEE", "BLENDER_EEVEE_NEXT": "EEVEE",
+                                "BLENDER_WORKBENCH": "Workbench"}.get(item.identifier, item.name)
+    out.setdefault("BLENDER_WORKBENCH", "Workbench")   # a built-in that RNA's static list leaves out too
+    todo = list(bpy.types.RenderEngine.__subclasses__())
+    while todo:
+        c = todo.pop(0)
+        todo += c.__subclasses__()
+        idn = getattr(c, "bl_idname", "")
+        if idn and idn not in out:
+            out[idn] = getattr(c, "bl_label", idn) or idn
+    return list(out.items())
+
+
+class BLENDA4D_MT_tb_renderer(bpy.types.Menu):
+    bl_idname = "BLENDA4D_MT_tb_renderer"
+    bl_label = "Renderer"
+    bl_description = TIP_RENDERER
+
+    def draw(self, context):
+        layout = self.layout
+        cur = context.scene.render.engine
+        for idn, name in engines():
+            layout.operator("blenda4d.tb_renderer", text=name,
+                            icon="CHECKBOX_HLT" if idn == cur else "CHECKBOX_DEHLT").engine = idn
+        layout.separator()
+        layout.operator("blenda4d.render_settings", text="Render Settings...")
+
+
+class BLENDA4D_OT_tb_renderer_menu(bpy.types.Operator):
+    bl_idname = "blenda4d.tb_renderer_menu"
+    bl_label = "Renderer"
+    bl_description = TIP_RENDERER
+
+    def execute(self, context):
+        bpy.ops.wm.call_menu(name=BLENDA4D_MT_tb_renderer.bl_idname)
+        return {"FINISHED"}
+
+
 # --- 8 Render to Render Viewer --------------------------------------------------------------------------------------
 class BLENDA4D_OT_tb_later(bpy.types.Operator):
     bl_idname = "blenda4d.tb_later"
@@ -482,8 +543,14 @@ class BLENDA4D_MT_tb_render(bpy.types.Menu):
 
 
 # --- drawing (called by bars.BLENDA4D_PT_palette) ---------------------------------------------------------------------
-def _hold(row, op, menu, icon, depress=False, **props):
-    o = row.operator_menu_hold(op, text="", icon=icon, menu=menu, depress=depress)
+def _pic(key, icon):
+    """Modern's picture for command bar button `key` (icon_map.COMMAND), else Blender's icon."""
+    from . import icon_map, style
+    return style.pic_kw(icon_map.COMMAND.get(key), icon=icon)
+
+
+def _hold(row, op, menu, icon, depress=False, pic=None, **props):
+    o = row.operator_menu_hold(op, text="", menu=menu, depress=depress, **_pic(pic, icon))
     for k, v in props.items():
         setattr(o, k, v)
     return o
@@ -494,23 +561,26 @@ def groups(context):
     ts = context.tool_settings
     _a, _r, sp = main_view(context)
     return [
-        [(1, lambda g: g.operator("blenda4d.tb_axis", text="", icon="EMPTY_ARROWS", depress=ts.use_transform_data_origin))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_snap", "BLENDA4D_MT_tb_snap", "SNAP_ON" if ts.use_snap else "SNAP_OFF", depress=ts.use_snap))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_workplane", "BLENDA4D_MT_tb_workplane", "GRID", depress=_state["workplane"] is not None))],
-        [(1, lambda g: g.operator("blenda4d.tb_soft", text="", icon="PROP_ON", depress=getattr(ts, _soft_attr(context))))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_symmetry", "BLENDA4D_MT_tb_symmetry", "MOD_MIRROR", depress=symmetry_on(context), axis="X"))],
-        [(1, lambda g: _hold(g, "blenda4d.tb_solo", "BLENDA4D_MT_tb_solo", "SELECT_INTERSECT", depress=solo_on(context)))],
+        [(1, lambda g: g.operator("blenda4d.tb_axis", text="", **_pic("axis", "EMPTY_ARROWS"), depress=ts.use_transform_data_origin))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_snap", "BLENDA4D_MT_tb_snap", "SNAP_ON" if ts.use_snap else "SNAP_OFF", depress=ts.use_snap, pic="snap"))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_workplane", "BLENDA4D_MT_tb_workplane", "GRID", depress=_state["workplane"] is not None, pic="workplane"))],
+        [(1, lambda g: g.operator("blenda4d.tb_soft", text="", **_pic("soft", "PROP_ON"), depress=getattr(ts, _soft_attr(context))))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_symmetry", "BLENDA4D_MT_tb_symmetry", "MOD_MIRROR", depress=symmetry_on(context), pic="symmetry", axis="X"))],
+        [(1, lambda g: _hold(g, "blenda4d.tb_solo", "BLENDA4D_MT_tb_solo", "SELECT_INTERSECT", depress=solo_on(context), pic="solo"))],
         [(1, lambda g: _hold(g, "blenda4d.tb_render_view", "BLENDA4D_MT_tb_render_view", "SHADING_RENDERED",
-                             depress=bool(sp and sp.shading.type == "RENDERED"))),
-         (1, lambda g: _hold(g, "blenda4d.render", "BLENDA4D_MT_tb_render", "RENDER_STILL")),
-         (1, lambda g: g.operator("blenda4d.render_settings", text="", icon="SCENE"))],
+                             depress=bool(sp and sp.shading.type == "RENDERED"), pic="render_view")),
+         (1, lambda g: _hold(g, "blenda4d.render", "BLENDA4D_MT_tb_render", "RENDER_STILL", pic="render")),
+         (1, lambda g: g.operator("blenda4d.render_settings", text="", **_pic("render_settings", "SCENE")))],
+        # a pull-down, not a pop-up at the mouse: it stays open until a renderer is picked or a click lands elsewhere
+        [(1, lambda g: g.menu("BLENDA4D_MT_tb_renderer", text="", **_pic("renderer", "RESTRICT_RENDER_OFF")))],
     ]
 
 
 classes = (BLENDA4D_OT_tb_axis, BLENDA4D_OT_tb_snap, BLENDA4D_OT_tb_snap_to, BLENDA4D_MT_tb_snap, BLENDA4D_OT_tb_workplane,
            BLENDA4D_OT_tb_workplane_set, BLENDA4D_MT_tb_workplane, BLENDA4D_OT_tb_soft, BLENDA4D_OT_tb_symmetry,
            BLENDA4D_MT_tb_symmetry, BLENDA4D_OT_tb_solo, BLENDA4D_MT_tb_solo, BLENDA4D_OT_tb_render_view,
-           BLENDA4D_MT_tb_render_view, BLENDA4D_OT_tb_later, BLENDA4D_MT_tb_render)
+           BLENDA4D_MT_tb_render_view, BLENDA4D_OT_tb_later, BLENDA4D_MT_tb_render,
+           BLENDA4D_OT_tb_renderer, BLENDA4D_MT_tb_renderer, BLENDA4D_OT_tb_renderer_menu)
 _registered = [False]
 
 

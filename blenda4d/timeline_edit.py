@@ -47,6 +47,22 @@ def mode(workspace):
 
 def set_mode(workspace, value):
     workspace["b4d_tl_mode"] = value
+    _focus.clear()                                       # a list cut down by Show F-Curve: whole again
+    A.redraw()
+
+
+# Show Track / Show F-Curve from a key row's menu (keyrows.py): the list cut down to these tracks (F-Curves only), and the
+# view fitted to their keys the next time the Timeline draws (it may only just be opening).
+_focus = set()               # track row keys the F-Curve list is cut down to
+_pending = []                # [(mode, {track keys})] to fit the view to
+
+
+def focus(mode_, rows, only=False):
+    """Fit the view to these track rows' keys at the next drawing in `mode_`; `only`: the list shows just them."""
+    _pending[:] = [(mode_, set(rows))]
+    _focus.clear()
+    if only:
+        _focus.update(rows)
     A.redraw()
 
 
@@ -137,6 +153,10 @@ def tree(context):
                     continue
             for fc, name, _f in sorted(items, key=lambda t: t[0].array_index) if items[0][2] in FOLDERS.values() else items:
                 rows.append((f"t:{ob.name}:{track_key(fc)}", 3 if items[0][2] else 2, "track", name, [fc], ob, axis_of(fc)))
+    if _focus and mode(context.workspace) == "CURVES":   # Show F-Curve: its objects and tracks only
+        keep = {r[5].name for r in rows if r[0] in _focus and r[5] is not None}
+        rows = [(r[0], 1 if r[2] == "object" else 2, *r[2:]) for r in rows
+                if r[0] in _focus or (r[2] == "object" and r[3] in keep)]
     return rows
 
 
@@ -235,6 +255,19 @@ def _draw():
         a, b = A.view_range(context.scene)
         pad = max(2, (b - a) * 0.04)
         st["view"] = (a - pad, b + pad, 0.0, 1.0)
+    if _pending and _pending[0][0] == mode(context.workspace):
+        rows = _pending[0][1]
+        _pending.clear()
+        among = [fc for r in g["rows"] if r[0] in rows for fc in r[4]]
+        if among and curves_mode:
+            st["view"] = frame_view(context, g, among)
+        elif among:
+            span = _keys_range(among)
+            if span:
+                a, b = span if span[1] - span[0] >= 1 else (span[0] - 5, span[1] + 5)
+                pad = max(1.0, (b - a) * 0.04)
+                st["view"] = (a - pad, b + pad, 0.0, 1.0)
+        st["scroll"] = 0.0
     st["scroll"] = min(max(0.0, st["scroll"]), _most_scroll(g))
     g["view"], g["scroll"] = st["view"], st["scroll"]
     st["geom"] = g
@@ -442,8 +475,8 @@ def _draw_ruler(context, g, curves_mode):
     x = to_x(g, sc.frame_current)
     if lw <= x <= g["W"]:
         w = A.text_width(str(sc.frame_current), 10 * s) + 8 * s
-        A.rect(x - 0.7 * s, g["y0"], x + 0.7 * s, ty, A.NOW)
-        A.rect(x - w / 2, ty - 5 * s, x + w / 2, ty + 12 * s, A.NOW)
+        A.rect(x - 0.7 * s, g["y0"], x + 0.7 * s, ty, A.now())
+        A.rect(x - w / 2, ty - 5 * s, x + w / 2, ty + 12 * s, A.now())
         A.text(x, ty, str(sc.frame_current), (1, 1, 1, 1), 10 * s, "CENTER")
 
 

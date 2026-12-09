@@ -211,8 +211,8 @@ def draw_subject(layout, context, ob):
         return False
     t = om_menu.TAGS[key]
     from . import icons as _icons
-    own = _icons.icon(key.lower(), "om")
-    layout.label(text=f"{t[1]} Tag [{tob.name}]", **({"icon_value": own} if own else {"icon": om_menu.icon(t[2])}))
+    own = _icons.icon(key.lower(), "om") or om_menu.tag_icon(key)
+    layout.label(text=f"{t[1]} Tag [{tob.name}]", **({"icon_value": own} if isinstance(own, int) else {"icon": own}))
     layout.label(text="Tag Properties")
     col = layout.column()
     col.use_property_split = True

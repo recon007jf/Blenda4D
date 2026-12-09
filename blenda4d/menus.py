@@ -15,6 +15,11 @@ def item(label, op=None, icon="NONE", **props):
     return (label, op, props, icon)
 
 
+def pref_toggle(label, attr):
+    """A menu row that switches one of Blenda's own preferences (settings.py) on or off, with its tick."""
+    return ("pref", label, attr, "NONE")
+
+
 def sub(label, idname, icon="NONE"):
     return ("menu", label, idname, icon)
 
@@ -66,6 +71,19 @@ def menu_icon(name, model_tool=False):
     return _menu_icons[key]
 
 
+class _CreateOps:
+    """The menu entries that make an object: only these take Modern's object pictures (icon_map.py), so a "Circle"
+    in a selection menu never shows the Circle spline."""
+    OPS = {"blenda4d.add_kind", "blenda4d.add_primitive", "object.empty_add", "object.text_add", "object.camera_add",
+           "object.light_add"}
+
+    def __contains__(self, op):
+        return op in self.OPS or (op or "").startswith("curve.primitive_")
+
+
+_CREATE_OPS = _CreateOps()
+
+
 def draw_items(layout, items):
     for it in items:
         if it == SEP:
@@ -74,7 +92,16 @@ def draw_items(layout, items):
         if it[0] == "menu":
             layout.menu(it[2], text=it[1], icon=it[3])
             continue
+        if it[0] == "pref":
+            from . import settings
+            try:
+                layout.prop(settings.get(), it[2], text=it[1])
+            except (KeyError, AttributeError):             # Blenda loaded without its preferences (a bare test run)
+                pass
+            continue
         label, op, props, icon = it
+        from . import mac_dialogs
+        op = mac_dialogs.swap(op)                          # Modern on a Mac: the macOS Open and Save panels
         if op == "blenda4d.check_updates":                 # found a newer version: the item installs it
             from . import updates
             new = updates.available()
@@ -89,14 +116,17 @@ def draw_items(layout, items):
         if isinstance(icon, str) and icon.startswith("ops."):     # one of Blender's tool icons, as in the tool column
             from . import bars, icons as _icons
             from . import modeltools
-            iv = menu_icon(icon, op == "blenda4d.model_tool")
+            from . import icon_map, style
+            iv = style.pic(icon_map.TOOL.get(icon)) or menu_icon(icon, op == "blenda4d.model_tool")
             if not iv:
                 iv = _icons.tool_shape(icon) or (modeltools.tool_icon(icon) if op == "blenda4d.model_tool" else 0) or bars.tool_icon(icon)
             if iv and op == "wm.tool_set_by_id":          # Blender widens a tool switch's icon slot: go through our own
                 op = "blenda4d.menu_tool"                    # operator so the row lines up with the menu's others
             o = layout.operator(op, text=label, icon_value=iv) if iv else layout.operator(op, text=label)
         else:
-            o = layout.operator(op, text=label, icon=icon)
+            from . import icon_map, style
+            pk = style.pic_kw(icon_map.for_entry(label, props) if op in _CREATE_OPS else None, icon=icon)
+            o = layout.operator(op, text=label, **pk)
         for k, v in props.items():
             try:
                 setattr(o, k, v)
@@ -136,7 +166,8 @@ def _m(label, which, icon):
 
 MAIN = {
     "File": [item("New", "wm.read_homefile", "FILE_NEW"), item("Open...", "wm.open_mainfile", "FILE_FOLDER"),
-             sub("Open Recent", "TOPBAR_MT_file_open_recent"), SEP,
+             sub("Open Recent", "TOPBAR_MT_file_open_recent"),
+             item("Open Scene File (.c4d)...", "scenefile.open_scene", "FILE_FOLDER"), SEP,
              item("Save", "wm.save_mainfile", "FILE_TICK"), item("Save As...", "wm.save_as_mainfile"),
              item("Save Copy...", "wm.save_as_mainfile", copy=True), item("Revert", "wm.revert_mainfile"), SEP,
              sub("Import", "TOPBAR_MT_file_import", "IMPORT"), sub("Export", "TOPBAR_MT_file_export", "EXPORT"), SEP,
@@ -172,7 +203,8 @@ MAIN = {
     "Tools": [item("Move", "wm.tool_set_by_id", "ops.transform.translate", name="builtin.move"),
               item("Scale", "wm.tool_set_by_id", "ops.transform.resize", name="builtin.scale"),
               item("Rotate", "wm.tool_set_by_id", "ops.transform.rotate", name="builtin.rotate"), SEP,
-              item("Measure", "wm.tool_set_by_id", "ops.view3d.ruler", name="builtin.measure")],
+              item("Measure", "wm.tool_set_by_id", "ops.view3d.ruler", name="builtin.measure"), SEP,
+              item("Paint", "blenda4d.tag_paint", "BRUSH_DATA")],
     "Spline": [item("Pen", "wm.tool_set_by_id", "ops.curve.pen", name="builtin.pen"),
                item("Sketch", "wm.tool_set_by_id", "ops.curve.draw", name="builtin.draw")],
     "Mesh": [item("Make Editable", "blenda4d.make_editable", "MESH_DATA"), item("Current State to Object", "blenda4d.current_state", "FREEZE"), SEP,
@@ -193,7 +225,7 @@ MAIN = {
              _m("Close Polygon Hole", "mesh.edge_face_add", "SNAP_FACE"), _m("Weld", "mesh.merge:CENTER", "AUTOMERGE_ON"),
              _m("Optimize", "mesh.remove_doubles", "AUTOMERGE_OFF"), _m("Subdivide", "mesh.subdivide", "MOD_SUBSURF"),
              _m("Triangulate", "mesh.quads_convert_to_tris", "MOD_TRIANGULATE"), _m("Untriangulate", "mesh.tris_convert_to_quads", "MESH_GRID")],
-    "Volume": [item("Volume Builder"), item("Volume Mesher")],
+    "Volume": [item("Mesh to Volume"), item("Volume to Mesh")],
     "MoClone": [item("Cloner", "blenda4d.add_kind", "MOD_ARRAY", kind="cloner"), item("Matrix", "blenda4d.add_kind", "LIGHTPROBE_VOLUME", kind="matrix"), item("Fracture", "blenda4d.add_kind", "MOD_EXPLODE", kind="fracture"), item("Voronoi Fracture", "blenda4d.add_kind", "MOD_EXPLODE", kind="voronoi"), SEP,
                 item("MoText", "blenda4d.add_kind", "OUTLINER_OB_FONT", kind="motext"), item("MoInstance", "blenda4d.add_kind", "TRACKING_BACKWARDS", kind="moinstance"), item("MoSpline", "blenda4d.add_kind", "OUTLINER_OB_CURVES", kind="mospline"),
                 item("Tracer", "blenda4d.add_kind", "CURVE_PATH", kind="tracer"), SEP,
@@ -205,7 +237,16 @@ MAIN = {
                 item("Go to Previous Key", "blenda4d.tl_go", "PREV_KEYFRAME", to="PREV_KEY"), item("Go to Previous Frame", "blenda4d.tl_go", "FRAME_PREV", to="PREV"),
                 item("Go to Next Frame", "blenda4d.tl_go", "FRAME_NEXT", to="NEXT"), item("Go to Next Key", "blenda4d.tl_go", "NEXT_KEYFRAME", to="NEXT_KEY"),
                 item("Go to End", "blenda4d.tl_go", "FF", to="END")],
-    "Simulate": [item("Rigid Body", "rigidbody.object_add"), item("Cloth", "object.modifier_add", type="CLOTH")],
+    "Simulate": [item("Rigid Body", "blenda4d.om_tag", "RIGID_BODY", key="RIGID"), item("Cloth", "blenda4d.om_tag", "MOD_CLOTH", key="CLOTH"),
+                 item("Soft Body", "blenda4d.om_tag", "MOD_SOFT", key="SOFT"), item("Balloon", "blenda4d.om_tag", "MESH_UVSPHERE", key="BALLOON"),
+                 item("Collider", "blenda4d.om_tag", "RIGID_BODY_CONSTRAINT", key="COLLIDER"), SEP,
+                 sub("Connectors", "BLENDA4D_MT_sim_connectors", "CON_ROTLIKE"), SEP,
+                 item("Fluid Flow", "blenda4d.om_tag", "FORCE_FORCE", key="FLUID_FLOW"),
+                 item("Fluid Flow (Liquid Fill)", "blenda4d.om_tag", "MOD_FLUIDSIM", key="LIQUID"),
+                 item("Liquid Stream", "blenda4d.liquid_stream", "MOD_FLUIDSIM"),
+                 item("Fluid Domain (Smoke & Fire)", "blenda4d.fluid_output", "VOLUME_DATA", gas=True),
+                 item("Fluid Domain (Liquid)", "blenda4d.fluid_output", "MOD_FLUIDSIM", gas=False), SEP,
+                 item("Fluid Effector", "blenda4d.om_tag", "MOD_PHYSICS", key="FLUID_EFFECTOR")],
     "Tracker": [item("Motion Tracker")],
     "Render": [item("Render View", "blenda4d.render_still", "RENDER_STILL"), item("Render to Render Viewer", "blenda4d.render", "RENDER_RESULT"),
                item("Render Animation", "blenda4d.render", "RENDER_ANIMATION", animation=True), SEP,
@@ -223,7 +264,8 @@ MAIN = {
                item("Layer Manager", "blenda4d.show_layers", "RENDERLAYERS"), SEP,
                item("Timeline (Dope Sheet)", "blenda4d.tl_dock", "ACTION", mode="KEYS"), item("Timeline (F-Curves)", "blenda4d.tl_dock", "FCURVE", mode="CURVES"), SEP,
                sub("Layouts", "BLENDA4D_MT_layouts", "WORKSPACE"), SEP,
-               item("New Window", "wm.window_new"), item("Toggle Full Screen", "wm.window_fullscreen_toggle")],
+               item("New Window", "wm.window_new"), item("Toggle Full Screen", "wm.window_fullscreen_toggle"), SEP,
+               sub("Interface Style", "BLENDA4D_MT_interface_style", "COLOR")],
     "Help": [item("Blender Manual", "wm.url_open_preset", "HELP", type="MANUAL"), item("About Blender", "wm.splash_about", "BLENDER")],
 }
 
@@ -233,7 +275,7 @@ MENU_TIPS = {
     "main": {"File": "Open, save, import and export scenes", "Edit": "Undo, redo, copy, paste and the preferences",
              "Create": "Add objects: primitives, splines, generators, deformers, lights, cameras and more",
              "Modes": "Work on whole objects, or on their points, edges or polygons",
-             "Select": "Selection tools and commands", "Tools": "Move, rotate, scale and measure",
+             "Select": "Selection tools and commands", "Tools": "Move, rotate, scale, measure and paint",
              "Spline": "Draw and edit splines", "Mesh": "Modelling tools for polygon objects",
              "Volume": "Volume objects", "MoClone": "Clone objects in arrays, grids and patterns",
              "Character": "Joints for rigging characters", "Animate": "Keyframes for the selected objects",
@@ -242,7 +284,7 @@ MENU_TIPS = {
              "Add-ons": "Commands from your other Blender add-ons", "Window": "Open editors and windows",
              "Help": "Manuals, support and information about Blenda 4D and Blender"},
     "om": {"File": "Bring in objects from other files", "Edit": "Undo, copy, paste, rename and delete objects",
-           "View": "Fold or unfold the object list", "Object": "Group, duplicate or make objects editable",
+           "View": "Fold or unfold the object list, and show or hide collections", "Object": "Group, duplicate or make objects editable",
            "Tags": "Add tags (material, smoothing) to the selected objects", "Bookmarks": "Saved places in the list"},
     "am": {"Mode": "What the Attribute Manager shows", "Edit": "Copy and paste settings",
            "User Data": "Your own settings added to an object"},
@@ -268,6 +310,8 @@ def _make(label, items, prefix):
             from . import icons
             for text, kind, icon in extra:
                 kw = icons.kw(icon, "environment") if icon == "WORLD" else {"icon": icon}     # the Sky's own dome
+                from . import icon_map, style
+                kw = style.pic_kw(icon_map.KIND.get(kind), **kw)                           # Modern's picture
                 self.layout.operator("blenda4d.add_kind", text=text, **kw).kind = kind
     return type(idname, (bpy.types.Menu,), {"bl_idname": idname, "bl_label": label, "bl_description": tip, "draw": draw})
 

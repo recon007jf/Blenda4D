@@ -320,9 +320,13 @@ def _guarded(fn):
     return run
 
 
+_in_save = [False]               # between save_pre and save_post: no row may come back before the file is written
+
+
 @bpy.app.handlers.persistent
 def _on_update(scene, depsgraph=None):
-    _guarded(sync)(scene)
+    if not _in_save[0]:
+        _guarded(sync)(scene)
 
 
 _saving = {}                     # before a save: which rows were active and selected
@@ -337,11 +341,13 @@ def _before_save(*_args):
     _saving["active"] = key(act) if is_bevel(act) else None
     _saving["selected"] = [key(o) for o in ctx.scene.objects if is_bevel(o) and o.select_get()]
     _guarded(sync)(ctx.scene)
+    _in_save[0] = True
     _guarded(remove_rows)()
 
 
 @bpy.app.handlers.persistent
 def _after_save(*_args):
+    _in_save[0] = False
     scene = bpy.context.scene
     _guarded(sync)(scene)
     by = {(o.parent.name if o.parent else "", o.get(MOD)): o for o in scene.objects if is_bevel(o)}
@@ -427,7 +433,8 @@ def page(col, ob):
 
 # --- registration (with Blenda mode: the rows exist only while it is on) -----------------------------------------
 _HANDLERS = ((bpy.app.handlers.depsgraph_update_post, _on_update), (bpy.app.handlers.save_pre, _before_save),
-             (bpy.app.handlers.save_post, _after_save), (bpy.app.handlers.load_post, _after_load))
+             (bpy.app.handlers.save_post, _after_save), (bpy.app.handlers.save_post_fail, _after_save),
+             (bpy.app.handlers.load_post, _after_load))
 
 
 def register():

@@ -31,8 +31,22 @@ def redraw():
 
 
 def open_folder(f):
+    """Open folder f; when this machine's libraries have no such folder (or it is empty), the folder with the most
+    objects in it, so the drags below have tiles to take."""
     from blenda4d import assets
     assets._st.update(folder=f, home=False)
+    if not assets.shown_assets(bpy.context):
+        cats = assets._catalog_paths(assets._shown_libraries(bpy.context))
+        count = {}
+        for _n, path, _w in assets._shown_libraries(bpy.context):
+            for a in assets.lib.assets(path):
+                c = cats.get(a["library"], {}).get(a["catalog"])
+                if c and a["type"] == "OBJECT":
+                    count[c] = count.get(c, 0) + 1
+        if count:
+            best = max(count, key=count.get)
+            print("B4D AB FOLDER", f, "not here: using", best, flush=True)
+            assets._st.update(folder=best, home=False)
     redraw()
 
 

@@ -197,21 +197,62 @@ class BLENDA4D_OT_mm_delete(bpy.types.Operator):
     def poll(cls, context):
         return current(context) is not None
 
+    dont_ask: bpy.props.BoolProperty(name="Don't ask me again", options={"SKIP_SAVE"},
+                                     description="Delete materials without asking from now on (Preferences can turn "
+                                                 "the question back on)")
+
     def invoke(self, context, event):
-        used = [m for m in selected(context) if m.users - int(m.use_fake_user) > 0]
+        from . import settings
+        try:
+            ask = settings.get().mm_delete_ask
+        except (KeyError, AttributeError):
+            ask = True
+        if not ask:
+            return self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, title="Delete Material", confirm_text="Delete")
+
+    def draw(self, context):
+        mats = selected(context)
+        used = [m for m in mats if m.users - int(m.use_fake_user) > 0]
+        col = self.layout.column()
+        if len(mats) == 1:
+            col.label(text=f"Delete the material \"{mats[0].name}\"?")
+        else:
+            col.label(text=f"Delete these {len(mats)} materials?")
         if used:
-            names = ", ".join(f"\"{m.name}\"" for m in used[:3]) + (" and more" if len(used) > 3 else "")
-            return context.window_manager.invoke_confirm(self, event, title="Delete Material",
-                                                         message=f"{names} {'is' if len(used) == 1 else 'are'} used by objects. Delete anyway?",
-                                                         confirm_text="Delete")
-        return self.execute(context)
+            col.label(text="Objects use " + ("it" if len(mats) == 1 else f"{len(used)} of them") +
+                      ": they lose it.", icon="ERROR")
+        col.separator()
+        row = col.row()
+        row.alignment = "LEFT"
+        row.prop(self, "dont_ask", emboss=False,              # its own tick box: a plain one vanishes on a popup
+                 icon="CHECKBOX_HLT" if self.dont_ask else "CHECKBOX_DEHLT")
 
     def execute(self, context):
+        if self.dont_ask:
+            from . import settings
+            try:
+                settings.get().mm_delete_ask = False
+                bpy.ops.wm.save_userpref()
+            except (KeyError, AttributeError, RuntimeError):
+                pass
         for m in selected(context):                       # every selected material
             remove_material(m)
         context.window_manager.b4d_material = ""
         _tag_redraw()
         return {"FINISHED"}
+
+
+class BLENDA4D_OT_mm_key(bpy.types.Operator):
+    bl_idname = "blenda4d.mm_key"
+    bl_label = "Delete Material"
+    bl_description = "Delete or Backspace in the Material Manager deletes the selected materials"
+    bl_options = {"INTERNAL"}
+
+    def invoke(self, context, event):
+        if not roles.shows(context.area, "MATERIALS") or current(context) is None:
+            return {"PASS_THROUGH"}
+        return bpy.ops.blenda4d.mm_delete("INVOKE_DEFAULT")
 
 
 class BLENDA4D_OT_mm_delete_unused(bpy.types.Operator):
@@ -322,7 +363,9 @@ def tile_icon(mat, selected, px, layout):
     pix.foreach_get(src)
     if not src[3::4].any():
         return plain                                  # not rendered yet
-    return _tile(mat, selected, px, src.reshape(h, w, 4))
+    from . import matsharp
+    sharp = matsharp.picture(mat, px, w)              # shown larger than Blender's preview: a sharper render, once made
+    return _tile(mat, selected, px, sharp if sharp is not None else src.reshape(h, w, 4))
 
 
 BALLS = []                            # fn(material) -> its picture (height, width, 4) or None
@@ -418,8 +461,10 @@ def draw_materials(layout, context):
         px = wm.b4d_mm_px
         cols, cw = grid_columns(context, px)
         grid = layout.column(align=True)               # rows packed close: a small gap, the name right under each ball
-        for i in range(0, len(mats), cols):
-            if i:
+        from . import pin                              # rows scrolled up under the fixed top are left out (Joseph, Dec 8)
+        start = pin.rows(context, [_pitch(context, px)] * ((len(mats) + cols - 1) // cols)) * cols
+        for i in range(start, len(mats), cols):
+            if i > start:
                 grid.separator(factor=ROW_SEP)
             row = grid.row(align=True)
             row.alignment = "LEFT"
@@ -433,10 +478,22 @@ def draw_materials(layout, context):
                 cell.template_icon(icon_value=tile_icon(mat, state(mat, on), px, layout), scale=px / 20)
                 if not inline_edit.field(cell, ("material", mat.name), units=cw / 20):
                     cell.operator("blenda4d.mat_pick", text=mat.name, emboss=on, depress=on).name = mat.name
+        pin.end(layout, context)
         return
     col = layout.column(align=False)
     s = max(1.0, min(wm.b4d_mm_px, 80) / 20)            # the size slider grows the list rows too
-    for mat in mats:
+    from . import pin                                   # rows scrolled up under the fixed top are left out (Joseph, Dec 8)
+    ui = context.preferences.system.ui_scale
+    space = round(LIST_SPACE * ui)
+    unit = round(20 * ui)
+
+    def tall(mat):
+        h = round(s * unit) + space
+        if wm.b4d_mm_view == "LAYERS":
+            h += max(1, len(_textures(mat))) * unit + space
+        return h
+    first = pin.rows(context, [tall(m) for m in mats])
+    for mat in mats[first:]:
         row = col.row(align=False)
         row.alignment = "LEFT"
         on = is_selected(context, mat)
@@ -453,6 +510,7 @@ def draw_materials(layout, context):
                 r = box.row()
                 r.separator(factor=s * 2.2)
                 r.label(text=t, icon="IMAGE_DATA" if texs else "BLANK1")
+    pin.end(layout, context)
 
 
 def draw_bar(layout, context):
@@ -486,6 +544,13 @@ TILE_GAP = 6           # pixels between tiles, side by side
 ROW_SEP = 0.5          # separator factor between rows of tiles
 ROW_GAP = 0.15         # units between rows of tiles that separator makes: measured (64 px tiles repeat every 87 px)
 LEFT = 11              # pixels from the panel's left edge to the first tile's cell: measured
+LIST_SPACE = 2         # pixels between two rows of the list views at scale 1 (Blender's spacing in a column)
+
+
+def _pitch(context, px):
+    """Pixels from one row of tiles to the next in the icon view (the separator rounds to whole pixels)."""
+    ui = context.preferences.system.ui_scale
+    return px * ui + (NAME_UNITS * 20 * ui) + int(6 * ui * ROW_SEP)
 
 
 def grid_columns(context, px):
@@ -505,7 +570,9 @@ def tile_at(context, x, y):
     ui = context.preferences.system.ui_scale
     unit = 20 * ui
     vx, vy = region.view2d.region_to_view(x, y)
-    down = -vy                                      # view y runs down from 0 at the panel's top
+    from . import pin
+    down = -vy + pin.shift(region)                  # view y runs down from 0 at the panel's top (where the tile
+                                                    # would be unpinned: the fixed top moves the rows up, Dec 8)
     px = wm.b4d_mm_px
     cols, cw = grid_columns(context, px)
     pitch = px * ui + (NAME_UNITS + ROW_GAP) * unit
@@ -513,6 +580,8 @@ def tile_at(context, x, y):
     if down < top:
         return None, "above"                        # the title, menus and tool row
     row, dy = divmod(down - top, pitch)
+    if row < pin.first(region):                       # scrolled up under the fixed top: not drawn (Joseph, Dec 8)
+        return None, "above"
     col = int((vx - LEFT * ui) // (cw * ui))
     if not 0 <= col < cols:
         return None, None
@@ -535,14 +604,14 @@ class BLENDA4D_OT_mm_double(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
         if part == "above":
             return {"PASS_THROUGH"}
         if mat is None:
-            bpy.ops.blenda4d.new_material()
+            new_for_renderer(context)                # a material for the renderer in use
             _tag_redraw()
             return {"FINISHED"}
         if part != "name":                          # the preview: the material's nodes in the Node Editor window
@@ -564,7 +633,7 @@ class BLENDA4D_OT_mm_click(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
@@ -625,7 +694,7 @@ def _signature(mat):
 def _watch():
     """While a Material Manager is open: a material whose nodes changed gets a new preview render."""
     wm = bpy.context.window_manager
-    if wm is None or not any(roles.role(a) == "MATERIALS" for w in wm.windows for a in w.screen.areas):
+    if wm is None or not any(roles.shows(a, "MATERIALS") for w in wm.windows for a in w.screen.areas):
         return 1.0
     for mat in bpy.data.materials:
         if mat.is_grease_pencil:
@@ -675,7 +744,8 @@ def tile_rect(context, region, i):
     pitch = px * ui + (NAME_UNITS + ROW_GAP) * unit
     row, col = divmod(i, cols)
     vx0 = LEFT * ui + col * cw * ui
-    vtop = -((GRID_TOP + _tool_scale[0] - 1.25) * unit + row * pitch)
+    from . import pin
+    vtop = -((GRID_TOP + _tool_scale[0] - 1.25) * unit + row * pitch) + pin.shift(region)   # moved up when pinned
     x0, y1 = region.view2d.view_to_region(vx0, vtop, clip=False)
     x1, y0 = region.view2d.view_to_region(vx0 + px * ui, vtop - px * ui - NAME_UNITS * unit, clip=False)
     return x0, y0, x1, y1
@@ -695,7 +765,7 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS" and context.window_manager.b4d_mm_view == "ICONS"
+        return roles.shows(context.area, "MATERIALS") and context.window_manager.b4d_mm_view == "ICONS"
 
     def invoke(self, context, event):
         self.region = context.region
@@ -717,8 +787,27 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
             self.moving = selected(context)
             _drag.clear()
             context.window.cursor_modal_set("HAND")
+        from .edgescroll import EdgeScroll
+        self.edge = EdgeScroll()                            # held near the top or bottom: the list scrolls (Dec 8)
+        self.edge.start(context, context.area, self.region)
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type == "TIMER" or event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+            if self.mode == "MOVE" and self.edge.tick(context, event):
+                x, y = event.mouse_x - self.region.x, event.mouse_y - self.region.y
+                _i, line = self._index(context, x, y)
+                _drag.clear()
+                if line:
+                    _drag["line"] = line
+                _tag_redraw()
+            if event.type == "TIMER":
+                return {"RUNNING_MODAL"}
+        out = self._modal(context, event)
+        if "RUNNING_MODAL" not in out:
+            self.edge.stop(context)
+        return out
 
     def _index(self, context, x, y):
         """Where a drop at region x, y goes in the shown list: before the tile under it (left half) or after it."""
@@ -740,6 +829,8 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
     def _box(self, context):
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))
         y0, y1 = sorted((_drag["box"][1], _drag["box"][3]))
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         hit = []
         for i, m in enumerate(self.mats):
             a0, b0, a1, b1 = tile_rect(context, self.region, i)
@@ -750,7 +841,7 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
         if not sel:
             context.window_manager.b4d_material = ""
 
-    def modal(self, context, event):
+    def _modal(self, context, event):
         x, y = event.mouse_x - self.region.x, event.mouse_y - self.region.y
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             if self.mode == "BOX" and getattr(self, "start_mat", None) is not None and not (
@@ -888,16 +979,25 @@ def _draw_drag():
     import gpu
     from gpu_extras.batch import batch_for_shader
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    from . import pin
+    region = context.region
+    cap = None                                      # the fixed top is never drawn over (Joseph, Dec 8)
+    if region is not None and pin.offset_of(region) > 0:
+        cap = region.height - (GRID_TOP + _tool_scale[0] - 1.25) * 20 * context.preferences.system.ui_scale
     gpu.state.blend_set("ALPHA")
     if "box" in _drag:
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))
         y0, y1 = sorted((_drag["box"][1], _drag["box"][3]))
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         sh.uniform_float("color", (1.0, 1.0, 1.0, 0.08))
         batch_for_shader(sh, "TRIS", {"pos": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]}, indices=[(0, 1, 2), (0, 2, 3)]).draw(sh)
         sh.uniform_float("color", (1.0, 1.0, 1.0, 0.6))
         batch_for_shader(sh, "LINE_LOOP", {"pos": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]}).draw(sh)
     if "line" in _drag:
         x, y0, y1 = _drag["line"]
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         w = max(1.0, context.preferences.system.ui_scale)
         sh.uniform_float("color", (0.92, 0.92, 0.92, 1.0))
         batch_for_shader(sh, "TRIS", {"pos": [(x - w, y0), (x + w, y0), (x + w, y1), (x - w, y1)]}, indices=[(0, 1, 2), (0, 2, 3)]).draw(sh)
@@ -913,7 +1013,7 @@ class BLENDA4D_OT_mm_context(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "MATERIALS"
+        return roles.shows(context.area, "MATERIALS")
 
     def invoke(self, context, event):
         mat, part = tile_at(context, event.mouse_region_x, event.mouse_region_y)
@@ -924,6 +1024,64 @@ class BLENDA4D_OT_mm_context(bpy.types.Operator):
             _tag_redraw()
         bpy.ops.wm.call_menu(name="BLENDA4D_MT_mm_context")
         return {"FINISHED"}
+
+
+def renderman_loaded():
+    return any(getattr(c, "bl_idname", "") == "PRMAN_RENDER" for c in bpy.types.RenderEngine.__subclasses__())
+
+
+class BLENDA4D_OT_mm_new_renderman(bpy.types.Operator):
+    bl_idname = "blenda4d.mm_new_renderman"
+    bl_label = "New RenderMan Material"
+    bl_description = "Make a new RenderMan material (PxrSurface). Only RenderMan renders it"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return renderman_loaded()
+
+    def execute(self, context):
+        scene = context.scene
+        was = scene.render.engine
+        try:
+            scene.render.engine = "PRMAN_RENDER"         # RenderMan's nodes can only be made while it is the renderer
+            from RenderManForBlender.rfb_api import create_bxdf
+            mat, _bxdf = create_bxdf("PxrSurface")
+            mat.name = "RenderMan Material"
+        except Exception as ex:
+            self.report({"WARNING"}, f"Could not make a RenderMan material: {ex}")
+            return {"CANCELLED"}
+        finally:
+            scene.render.engine = was
+        context.window_manager.b4d_material = mat.name
+        _tag_redraw()
+        return {"FINISHED"}
+
+
+def new_for_renderer(context):
+    """Double-click in empty space: a material for the renderer in use."""
+    engine = context.scene.render.engine
+    if engine == "PRMAN_RENDER" and renderman_loaded():
+        return bpy.ops.blenda4d.mm_new_renderman()
+    from . import octane_live
+    if engine == octane_live.NAME and octane_live.installed() and octane_live.MATERIALS:
+        return bpy.ops.blenda4d.octane_material(kind=octane_live.MATERIALS[0][0])
+    return bpy.ops.blenda4d.new_material()
+
+
+class BLENDA4D_MT_mm_new(bpy.types.Menu):
+    bl_idname = "BLENDA4D_MT_mm_new"
+    bl_label = "New Material"
+    bl_description = "Make a new material for one of your renderers"
+
+    def draw(self, context):
+        lay = self.layout
+        lay.operator("blenda4d.new_material", text="Blender Material (EEVEE and Cycles)", icon="MATERIAL")
+        if renderman_loaded():
+            lay.operator("blenda4d.mm_new_renderman", text="RenderMan Material", icon="MATERIAL")
+        from . import octane_live
+        if octane_live.installed():
+            lay.menu("BLENDA4D_MT_octane_materials", text="Octane Material", icon="MATERIAL")
 
 
 class BLENDA4D_OT_mm_to_assets(bpy.types.Operator):
@@ -950,6 +1108,8 @@ class BLENDA4D_MT_mm_context(bpy.types.Menu):
     def draw(self, context):
         lay = self.layout
         lay.operator_context = "INVOKE_DEFAULT"
+        lay.menu("BLENDA4D_MT_mm_new", text="New Material", icon="ADD")
+        lay.separator()
         lay.operator("blenda4d.mm_edit", text="Edit...", icon="NODETREE")
         lay.operator("blenda4d.mm_apply", text="Apply", icon="MATERIAL")
         lay.operator("blenda4d.mm_rename", text="Rename", icon="SORTALPHA")
@@ -1012,7 +1172,7 @@ class BLENDA4D_OT_mm_rename(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return current(context) is not None and (context.area is None or roles.role(context.area) == "MATERIALS"
+        return current(context) is not None and (context.area is None or roles.shows(context.area, "MATERIALS")
                                                  or context.area.type != "PROPERTIES")
 
     def invoke(self, context, event):
@@ -1146,7 +1306,7 @@ def _selection_changed(*_args):
 
 
 classes = (BLENDA4D_OT_mm_to_assets, BLENDA4D_OT_mm_filter_toggle, BLENDA4D_OT_mm_click, BLENDA4D_OT_mm_drag, BLENDA4D_OT_mm_context, BLENDA4D_MT_mm_context, BLENDA4D_OT_mm_edit, BLENDA4D_OT_mm_rename,
-           BLENDA4D_OT_mm_select_of_active, BLENDA4D_OT_mm_select_users, BLENDA4D_OT_mm_select_same, BLENDA4D_OT_mm_render, BLENDA4D_OT_mm_sort, BLENDA4D_OT_mm_double, BLENDA4D_OT_mm_apply, BLENDA4D_OT_mm_pick, BLENDA4D_OT_mm_delete, BLENDA4D_OT_mm_delete_unused,
+           BLENDA4D_OT_mm_select_of_active, BLENDA4D_OT_mm_select_users, BLENDA4D_OT_mm_select_same, BLENDA4D_OT_mm_render, BLENDA4D_OT_mm_sort, BLENDA4D_OT_mm_double, BLENDA4D_OT_mm_apply, BLENDA4D_OT_mm_pick, BLENDA4D_OT_mm_delete, BLENDA4D_OT_mm_key, BLENDA4D_OT_mm_new_renderman, BLENDA4D_MT_mm_new, BLENDA4D_OT_mm_delete_unused,
            BLENDA4D_OT_mm_delete_duplicates, BLENDA4D_PT_mm_bar)
 
 
@@ -1179,6 +1339,8 @@ def register():
             _keys.append((km.name, km.keymap_items.new("blenda4d.mm_drag", "LEFTMOUSE", "CLICK_DRAG", **mods).idname))
         _keys.append((km.name, km.keymap_items.new("blenda4d.mm_context", "RIGHTMOUSE", "PRESS").idname))
         _keys.append((km.name, km.keymap_items.new("blenda4d.mm_rename", "F2", "PRESS").idname))
+        for key in ("DEL", "BACK_SPACE"):                # Delete and Backspace delete the selected materials
+            _keys.append((km.name, km.keymap_items.new("blenda4d.mm_key", key, "PRESS").idname))
         _draw.append(bpy.types.SpaceProperties.draw_handler_add(_draw_drag, (), "WINDOW", "POST_PIXEL"))
 
 
@@ -1209,6 +1371,8 @@ def unregister():
         delattr(W, n)
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
+    from . import matsharp
+    matsharp.unregister()
     from bpy.utils import previews
     for pc in _pcoll:
         previews.remove(pc)

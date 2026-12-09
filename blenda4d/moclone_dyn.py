@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""MoClone dynamics: a Rigid Body (or Collider Body) tag on a Cloner makes every clone a body in Blender's own
-rigid-body simulation, so clones fall with gravity, hit each other and Collider Body objects, and are pushed by
-Blender's force fields (Wind, Turbulence, Force...).
+"""MoClone dynamics: a Rigid Body (or Collider) tag on a Cloner makes every clone a body in Blender's own
+rigid-body simulation, so clones fall with gravity, hit each other and Collider objects, and are pushed by
+Blender's force fields (Wind, Turbulence, Force...). The tag's page and settings are the Rigid Body / Collider tag's
+(dynamics.py, the Cloner's own b4d_body): every clone body is set up from them as a tagged object would be. The
+Trigger row is the Cloner's own, with two more starts: when a field reaches a clone, and as a field loosens it.
 
 Blender simulates objects, not clones, so each clone gets a body object of its own: hidden from the Object Manager
 and not selectable, kept in the collection "Blenda Clone Bodies". At the simulation's start frame the bodies sit
@@ -30,6 +32,7 @@ def _collection(scene):
     c = bpy.data.collections.get(COLL)
     if c is None:
         c = bpy.data.collections.new(COLL)
+        c["b4d_auto"] = True                 # Blenda's own: never listed in the Object Manager (nothing_hidden.AUTO_COLL)
     if c.name not in scene.collection.children:
         scene.collection.children.link(c)
     return c
@@ -318,7 +321,6 @@ def _activation(gen, ob, frame):
     if ob.animation_data is not None:
         ob.animation_data_clear()
     mode = gen.b4d_dyn_start
-    rb.use_deactivation = rb.use_start_deactivated = gen.get("b4d_dyn") == "ACTIVE" and mode == "COLLISION"
     if gen.get("b4d_dyn") != "ACTIVE" or mode != "FIELD":
         rb.kinematic = False
         return
@@ -334,16 +336,75 @@ def _activation(gen, ob, frame):
     rb.kinematic = True                                   # what shows at the start frame
 
 
-def _settings(gen, ob):
-    rb = ob.rigid_body
-    if rb is None:
+OLD_SHAPES = {"CONVEX_HULL": "HULL", "BOX": "BOX", "SPHERE": "SPHERE", "MESH": "MESH"}
+
+
+def adopt_old(gen):
+    """A Cloner tagged before the tag had its full settings: its Mass, Friction, Bounce, Shape and Dynamic move into
+    the tag's settings, once."""
+    if gen.get("b4d_dyn_adopted") or not on(gen):
         return
-    rb.type = gen.get("b4d_dyn", "ACTIVE")
-    rb.mass = gen.b4d_dyn_mass
-    rb.friction = gen.b4d_dyn_friction
-    rb.restitution = gen.b4d_dyn_bounce
-    rb.collision_shape = gen.b4d_dyn_shape
-    rb.enabled = gen.b4d_dyn_dynamic if rb.type == "ACTIVE" else False
+    from . import dynamics
+    b = gen.b4d_body
+    dynamics._busy[0] = True
+    try:
+        dynamics._preset(b, "RIGID" if gen["b4d_dyn"] == "ACTIVE" else "COLLIDER")
+        b.mass_use, b.mass = "MASS", gen.b4d_dyn_mass
+        b.friction, b.bounce = gen.b4d_dyn_friction, gen.b4d_dyn_bounce
+        b.k_friction, b.k_bounce = gen.b4d_dyn_friction, gen.b4d_dyn_bounce
+        b.shape = b.k_shape = OLD_SHAPES.get(gen.b4d_dyn_shape, "HULL")
+        b.enabled = gen.b4d_dyn_dynamic
+        gen["b4d_dyn_adopted"] = True
+    finally:
+        dynamics._busy[0] = False
+
+
+def _settings(gen, ob):
+    """One clone body from the Cloner's tag, as dynamics sets up a tagged object (shape, mass, bounce, friction,
+    damping, sleeping, start speed...); the Trigger is the Cloner's."""
+    from . import dynamics
+    adopt_old(gen)
+    scene = bpy.context.scene
+    b = gen.b4d_body
+    dynamics._sync_rigid(ob, b, scene)
+    dynamics._sync_view(ob, b, scene)
+    if gen.get("b4d_dyn") == "ACTIVE":
+        ob.rigid_body.use_start_deactivated = gen.b4d_dyn_start == "COLLISION"
+
+
+def _apply(gen, scene):
+    """The tag's settings and the Trigger onto every body where it now stands (its place is its clone's)."""
+    for ob in bodies(gen):
+        _settings(gen, ob)
+    mats = [Matrix([list(ob["b4d_rest"])[i * 4:i * 4 + 4] for i in range(4)]) if "b4d_rest" in ob else
+            ob.matrix_world.copy() for ob in bodies(gen)]
+    starts = _start_frames(gen, scene, mats) if gen.b4d_dyn_start == "FIELD" else [None] * len(mats)
+    for ob, fr in zip(bodies(gen), starts):
+        _activation(gen, ob, fr)
+    for ob, picked in zip(bodies(gen), _selected.get(gen.name, [])):
+        if not picked:                                 # outside the MoClone Selection: held, still a collider
+            if ob.animation_data is not None:
+                ob.animation_data_clear()
+            ob.rigid_body.kinematic = True
+    if gen.get("b4d_dyn") == "ACTIVE" and gen.b4d_dyn_start == "LOOSEN":
+        _loosen(gen, scene, mats)
+    else:
+        _drop_springs(gen)
+
+
+def refresh(gen):
+    """The tag's settings changed: every body takes them, and the simulation starts again."""
+    if _busy[0] or not on(gen):
+        return
+    from . import dynamics
+    scene = bpy.context.scene
+    _busy[0] = True
+    try:
+        _apply(gen, scene)
+        dynamics._sync_rigid_forces(scene)
+        dynamics._restart(scene)
+    finally:
+        _busy[0] = False
 
 
 def rebuild(gen):
@@ -357,7 +418,10 @@ def rebuild(gen):
         coll = _collection(scene)
         clones = _clones(gen)
         have = bodies(gen)
+        from . import dynamics
         for ob in have[len(clones):]:                          # fewer clones now: their bodies go
+            dynamics._drop_kick(ob)
+            dynamics._drop_spin(ob)
             me = ob.data
             bpy.data.objects.remove(ob)
             if me is not None and me.users == 0:
@@ -378,28 +442,13 @@ def rebuild(gen):
                 ob.hide_select = True
                 new.append(ob)
             ob.matrix_world = mw
+            ob["b4d_rest"] = [x for r in mw for x in r]     # its clone's place (it moves away as it plays)
             ob.color = col
         for ob in new:
             if ob.name not in world.collection.objects:
                 world.collection.objects.link(ob)          # Blender gives an object in this collection a rigid body
-        for ob in bodies(gen):
-            if ob.rigid_body is None:
-                with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
-                    bpy.ops.rigidbody.object_add()
-            _settings(gen, ob)
-        mats = [m for _c, m, _col in clones]
-        starts = _start_frames(gen, scene, mats) if gen.b4d_dyn_start == "FIELD" else [None] * len(mats)
-        for ob, fr in zip(bodies(gen), starts):
-            _activation(gen, ob, fr)
-        for ob, picked in zip(bodies(gen), _selected.get(gen.name, [])):
-            if not picked:                                 # outside the MoClone Selection: held, still a collider
-                if ob.animation_data is not None:
-                    ob.animation_data_clear()
-                ob.rigid_body.kinematic = True
-        if gen.get("b4d_dyn") == "ACTIVE" and gen.b4d_dyn_start == "LOOSEN":
-            _loosen(gen, scene, mats)
-        else:
-            _drop_springs(gen)
+        _apply(gen, scene)
+        dynamics._sync_rigid_forces(scene)
         for me in cache.values():
             if me.users == 0:
                 bpy.data.meshes.remove(me)
@@ -410,8 +459,11 @@ def rebuild(gen):
 
 
 def clear(gen):
+    from . import dynamics
     _drop_springs(gen)
     for ob in bodies(gen):
+        dynamics._drop_kick(ob)
+        dynamics._drop_spin(ob)
         me = ob.data
         bpy.data.objects.remove(ob)
         if me is not None and me.users == 0:
@@ -500,11 +552,8 @@ def _on_update(scene, depsgraph=None):
 
 
 def _changed(self, context):
-    for ob in bodies(self):
-        _settings(self, ob)
-    w = context.scene.rigidbody_world
-    if w is not None:
-        w.point_cache.frame_start = w.point_cache.frame_start      # settings changed: the cache starts again
+    """The old per-Cloner rows (files from before the tag had its full settings; no longer on a page)."""
+    refresh(self)
 
 
 def tag(context, gen, kind):
@@ -515,30 +564,29 @@ def tag(context, gen, kind):
     _simulated(gen, True)
 
 
+def trigger_rows(col, gen):
+    """The clones' Trigger, on the Rigid Body tag's Dynamics tab (in the Trigger row's place)."""
+    col.prop(gen, "b4d_dyn_start", text="Trigger")
+    if gen.b4d_dyn_start in ("FIELD", "LOOSEN"):
+        if gen.b4d_dyn_start == "LOOSEN":
+            col.prop(gen, "b4d_dyn_follow", text="Follow Position")
+        from . import moclone_fx_ui
+        moclone_fx_ui._list(col, gen, "field")
+        col.separator()
+
+
 def page(col, gen):
-    c = col.column()
-    if gen.get("b4d_dyn") == "ACTIVE":
-        c.prop(gen, "b4d_dyn_dynamic", text="Dynamic")
-        c.prop(gen, "b4d_dyn_start", text="Start")
-        if gen.b4d_dyn_start in ("FIELD", "LOOSEN"):
-            if gen.b4d_dyn_start == "LOOSEN":
-                c.prop(gen, "b4d_dyn_follow", text="Follow Position")
-            from . import moclone_fx_ui
-            moclone_fx_ui._list(c, gen, "field")
-            c.separator()
-        c.prop(gen, "b4d_dyn_mass", text="Mass")
-    c.prop(gen, "b4d_dyn_friction", text="Friction", slider=True)
-    c.prop(gen, "b4d_dyn_bounce", text="Bounce", slider=True)
-    c.prop(gen, "b4d_dyn_shape", text="Shape")
-    c.separator()
-    c.label(text="Each clone is its own body.", icon="INFO")
-    c.label(text="Change the Cloner at the first frame, then play.")
-    c.label(text="Collider Body objects are hit.")
+    """The Cloner's Rigid Body / Collider tag page: the same tabs as on any object (dynamics.page)."""
+    from . import dynamics
+    dynamics.page(col, gen, "RIGID" if gen.get("b4d_dyn") == "ACTIVE" else "COLLIDER")
 
 
 def _restart(self, context):
     self.pop("b4d_dyn_sig", None)
-    _sync(context.scene)
+    if _at_start(context.scene):
+        _sync(context.scene)
+    else:                                   # away from the start: the bodies stay, and take the new Trigger now
+        refresh(self)
 
 
 PROPS = ("b4d_dyn_follow", "b4d_dyn_start", "b4d_dyn_mass", "b4d_dyn_friction", "b4d_dyn_bounce", "b4d_dyn_shape", "b4d_dyn_dynamic")

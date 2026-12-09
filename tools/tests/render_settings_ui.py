@@ -1,5 +1,6 @@
-# One UI run of the Render Settings window (window mode, screenshots):
-#   B4D_OUT=<scratch> BLENDER_USER_CONFIG=<scratch>/config Blender --factory-startup --window-geometry 100 60 1700 1000 \
+# UI run of Render Settings in Blenda's layout: it opens in the viewport's place, New and Duplicate add settings, every
+# page shows (the renderer's page on Cycles and EEVEE), screenshots of each; then Blenda off takes it away.
+#   B4D_OUT=<scratch> BLENDER_USER_CONFIG=<scratch>/config Blender --factory-startup --enable-event-simulate --window-geometry 100 60 1700 1000 \
 #       --python tools/tests/render_settings_ui.py
 import os
 import sys
@@ -30,12 +31,6 @@ def shot(name, win=None):
     log("SHOT", name)
 
 
-def rs_window():
-    from blenda4d import render_settings, roles
-    return next((w for w in bpy.context.window_manager.windows
-                 if any(roles.role(a) == render_settings.ROLE for a in w.screen.areas)), None)
-
-
 def open_from_tab():
     w = bpy.context.window_manager.windows[0]
     area = max((a for a in w.screen.areas if a.type == "VIEW_3D"), key=lambda a: a.width * a.height)
@@ -44,73 +39,16 @@ def open_from_tab():
         log("OPEN", bpy.ops.blenda4d.render_settings())
 
 
-def report():
-    w = rs_window()
-    log("RS WINDOW", w is not None, w and (w.width, w.height), w and [(a.type, a.width, a.height) for a in w.screen.areas])
-    sc = bpy.context.scene
-    log("SETS", [r.name for r in sc.b4d_rsets], "active", sc.b4d_rs_loaded)
-
-
-def nav():
-    from blenda4d import roles
-    w = rs_window()
-    a = w.screen.areas[0]
-    log("NAV", [(r.type, r.width) for r in a.regions])
-    try:
-        log("HIDE", roles.hide_nav(a, w))
-    except Exception as ex:
-        log("HIDE ERR", type(ex).__name__, ex)
-
-
-def redraw():
-    w = rs_window()
-    if w:
-        for a in w.screen.areas:
-            a.tag_redraw()
-
-
-_big = {}
-
-
-def big_page(on):
-    """Draw the page in the main window's viewport area for a full-height screenshot, then put the viewport back."""
+def rs_area():
     from blenda4d import render_settings, roles
     w = bpy.context.window_manager.windows[0]
-    if on:
-        render_settings.OPEN_AT_FIRST = {"output", "save", "samples", "motion_blur", "color", "light_paths", "volumes"}
-        area = max((a for a in w.screen.areas if a.type == "VIEW_3D"), key=lambda a: a.width * a.height)
-        _big["area"] = area
-        area.type = "PROPERTIES"
-        roles.set_role(area, render_settings.ROLE)
-        roles.hide_nav(area, w)
-    else:
-        _big["area"].type = "VIEW_3D"
-    log("ENGINE", bpy.context.scene.render.engine)
+    return next(iter(roles.areas(w.screen, render_settings.ROLE)), None)
 
 
-def scroll(n):
-    w = bpy.context.window_manager.windows[0]
-    area = _big["area"]
-    reg = next(r for r in area.regions if r.type == "WINDOW")
-    with bpy.context.temp_override(window=w, screen=w.screen, area=area, region=reg):
-        for _ in range(n):
-            bpy.ops.view2d.scroll_down()
-
-
-def open_sections():
-    w = rs_window()
-    # make the window bigger so every section fits on the screenshot
-    bpy.context.scene.render.engine = "CYCLES"
-
-
-def add_two():
-    bpy.ops.blenda4d.rs_add()
-    bpy.ops.blenda4d.rs_duplicate()
-    bpy.context.scene.b4d_rsets[2].name = "Final 4K"
-
-
-def eevee():
-    bpy.context.scene.render.engine = "BLENDER_EEVEE"
+def check(ok, what):
+    print("B4D RS", "ok" if ok else "FAIL", what, flush=True)
+    if not ok:
+        FAILS.append(what)
 
 
 def off():
@@ -118,17 +56,33 @@ def off():
 
 
 def after_off():
-    log("AFTER OFF windows", len(bpy.context.window_manager.windows), "rs window", rs_window() is not None)
+    log("AFTER OFF windows", len(bpy.context.window_manager.windows))
+    check(rs_area() is None, "off: the Render Settings page is gone with Blenda's layout")
 
 
 def page(key):
-    wm = bpy.context.window_manager
     from blenda4d import render_settings
-    wm.b4d_rs_page = [p[0] for p in render_settings.PAGES].index(key)
+    wm = bpy.context.window_manager
+    render_settings.ensure_pages(wm)
+    wm.b4d_rs_page = [p.key for p in wm.b4d_rs_pages].index(key)
+
+
+def page_check(key):
+    def go():
+        from blenda4d import render_settings
+        check(render_settings.current_page(bpy.context) == key,
+              "page %s shown (%s)" % (key, render_settings.page_title(bpy.context.scene, key)))
+    return go
 
 
 def engine(e):
     bpy.context.scene.render.engine = e
+
+
+def add_two():
+    bpy.ops.blenda4d.rs_add()
+    bpy.ops.blenda4d.rs_duplicate()
+    bpy.context.scene.b4d_rsets[2].name = "Final 4K"
 
 
 def setup_values():
@@ -139,28 +93,38 @@ def setup_values():
     sc.b4d_render.v_preset = "HD720"
 
 
-def big(name, *steps):
-    out = list(steps) + [redraw_main] + [lambda: None] * 6 + [lambda: shot(name), redraw_main, lambda: None, lambda: None, lambda: shot(name)]
-    return out
-
-
 def redraw_main():
     for a in bpy.context.window_manager.windows[0].screen.areas:
         a.tag_redraw()
 
 
+def opened():
+    a = rs_area()
+    check(a is not None, "Render Settings opens in the viewport's place (Blenda's layout)")
+    sc = bpy.context.scene
+    check([r.name for r in sc.b4d_rsets][-1] == "Final 4K" and len(sc.b4d_rsets) == 3, "New and Duplicate made two more settings")
+
+
+def visit(name, key, *before):
+    return list(before) + [lambda: page(key), redraw_main] + [lambda: None] * 3 + [page_check(key), lambda: shot(name)]
+
+
+def finish():
+    print("B4D RS", "ALL OK" if not FAILS else "FAILED %d %s" % (len(FAILS), FAILS), flush=True)
+    open(os.path.join(OUT, "done.txt"), "w").write("ok")
+    bpy.ops.wm.quit_blender()
+
+
+FAILS = []
 W = [lambda: None] * 3
-PLAN = ([lambda: None] * 30 + [setup_values, open_from_tab] + [lambda: None] * 10 +
-        [report, nav, redraw] + W + [lambda: shot("rs_window", rs_window()), redraw] + W + [lambda: shot("rs_window", rs_window())] +
-        [lambda: big_page(True)] + W +
-        big("page_output", lambda: page("OUTPUT"), lambda: setattr(bpy.context.scene.b4d_render, "show_region", True)) +
-        big("page_save", lambda: page("SAVE")) +
-        big("page_multipass", lambda: page("MULTIPASS")) +
-        big("page_volumes", lambda: page("VOLUMES")) +
-        big("page_lightpaths", lambda: engine("CYCLES"), lambda: page("LIGHT_PATHS")) +
-        big("page_motion_cycles", lambda: page("MOTION_BLUR")) +
-        [lambda: big_page(False), lambda: None, off] + [lambda: None] * 10 + [after_off] +
-        [lambda: open(os.path.join(OUT, "done.txt"), "w").write("ok")])
+PLAN = ([lambda: None] * 30 + [setup_values, open_from_tab] + [lambda: None] * 10 + [opened, redraw_main] + W +
+        [lambda: shot("rs_page")] +
+        visit("page_output", "OUTPUT", lambda: setattr(bpy.context.scene.b4d_render, "show_region", True)) +
+        visit("page_save", "SAVE") + visit("page_multipass", "MULTIPASS") + visit("page_aa", "AA") +
+        visit("page_options", "OPTIONS") + visit("page_override", "OVERRIDE") +
+        visit("page_cycles", "ENGINE", lambda: engine("CYCLES")) +
+        visit("page_eevee", "ENGINE", lambda: engine("BLENDER_EEVEE")) +
+        [off] + [lambda: None] * 10 + [after_off, finish])
 _i = [0]
 
 

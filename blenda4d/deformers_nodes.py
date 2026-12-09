@@ -246,7 +246,10 @@ VALUES = {
                  ("seed", "b4d_def_seed"), ("speed", "b4d_def_speed"), ("along", "b4d_def_along")],
     "shrinkwrap": [("strength", "b4d_def_strength"), ("wrap_mode", "b4d_def_wrap_mode"), ("distance", "b4d_def_distance")],
     "smooth": [("strength", "b4d_def_strength"), ("iterations", "b4d_def_iterations")],
+    "splinewrap": [("strength", "b4d_def_strength"), ("axis", "b4d_def_axis"), ("fit", "b4d_def_fit"),
+                   ("offset", "b4d_def_offset"), ("angle", "b4d_def_angle")],
 }
+FIT_SPLINE, KEEP_LENGTH = 0, 1                  # b4d_def_fit
 DEFORMER_SPACE = ("bend", "twist", "taper", "bulge", "shear", "wave")       # the effect moves with the deformer
 
 
@@ -330,6 +333,8 @@ def fill(tree, ob, kind):
         new = _shrinkwrap(g, P, pos, M, ob)
     elif kind == "smooth":
         new = _smooth(g, P, pos)
+    elif kind == "splinewrap":
+        new = _splinewrap(g, P, pos, to_local(pos), geometry, ob)
     else:
         new = pos
     new = g.pick(present, pos, new, "VECTOR")
@@ -403,6 +408,53 @@ def _shrinkwrap(g, P, pos, M, ob):
     go = g.logic("AND", hit, close)
     moved = g.mix(pos, where, g.div(P["strength"], 100.0))
     return g.pick(go, pos, moved, "VECTOR")
+
+
+def _splinewrap(g, P, pos, local, geometry, ob):
+    """Lay the object along a spline: its length along the deformer's Axis becomes the distance along the spline
+    (Keep Length: centimetre for centimetre from the deformer's centre; Fit Spline: its whole length onto the whole
+    spline), and its cross-section follows the spline's turning. Past the spline's ends it carries on straight.
+    Rotation turns the cross-section around the spline; Offset slides it along."""
+    info = g.n.new("GeometryNodeObjectInfo")
+    info.name = "Target"
+    info.transform_space = "RELATIVE"
+    t = ob.get("b4d_def_target")
+    info.inputs["Object"].default_value = t if isinstance(t, bpy.types.Object) else None
+    curve = info.outputs["Geometry"]
+    cl = g.n.new("GeometryNodeCurveLength")
+    g.l.new(curve, cl.inputs[0])
+    total = cl.outputs[0]
+    x, y, z = g.sep(local)
+    k = g.m("FLOOR", g.mul(P["axis"], 0.5))                         # 0 X, 1 Y, 2 Z
+    sign = g.sub(1.0, g.mul(g.m("FLOORED_MODULO", P["axis"], 2.0), 2.0))
+    is_x, is_y = g.eq(k, 0.0), g.eq(k, 1.0)
+    a = g.mul(g.pick(is_x, g.pick(is_y, z, y), x), sign)
+    u = g.pick(is_x, g.pick(is_y, x, z), y)
+    v = g.mul(g.pick(is_x, g.pick(is_y, y, x), z), sign)
+    stat = g.n.new("GeometryNodeAttributeStatistic")
+    stat.domain = "POINT"
+    g.l.new(geometry, stat.inputs["Geometry"])
+    g.put(a, stat.inputs["Attribute"])
+    lo, hi = stat.outputs["Min"], stat.outputs["Max"]
+    fit = g.mul(g.div(g.sub(a, lo), g.m("MAXIMUM", g.sub(hi, lo), 1e-6)), total)
+    along = g.add(g.pick(g.eq(P["fit"], KEEP_LENGTH), fit, a), g.mul(P["offset"], SCALE))
+    on = g.m("MAXIMUM", g.m("MINIMUM", along, total), 0.0)
+    smp = g.n.new("GeometryNodeSampleCurve")
+    smp.mode = "LENGTH"
+    smp.use_all_curves = True
+    g.l.new(curve, smp.inputs["Curves"])
+    g.put(on, smp.inputs["Length"])
+    tan = g.vec("NORMALIZE", smp.outputs["Tangent"])
+    nor = g.vec("NORMALIZE", smp.outputs["Normal"])
+    bi = g.vec("CROSS_PRODUCT", tan, nor)
+    c, s_ = g.m("COSINE", P["angle"]), g.m("SINE", P["angle"])
+    u2 = g.sub(g.mul(u, c), g.mul(v, s_))
+    v2 = g.add(g.mul(u, s_), g.mul(v, c))
+    out = g.vec("ADD", smp.outputs["Position"], g.vec("SCALE", tan, scale=g.sub(along, on)))
+    out = g.vec("ADD", out, g.vec("SCALE", nor, scale=u2))
+    out = g.vec("ADD", out, g.vec("SCALE", bi, scale=v2))
+    moved = g.mix(pos, out, g.div(P["strength"], 100.0))
+    return g.pick(g.cmp("GREATER_THAN", total, 0.0), pos, moved, "VECTOR")
 
 
 def _smooth(g, P, pos):

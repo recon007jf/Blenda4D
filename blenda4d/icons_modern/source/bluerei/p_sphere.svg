@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64">
+  <!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In . SVG Version: 2.1.5 Build 84)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: url(#radial-gradient);
+      }
+
+      .st1 {
+        fill: #b7e3fa;
+      }
+    </style>
+    <radialGradient id="radial-gradient" cx="23.14" cy="42.22" fx="23.14" fy="42.22" r="35.84" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b9e0ff"/>
+      <stop offset=".53" stop-color="#7cc8f2"/>
+      <stop offset="1" stop-color="#a9daf2"/>
+    </radialGradient>
+  </defs>
+  <circle class="st0" cx="32" cy="32" r="24"/>
+  <ellipse class="st1" cx="44.48" cy="19.52" rx="4" ry="6" transform="translate(-.77 37.17) rotate(-45)"/>
+</svg>

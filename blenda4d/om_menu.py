@@ -25,7 +25,7 @@ TAGS = {
     "SCULPT": ("Sculpting", "Sculpt", "SCULPTMODE_HLT", "Multiresolution modifier"),   # put on by Subdivide while sculpting
 }
 CON = {"TARGET": "DAMPED_TRACK", "LOOK_CAMERA": "TRACK_TO", "ALIGN_SPLINE": "FOLLOW_PATH"}
-MENUS = ("Animation", "Material", "Modeling", "MoClone", "Other", "Simulation")
+MENUS = ("Animation", "Camera", "Material", "Modeling", "MoClone", "Other", "Programming", "Render", "Rigging", "Simulation")
 HOOKS = {}                            # tag key: (has, add, remove) for tags another module makes (field_tags.py)
 B4D = "b4d_tag"                       # constraints Blenda put on as a tag carry this in their name
 
@@ -44,8 +44,8 @@ def has(ob, key):
         from . import primitives
         if ob.type == "MESH" and primitives.phong_slots(ob):    # a primitive carries its own Phong, as in C4D
             return True
-        return ob.type == "MESH" and any(m.type == "NODES" and m.node_group and "Smooth by Angle" in m.node_group.name or
-                                         m.name.startswith("Smooth") for m in ob.modifiers)
+        return ob.type == "MESH" and any(m.type == "NODES" and (m.node_group and "Smooth by Angle" in m.node_group.name or
+                                         m.name.startswith("Smooth")) for m in ob.modifiers)   # (a Smooth deformer is not)
     if key == "PROTECTION":
         return all(ob.lock_location) and all(ob.lock_rotation) and all(ob.lock_scale)
     if key in {"RIGID", "COLLIDER"} and ob.get("b4d_type") == "cloner":   # MoClone: every clone is a body
@@ -66,7 +66,13 @@ def has(ob, key):
 
 def tags(ob):
     """The tags this menu put on (shown in the object's row, after the materials)."""
-    return [(icon(TAGS[k][2]), k) for k in TAGS if k not in {"MATERIAL", "PHONG"} and has(ob, k)]
+    return [(tag_icon(k), k) for k in TAGS if k not in {"MATERIAL", "PHONG"} and has(ob, k)]
+
+
+def tag_icon(key):
+    """A tag's picture: Modern's own when it has one (icon_map.TAG), an int icon_value; else Blender's icon name."""
+    from . import icon_map, style
+    return style.pic(icon_map.TAG.get(key) or icon_map.TAG.get(key.partition("|")[0])) or icon(TAGS[key][2])   # "KIND|name": one of several
 
 
 def _mesh_only(key):
@@ -129,7 +135,7 @@ def remove(context, ob, key):
             from . import tag_pages
             tag_pages.keep_hold(ob)
     elif key == "PHONG":
-        for m in [m for m in ob.modifiers if m.name.startswith("Smooth")]:
+        for m in [m for m in ob.modifiers if m.type == "NODES" and m.name.startswith("Smooth")]:
             ob.modifiers.remove(m)
     elif key == "PROTECTION":
         ob.lock_location = ob.lock_rotation = ob.lock_scale = (False, False, False)
@@ -188,7 +194,8 @@ def _tag_menu(group):
             if t[0] == group:
                 from . import icons as _icons
                 own = _icons.icon(key.lower(), "om")      # our own drawing where there is one (Phong)
-                kw = {"icon_value": own} if own else {"icon": icon(t[2])}
+                pic = own or tag_icon(key)
+                kw = {"icon_value": pic} if isinstance(pic, int) else {"icon": pic}
                 self.layout.operator("blenda4d.om_tag", text=t[1], **kw).key = key
     return type(f"BLENDA4D_MT_om_tags_{group.lower()}", (bpy.types.Menu,), {
         "bl_idname": f"BLENDA4D_MT_om_tags_{group.lower()}", "bl_label": f"{group} Tags", "bl_description": f"Add {group.lower()} tags", "draw": draw})
@@ -205,7 +212,8 @@ class BLENDA4D_MT_om_tags_remove(bpy.types.Menu):
     def draw(self, context):
         found = [k for k in TAGS if any(has(ob, k) for ob in context.selected_objects)]
         for k in found:
-            o = self.layout.operator("blenda4d.om_tag", text=TAGS[k][1], icon=icon(TAGS[k][2]))
+            pic = tag_icon(k)
+            o = self.layout.operator("blenda4d.om_tag", text=TAGS[k][1], **({"icon_value": pic} if isinstance(pic, int) else {"icon": pic}))
             o.key, o.off = k, True
         if not found:
             self.layout.label(text="No tags on the selected objects")

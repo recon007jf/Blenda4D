@@ -4,6 +4,8 @@ and the field shapes drawn in the viewport. The nodes they make are in moclone_f
 import math
 
 import bpy
+
+from . import icon_map as _icon_map, style as _style
 import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
@@ -196,7 +198,7 @@ def create(context, k):
         for g in [o for o in sel if o.get("b4d_type") in MOGENS + fx.NESTS]:  # a selected Cloner (or Group) takes it at once
             add_effector(g, ob, gen_list(g, context))
     else:
-        for e in [o for o in sel if fx.is_effector(o)]:                     # a selected effector takes the field
+        for e in [o for o in sel if fx.is_effector(o) or _particle_force(o)]:   # a selected effector or force takes the field
             add_field(e, ob)
         subject = getattr(context.window_manager, "b4d_am_subject", "")
         if subject.startswith("OTAG:"):                                     # made from a tag's page: it joins that page's list
@@ -216,6 +218,12 @@ def create(context, k):
                         t.use_fields = True
                     field_tags._touch(owner)
     return ob
+
+
+def _particle_force(ob):
+    """A particle force (Gravity, Wind, Field Force, ...) or Field Condition: it takes fields like an effector."""
+    from . import particles
+    return ob is not None and particles.kind(ob) in particles.TAKES_FIELDS
 
 
 def add_effector(gen, eff, lst="b4d_fx_list"):
@@ -342,13 +350,16 @@ def _list(col, ob, which):
         split = line.split(factor=0.62, align=True)
         left, row = split.row(align=True), split.row(align=True)
         left.alignment = "LEFT"
-        if it.obj is None:
+        drawn = which == "field" and any([fn(left, row, ob, i, it) for fn in FIELD_ROWS])
+        if drawn:
+            pass
+        elif it.obj is None:
             left.label(text="(gone)", icon="ERROR")
         else:
             left.prop(it, "on", text="")
             from . import icons
             op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False,
-                               **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "effectors" if which == "fx" else "fields"))
+                               **_style.pic_kw(_icon_map.KIND.get(it.obj.get("b4d_type")), **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "effectors" if which == "fx" else "fields")))
             op.name = it.obj.name
             row.prop(it, "strength" if which == "fx" else "opacity", text="")
         for icon, step in (("TRIA_UP", -1), ("TRIA_DOWN", 1)):
@@ -359,6 +370,12 @@ def _list(col, ob, which):
     col.separator()
     col.menu("BLENDA4D_MT_field_add" if which == "field" else "BLENDA4D_MT_fx_add",
              text="Add Field" if which == "field" else "Add Effector", icon="ADD")
+    for fn in FIELD_EXTRAS if which == "field" else ():
+        fn(col, ob)
+
+
+FIELD_ROWS = []      # fn(left, right, effector, index, entry) -> True when it drew the row's name (moclone_field_layers.py)
+FIELD_EXTRAS = []    # fn(layout, effector): more under the fields list
 
 
 def page_cloner_effectors(col, ob):
@@ -472,6 +489,11 @@ def page_parameter(col, ob):
     if ob.b4d_fx_color_mode == "CUSTOM":
         c.prop(ob, "b4d_fx_color")
     c.prop(ob, "b4d_fx_visibility")
+    for rows in PARAM_ROWS:
+        rows(c, ob)
+
+
+PARAM_ROWS = []      # fn(layout, effector): more rows at the end of the Parameter page (moclone_modify.py)
 
 
 def page_fields(col, ob):
@@ -535,7 +557,7 @@ def drop(context, objs, event):
         for o in objs:
             if fx.is_effector(o) and o != ob:
                 add_effector(ob, o); took = True
-    elif (fx.is_effector(ob) or (ob is not None and ob.get("b4d_type") == "polyfx")) and tab == "FIELDS":
+    elif (fx.is_effector(ob) or _particle_force(ob) or (ob is not None and ob.get("b4d_type") == "polyfx")) and tab == "FIELDS":
         for o in objs:
             if fx.is_field(o):
                 add_field(ob, o); took = True

@@ -45,6 +45,10 @@ def op(idname, **kw):
     return go
 
 
+def shown(name):
+    return bpy.data.objects[name].visible_get()
+
+
 MENUS = ("snap", "workplane", "symmetry", "solo", "render_view", "render")
 def open_menu(m):
     """Open a hold menu (Blender draws it right away: an error in its draw shows as a traceback in the log)."""
@@ -101,14 +105,12 @@ steps = [first,
          op("blenda4d.tb_symmetry", axis="Y"), op("blenda4d.tb_symmetry", axis="X"),
          lambda: check("symmetry off", not bpy.data.objects["Cube"].data.use_mirror_x),
          op("blenda4d.tb_solo"), lambda: None,
-         lambda: check("solo active", view()[2].local_view is not None
-                       and bpy.data.objects["Cube"].local_view_get(view()[2]) and not bpy.data.objects["Sphere"].local_view_get(view()[2])),
+         lambda: check("solo active", shown("Cube") and not shown("Sphere")),      # Solo hides the others (solo.py)
          lambda: shot("tb_solo"),
-         op("blenda4d.tb_solo"), lambda: None, lambda: check("solo off", view()[2].local_view is None),
-         lambda: select("Group"), op("blenda4d.tb_solo", which="HIERARCHY"), lambda: None,
-         lambda: check("solo hierarchy", view()[2].local_view is not None and bpy.data.objects["Cube"].local_view_get(view()[2])
-                       and not bpy.data.objects["Torus"].local_view_get(view()[2])),
-         op("blenda4d.tb_solo"), lambda: None,
+         op("blenda4d.tb_solo"), lambda: None, lambda: check("solo off", shown("Cube") and shown("Sphere")),
+         lambda: select("Group"), op("blenda4d.solo", mode="HIERARCHY"), lambda: None,
+         lambda: check("solo hierarchy", shown("Cube") and not shown("Torus")),
+         op("blenda4d.solo", mode="OFF"), lambda: None,
          op("blenda4d.tb_render_view"), lambda: check("render view on", view()[2].shading.type == "RENDERED"),
          lambda: shot("tb_render_view"),
          op("blenda4d.tb_render_view"), lambda: check("render view off", view()[2].shading.type != "RENDERED"),

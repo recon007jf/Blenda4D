@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Renaming in place: a name turns into a text field right where it is (Blenda never renames through a pop-up).
 
 An edit is a dict {"text", "cursor", "anchor", ...}: the text is selected from anchor to cursor. Typing, pasting,
@@ -180,7 +181,9 @@ def draw_field(e, x0, y0, x1, y1, tx, size, s):
     shader = gpu.shader.from_builtin("UNIFORM_COLOR")
     gpu.state.blend_set("ALPHA")
     e["box"] = (x0, y0, x1, y1)
-    _rect(shader, x0, y0, x1, y1, (*th.outline[:3], 1.0))
+    from . import style
+    modern = style.is_modern()                      # Modern's fields have no outline colour: a steel-blue edge instead
+    _rect(shader, x0, y0, x1, y1, (0.659, 0.753, 0.861, 1.0) if modern else (*th.outline[:3], 1.0))
     _rect(shader, x0 + 1, y0 + 1, x1 - 1, y1 - 1, (*th.inner_sel[:3], 1.0))
     fid = 0
     blf.size(fid, size)
@@ -202,7 +205,7 @@ def draw_field(e, x0, y0, x1, y1, tx, size, s):
         sx0 = x + blf.dimensions(fid, text[:a])[0]
         sx1 = x + blf.dimensions(fid, text[:b])[0]
         _rect(shader, max(x0 + 1, sx0 - 1 * s), y0 + 2 * s, min(x1 - 2 * s, sx1 + 1 * s), y1 - 2 * s,
-              (*th.item[:3], 0.9))
+              (0.341, 0.349, 0.478, 1.0) if modern else (*th.item[:3], 0.9))   # Modern: indigo, white text reads
     gpu.state.scissor_test_set(True)
     gpu.state.scissor_set(int(x0 + 1), int(y0), max(1, int(x1 - x0 - 2)), int(y1 - y0))
     blf.color(fid, *th.text_sel[:3], 1.0)

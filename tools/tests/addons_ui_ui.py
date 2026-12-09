@@ -1,6 +1,7 @@
-# UI run of the Add-ons menu with an outside add-on enabled (name in B4D_TEST_ADDON, found on BLENDER_USER_SCRIPTS):
+# UI run of the Add-ons menu with an outside add-on enabled (name in B4D_TEST_ADDON, found on BLENDER_USER_SCRIPTS;
+# without it, the stand-in fixtures/b4d_test_addon.py):
 # the Add-ons menu, its Add Menu Items popup (an item is picked with the keyboard and must make its object, also one
-# that needs a viewport), the viewport sidebar (Add-on Panels, then N), the Blender Properties window, the Attribute
+# that needs a viewport), the viewport sidebar (Add-on Panels, then N, S: C4D's display menu), the Blender Properties window, the Attribute
 # Manager's Edit menu; then the switch off and on.
 #   BLENDER_USER_CONFIG=<scratch> BLENDER_USER_SCRIPTS=<scratch>/scripts B4D_OUT=<scratch> B4D_TEST_ADDON=my_test_addon \
 #     Blender --factory-startup --enable-event-simulate --window-geometry 100 60 1700 1000 --python tools/tests/addons_ui_ui.py
@@ -15,8 +16,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ns = runpy.run_path(os.path.join(HERE, "..", "try_ui.py"))
 PLAN, shot = ns["PLAN"], ns["shot"]
 ADDON = os.environ.get("B4D_TEST_ADDON", "")
-if ADDON:
-    addon_utils.enable(ADDON, default_set=True)
+if not ADDON:                                             # no add-on named: the stand-in in fixtures/
+    import sys
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    ADDON = "b4d_test_addon"
+addon_utils.enable(ADDON, default_set=True)
 
 
 def win():
@@ -149,11 +153,11 @@ W = [lambda: None] * 3
 done = PLAN.pop()
 PLAN += [keymap_n, mouse_to_view, call_menu("BLENDA4D_MT_main_addons")] + W + [lambda: capture("ao_menu"), lambda: key("ESC"),
          mouse_to_view, addons_popup] + W + [lambda: capture("ao_add_popup"), pick(1)] + W + [has("ViewThing"),
-         mouse_to_view, addons_popup] + W + [lambda: key("DOWN_ARROW"), lambda: capture("ao_add_popup_2"), pick(0)] + W + [has("TestThing"),
+         mouse_to_view, addons_popup] + W + [lambda: key("UP_ARROW"), lambda: capture("ao_add_popup_2"), pick(0)] + W + [has("TestThing"),   # it opens on the last pick: up one
          lambda: shot("ao_after_add"),
          panels] + W + [sidebar(True, "Add-on Panels"), lambda: capture("ao_sidebar"),
-         mouse_to_view, lambda: None, lambda: key("N"), last_op, sidebar(False, "N key")] + W + [sidebar(False, "N key (later)"),
-         lambda: key("N"), sidebar(True, "N key again")] + W + [sidebar(True, "N key again"),
+         mouse_to_view, lambda: None, lambda: key("N"), lambda: None, lambda: key("S"), last_op, sidebar(False, "N, S")] + W + [sidebar(False, "N, S (later)"),
+         lambda: key("N"), lambda: None, lambda: key("S"), sidebar(True, "N, S again")] + W + [sidebar(True, "N, S again"),
          call_menu("BLENDA4D_MT_view_panel", "VIEW_3D")] + W + [lambda: capture("ao_panel_menu"), lambda: key("ESC"),
          panels] + W + [sidebar(False, "Add-on Panels again"),
          props] + W * 2 + [props_check, lambda: capture("ao_props_main")] + W * 2 + [props_shot] + W + [props_shot,

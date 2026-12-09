@@ -21,7 +21,7 @@ from . import roles
 TABS = (("AUTO", "Auto"), ("ALL", "All"), ("MODELS", "Models"), ("MATERIALS", "Materials"), ("MEDIA", "Media"),
         ("NODES", "Nodes"), ("OPERATORS", "Operators"), ("SCENES", "Scenes"), ("PRESETS", "Presets"),
         ("HDRIS", "HDRIs"), ("POSES", "Poses"), ("BRUSHES", "Brushes"))
-GREY_TABS = {"MEDIA", "OPERATORS", "PRESETS"}
+GREY_TABS = {"MEDIA", "OPERATORS"}
 HOME = (("MATERIAL", "Materials", "MATERIALS"), ("MESH_CUBE", "Models", "MODELS"), ("WORLD", "HDRIs", "HDRIS"),
         ("FILE_BLEND", "Templates", "SCENES"), ("ARMATURE_DATA", "Motion Capture", "POSES"), ("NODETREE", "Nodes", "NODES"),
         ("BRUSH_DATA", "Brushes", "BRUSHES"), ("ASSET_MANAGER", "All Assets", "ALL"))
@@ -47,7 +47,8 @@ HEAD_UNITS = 2.2          # the grid's title and item count
 GAP_UNITS = 0.25          # between two rows of tiles
 
 _st = {"home": True, "folder": None, "open": set(), "sel": "", "hist": [], "fut": [], "last_tab": None,
-       "new": [], "click": ("", 0.0), "smart_open": True, "geom": None}
+       "new": [], "click": ("", 0.0), "smart_open": True, "geom": None,
+       "more": set(), "order": []}      # more: folders picked with Shift or Cmd/Ctrl besides the open one
 _previews = []
 
 
@@ -128,8 +129,19 @@ def _shown_libraries(context):
 
 
 def _catalog_paths(libs):
-    """{library path: {uuid: catalog path}}"""
-    return {path: {u: p for u, p, _s in lib.read_catalogs(path)} for _n, path, _w in libs}
+    """{library path: {uuid: catalog path}}; Blenda's presets keep their folder's path as its id."""
+    from . import particles_presets as presets
+    out = {path: {u: p for u, p, _s in lib.read_catalogs(path)} for _n, path, _w in libs}
+    out[presets.LIBRARY] = {f: f for f in presets.folders()}
+    return out
+
+
+def _presets(context):
+    """Blenda's own presets, shown with every library (they are part of Blenda, not of a library)."""
+    from . import particles_presets as presets
+    if context.window_manager.b4d_ab_library != "ALL" and context.window_manager.b4d_ab_tab != "PRESETS":
+        return []
+    return presets.rows()
 
 
 _indexed = set()
@@ -148,7 +160,7 @@ def shown_assets(context):
     wm = context.window_manager
     libs = _shown_libraries(context)
     cats = _catalog_paths(libs)
-    rows = [a for _n, path, _w in libs for a in lib.assets(path)]
+    rows = [a for _n, path, _w in libs for a in lib.assets(path)] + _presets(context)
     tab = wm.b4d_ab_tab
     if tab in lib.TAB_TYPES:
         rows = [a for a in rows if a["type"] in lib.TAB_TYPES[tab]]
@@ -167,8 +179,11 @@ def shown_assets(context):
     elif folder == UNCAT:
         rows = [a for a in rows if not cats.get(a["library"], {}).get(a["catalog"])]
     elif folder:
-        rows = [a for a in rows if (cats.get(a["library"], {}).get(a["catalog"]) or "\0") == folder
-                or (cats.get(a["library"], {}).get(a["catalog"]) or "\0").startswith(folder + "/")]
+        picked = picked_folders() or [folder]
+        def inside(a):
+            c = cats.get(a["library"], {}).get(a["catalog"]) or "\0"
+            return any(c == f or c.startswith(f + "/") for f in picked)
+        rows = [a for a in rows if inside(a)]
     needle = wm.b4d_ab_search.strip().lower()
     if needle:
         rows = [a for a in rows if needle in a["name"].lower() or any(needle in t.lower() for t in a.get("tags", ()))]
@@ -184,7 +199,17 @@ def _title(context):
     for key, _i, label in SMART:
         if key == folder:
             return label
+    if len(picked_folders()) > 1:
+        return f"{len(picked_folders())} Folders"
     return folder.rsplit("/", 1)[-1]
+
+
+def picked_folders():
+    """The folders picked in the list: the open one first, then those added with Shift or Cmd/Ctrl."""
+    f = _real_folder()
+    if not f or f == UNCAT:
+        return [f] if f else []
+    return [f] + sorted(_st["more"] - {f}, key=str.lower)
 
 
 def _go(folder=None, home=False):
@@ -192,55 +217,83 @@ def _go(folder=None, home=False):
     del _st["hist"][:-30]
     _st["fut"].clear()
     _st["folder"], _st["home"] = folder, home
+    _st["more"].clear()
 
 
 # --- drawing --------------------------------------------------------------------------------------------------------
 
 def _draw_tree(col, context, libs):
-    from . import inline_edit
-    r = col.row(align=True)
-    r.alignment = "LEFT"
-    r.operator("blenda4d.ab_fold", text="", emboss=False,
-               icon="DISCLOSURE_TRI_DOWN" if _st["smart_open"] else "DISCLOSURE_TRI_RIGHT").folder = "@SMART"
-    r.label(text="Smart Searches", icon="ASSET_MANAGER")
+    from . import inline_edit, pin
+    u = _unit()
+    items = []                                        # (height in pixels, draw): rows left out under the fixed top
+
+    def smart_head():
+        r = col.row(align=True)
+        r.alignment = "LEFT"
+        r.operator("blenda4d.ab_fold", text="", emboss=False,
+                   icon="DISCLOSURE_TRI_DOWN" if _st["smart_open"] else "DISCLOSURE_TRI_RIGHT").folder = "@SMART"
+        r.label(text="Smart Searches", icon="ASSET_MANAGER")
+    items.append((u, smart_head))
+    keys = [None]                                     # the folder each item opens, for a Shift/Cmd-click
     if _st["smart_open"]:
         for key, icon, label in SMART:
-            r = col.row(align=True)
-            r.alignment = "LEFT"
-            r.enabled = key not in GREY_SMART
-            r.separator(factor=3.0)
-            r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
-                       depress=_st["folder"] == key).folder = key
-    col.separator()
-    paths = sorted({p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}, key=str.lower)
-    u = _unit()
+            def smart(key=key, icon=icon, label=label):
+                r = col.row(align=True)
+                r.alignment = "LEFT"
+                r.enabled = key not in GREY_SMART
+                r.separator(factor=3.0)
+                r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
+                           depress=_st["folder"] == key).folder = key
+            items.append((u, smart))
+            keys.append(key)
+    items.append((int(6 * bpy.context.preferences.system.ui_scale), col.separator))
+    keys.append(None)
+    paths = {p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}
+    if _presets(context):
+        from . import particles_presets as presets
+        paths |= {presets.FOLDER.split("/")[0], *presets.folders()}
+    paths = sorted(paths, key=str.lower)
     tree_w = max(4.0 * u, (context.region.width if context.region else 300) * SPLIT - 0.5 * u)
     have = set(paths)
+    _st["order"] = []
     for p in paths:
         parts = p.split("/")
         if any("/".join(parts[:i]) not in _st["open"] for i in range(1, len(parts))):
             continue                                  # under a folded folder
-        kids = any(q.startswith(p + "/") for q in have)
-        # fixed pixel places: the indent and the arrow keep their size in a narrow column (squeezed, Blender greyed
-        # the arrows and dropped names); only a long name gives way, shortened with "..."
-        sp = col.split(factor=min(0.7, (1.5 * 0.5 * u * (len(parts) - 1) + 1.1 * u) / tree_w), align=True)
-        left = sp.row(align=True)
-        left.alignment = "RIGHT"
-        if kids:
-            left.operator("blenda4d.ab_fold", text="", emboss=False,
-                          icon="DISCLOSURE_TRI_DOWN" if p in _st["open"] else "DISCLOSURE_TRI_RIGHT").folder = p
-        else:
-            left.label(text="", icon="BLANK1")
-        r = sp.row(align=True)
+        _st["order"].append(p)                        # the shown order, for a Shift-click range
+
+        def folder(p=p, parts=parts):
+            kids = any(q.startswith(p + "/") for q in have)
+            # fixed pixel places: the indent and the arrow keep their size in a narrow column (squeezed, Blender greyed
+            # the arrows and dropped names); only a long name gives way, shortened with "..."
+            sp = col.split(factor=min(0.7, (1.5 * 0.5 * u * (len(parts) - 1) + 1.1 * u) / tree_w), align=True)
+            left = sp.row(align=True)
+            left.alignment = "RIGHT"
+            if kids:
+                left.operator("blenda4d.ab_fold", text="", emboss=False,
+                              icon="DISCLOSURE_TRI_DOWN" if p in _st["open"] else "DISCLOSURE_TRI_RIGHT").folder = p
+            else:
+                left.label(text="", icon="BLANK1")
+            r = sp.row(align=True)
+            r.alignment = "LEFT"
+            sel = not _st["home"] and (_st["folder"] == p or (p in _st["more"] and bool(_real_folder())))
+            if not inline_edit.field(r, ("folder", p), icon="FILE_FOLDER"):    # being renamed: the name typed right here
+                r.operator("blenda4d.ab_open", text=parts[-1], icon="FILE_FOLDER", emboss=sel, depress=sel).folder = p
+        items.append((u, folder))
+        keys.append(p)
+
+    def uncategorized():
+        r = col.row(align=True)
         r.alignment = "LEFT"
-        sel = _st["folder"] == p and not _st["home"]
-        if not inline_edit.field(r, ("folder", p), icon="FILE_FOLDER"):    # being renamed: the name typed right here
-            r.operator("blenda4d.ab_open", text=parts[-1], icon="FILE_FOLDER", emboss=sel, depress=sel).folder = p
-    r = col.row(align=True)
-    r.alignment = "LEFT"
-    r.label(text="", icon="BLANK1")
-    sel = _st["folder"] == UNCAT and not _st["home"]
-    r.operator("blenda4d.ab_open", text="Uncategorized", icon="FILE_FOLDER", emboss=sel, depress=sel).folder = UNCAT
+        r.label(text="", icon="BLANK1")
+        sel = _st["folder"] == UNCAT and not _st["home"]
+        r.operator("blenda4d.ab_open", text="Uncategorized", icon="FILE_FOLDER", emboss=sel, depress=sel).folder = UNCAT
+    items.append((u, uncategorized))
+    keys.append(UNCAT)
+    skip = pin.rows(context, [h for h, _fn in items], "tree")
+    _st["tree"] = (context.area.as_pointer(), [h for h, _fn in items], keys, skip)
+    for _h, fn in items[skip:]:   # (Joseph, Dec 8)
+        fn()
 
 
 def _columns(context, scale):
@@ -260,20 +313,37 @@ def _draw_home(right, context):
     tile = (_inset(context)[1] * (1 - SPLIT) - 2 * 8 * unit / 20) / 2 - unit * 0.5   # one tile's width in pixels
     # every tile keeps its icon only while every name still fits beside one (Blender pads text and icon 1.75 units)
     icons = all(menus._text_width(label) + unit * 1.75 <= tile for _i, label, _t in HOME)
+    from .style import is_modern
     for icon, label, tab in HOME:
         c = grid.column(align=True)
         c.scale_y = 3.0
+        if is_modern():
+            c.emboss = "PIE_MENU"       # Modern: a tile that will hold a picture keeps square corners (theme.SQUARE)
         c.operator("blenda4d.ab_show", text=label, icon=icon if icons else "NONE").tab = tab
     _st["geom"] = None
 
 
 def _draw_grid(right, context):
+    from . import pin
     wm = context.window_manager
     rows = shown_assets(context)
-    right.label(text=_title(context))
-    sub = right.row()
-    sub.enabled = False
-    sub.label(text=f"{len(rows)} {'Item' if len(rows) == 1 else 'Items'}")
+    u = _unit()
+    space = round(2 * context.preferences.system.ui_scale)    # Blender's spacing between two items of a column
+    if wm.b4d_ab_view == "LIST":
+        lines = [u] * len(rows)
+    elif rows:
+        n = _columns(context, wm.b4d_ab_size)
+        lines = [round((wm.b4d_ab_size + 1 + GAP_UNITS) * u)] * ((len(rows) + n - 1) // n)
+    else:
+        lines = []
+    skip = pin.rows(context, [u + space, u + space] + lines, "grid")   # under the fixed top (Joseph, Dec 8): the
+    if skip < 1:                                                       # title and the count are its first rows
+        right.label(text=_title(context))
+    if skip < 2:
+        sub = right.row()
+        sub.enabled = False
+        sub.label(text=f"{len(rows)} {'Item' if len(rows) == 1 else 'Items'}")
+    skip = max(0, skip - 2)
     if not rows:
         right.separator()
         hint = right.column()
@@ -286,7 +356,7 @@ def _draw_grid(right, context):
         return
     if wm.b4d_ab_view == "LIST":
         col = right.column(align=True)
-        for a in rows:
+        for a in rows[skip:]:
             r = col.row(align=True)
             r.alignment = "LEFT"
             k = lib.key_of(a)
@@ -297,7 +367,7 @@ def _draw_grid(right, context):
     scale = wm.b4d_ab_size
     n = _columns(context, scale)
     keys = []
-    for i in range(0, len(rows), n):
+    for i in range(skip * n, len(rows), n):
         line = right.row()
         for j in range(n):
             c = line.column(align=True)
@@ -310,12 +380,26 @@ def _draw_grid(right, context):
             c.template_icon(icon_value=_preview_icon(a), scale=scale)
             c.operator("blenda4d.ab_pick", text=a["name"], depress=k == _st["sel"]).key = k
         right.separator(factor=0.2)
-    _st["geom"] = {"cols": n, "keys": keys, "scale": scale, "area": context.area.as_pointer()}
+    _st["geom"] = {"cols": n, "keys": keys, "scale": scale, "area": context.area.as_pointer(), "skip": skip}
 
 
-def draw(layout, context):
-    from . import toolcol
+def draw(layout, context, guest=False):
+    """The Asset Browser. `guest`: drawn as a tab of another manager (tabs.py), under that one's title row."""
+    from . import pin, tabs, toolcol
+    if not guest:                                     # its menus, tabs and buttons stay at the top (Joseph, Dec 8)
+        from .managers import PINNED
+        if tabs.page(context.area) in PINNED:
+            pin.top(layout, context)
+        else:
+            pin.clear(context)
     layout = toolcol.beside(layout, context)          # the tools column runs down the browser's left edge
+    titled = not guest and bool(tabs.groups(context.area).get("ASSETS"))
+    _st["titled"] = guest or titled                   # a row of tabs above the menus: the grid starts a row lower
+    if titled:                                        # it hosts tabs: their row, with the grip, above its menus
+        tabs.draw_title(layout, context, "ASSETS")
+        shown = tabs.page(context.area)
+        if shown != "ASSETS":
+            return tabs.draw_page(layout, context, shown)
     wm = context.window_manager
     libs = _shown_libraries(context)
     _ensure_indexed(libs)
@@ -323,7 +407,9 @@ def draw(layout, context):
         if _st["last_tab"] is not None:
             _st["home"] = False
         _st["last_tab"] = wm.b4d_ab_tab
-    bar = layout.row(align=True)
+    from . import grip
+    outer = None if _st["titled"] else grip.draw(layout, context)   # Modern: the grip first, before the menus
+    bar = (outer or layout).row(align=True)
     menus = bar.row(align=True)
     menus.alignment = "LEFT"
     try:
@@ -366,12 +452,14 @@ def draw(layout, context):
     else:
         _draw_grid(right, context)
     layout.separator()
+    pin.end(layout, context)
     line = lib.status()
     if line:
         layout.label(text=line, icon="TIME")
     elif lib.failures():
         layout.label(text=f"{len(lib.failures())} could not be added (see the console)", icon="ERROR")
-    if not roles.areas(context.screen, "AB_BAR"):      # a layout saved before the browser had its own bottom strip
+    from . import footers
+    if not roles.areas(context.screen, "AB_BAR") and footers.footed(context.area) is None:   # a layout saved before the strip
         draw_bar(layout, context)
 
 
@@ -415,7 +503,8 @@ _last_click = []             # [folder, time] of the last click on a folder: a q
 class BLENDA4D_OT_ab_open(_Op, bpy.types.Operator):
     bl_idname = "blenda4d.ab_open"
     bl_label = "Open Folder"
-    bl_description = "Show the assets in this folder. Double-click one of your folders to rename it in place"
+    bl_description = ("Show the assets in this folder. Shift-click picks a range of folders, Cmd/Ctrl-click adds or "
+                      "takes one away. Double-click one of your folders to rename it in place")
     folder: bpy.props.StringProperty()
 
     def invoke(self, context, event):
@@ -621,6 +710,13 @@ def _give_material(ob, mat):
 def place(context, a, location=None, target=None):
     """Bring an asset into the scene. location: where an object goes (else the 3D cursor); target: the object a
     material, node group or animation goes onto (else the selected objects)."""
+    if a["type"] == "presets":                       # Blenda's own presets are built, not loaded from a file
+        from . import particles_presets as presets
+        out = presets.place(context, a, location=location, target=target)
+        m = _marks()
+        m["used"][lib.key_of(a)] = time.time()
+        _save_marks(m)
+        return out
     block = _load(a)
     scene = context.scene
     coll = context.collection or scene.collection
@@ -708,11 +804,78 @@ def asset_at(context, x, y):
     colw = (region.width - left) / g["cols"]
     col = int((vx - left) // colw)
     tile_h = (g["scale"] + 1 + GAP_UNITS) * u
-    row = int((-vy - (TOP_UNITS + HEAD_UNITS) * u) // tile_h)
-    if row < 0 or not 0 <= col < g["cols"]:
+    top = TOP_UNITS + (1 if _st.get("titled") else 0)  # a row of tabs above the menus (tabs.py)
+    from . import pin
+    row = int((-vy + pin.shift(region, "grid") - (top + HEAD_UNITS) * u) // tile_h)   # where it would be unpinned
+    if row < g.get("skip", 0) or not 0 <= col < g["cols"]:   # (rows under the fixed top are not drawn, Dec 8)
         return None
+    row -= g.get("skip", 0)                            # keys holds the rows drawn
     i = row * g["cols"] + col
     return g["keys"][i] if i < len(g["keys"]) else None
+
+
+def folder_at(context, x, y):
+    """The folder whose row in the folder list is under a window position, or None (see TOP_UNITS)."""
+    t = _st.get("tree")
+    region = context.region
+    if not t or region is None or context.area.as_pointer() != t[0]:
+        return None
+    vx, vy = region.view2d.region_to_view(x - region.x, y - region.y)
+    ins, free = _inset(context)
+    if not ins <= vx < ins + free * SPLIT:
+        return None
+    from . import pin
+    top = TOP_UNITS + (1 if _st.get("titled") else 0)
+    pos = -vy + pin.shift(region, "tree") - (top - 0.45) * _unit()   # the list starts higher than the grid's tiles
+    _a, heights, keys, skip = t
+    y = 0.0
+    for i, h in enumerate(heights):
+        if y <= pos < y + h:
+            return keys[i] if i >= skip else None
+        y += h
+    return None
+
+
+def pick_more(folder, event):
+    """Shift-click: every shown folder from the open one to this one. Cmd/Ctrl-click: this one added or taken away.
+    True when done (only your own folders take part)."""
+    cur = _real_folder()
+    if not folder or folder.startswith("@"):
+        return False
+    if not cur or cur == UNCAT:                           # nothing of yours open yet: this one opens
+        _go(folder)
+        _redraw()
+        return True
+    order = _st["order"]
+    if event.shift and cur in order and folder in order:
+        a, b = sorted((order.index(cur), order.index(folder)))
+        _st["more"] |= set(order[a:b + 1]) - {cur}
+    elif folder == cur:
+        rest = sorted(_st["more"], key=str.lower)
+        if rest:                                          # the open folder taken away: the next one opens
+            _st["folder"] = rest[0]
+            _st["more"].discard(rest[0])
+    else:
+        _st["more"].symmetric_difference_update({folder})
+    _redraw()
+    return True
+
+
+class BLENDA4D_OT_ab_folder_more(bpy.types.Operator):
+    bl_idname = "blenda4d.ab_folder_more"
+    bl_label = "Pick More Folders"
+    bl_description = "Shift-click picks a range of folders, Cmd/Ctrl-click adds or takes one away"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return roles.shows(context.area, "ASSETS") and context.region is not None and context.region.type == "WINDOW"
+
+    def invoke(self, context, event):
+        if pick_more(folder_at(context, event.mouse_x, event.mouse_y), event):
+            _last_click.clear()
+            return {"FINISHED"}
+        return {"PASS_THROUGH"}
 
 
 def _viewport_under(context, x, y):
@@ -831,7 +994,7 @@ class BLENDA4D_OT_ab_asset_menu(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
     def invoke(self, context, event):
         key = asset_at(context, event.mouse_x, event.mouse_y)
@@ -851,7 +1014,7 @@ class BLENDA4D_OT_ab_drag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
     def invoke(self, context, event):
         self.key = asset_at(context, event.mouse_prev_press_x, event.mouse_prev_press_y)
@@ -987,14 +1150,16 @@ class BLENDA4D_OT_ab_delete_folder(bpy.types.Operator):
         return bool(_real_folder())
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event, message=f"Delete the folder {_real_folder()}? "
-                                                     "Its assets stay in the library.")
+        picked = picked_folders()
+        what = f"the folder {picked[0]}" if len(picked) == 1 else f"these {len(picked)} folders"
+        return context.window_manager.invoke_confirm(self, event, message=f"Delete {what}? "
+                                                     "Their assets stay in the library.")
 
     def execute(self, context):
-        old = _real_folder()
-        for _n, path, ok in _shown_libraries(context):
-            if ok and any(p == old for _u, p, _s in lib.read_catalogs(path)):
-                lib.delete_catalog(path, old)
+        for old in picked_folders():
+            for _n, path, ok in _shown_libraries(context):
+                if ok and any(p == old for _u, p, _s in lib.read_catalogs(path)):
+                    lib.delete_catalog(path, old)
         _go(UNCAT)
         _redraw()
         return {"FINISHED"}
@@ -1021,7 +1186,7 @@ class BLENDA4D_OT_ab_folder_menu(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return roles.role(context.area) == "ASSETS" and context.region is not None and context.region.type == "WINDOW"
+        return roles.shows(context.area, "ASSETS") and context.region is not None and context.region.type == "WINDOW"
 
     def invoke(self, context, event):
         ins, free = _inset(context)
@@ -1123,7 +1288,7 @@ class BLENDA4D_FH_asset_drop(bpy.types.FileHandler):
 
     @classmethod
     def poll_drop(cls, context):
-        return roles.role(context.area) == "ASSETS"
+        return roles.shows(context.area, "ASSETS")
 
 
 # --- menus ----------------------------------------------------------------------------------------------------------
@@ -1184,7 +1349,7 @@ class BLENDA4D_MT_ab_libraries(bpy.types.Menu):
 
 
 MENUS = (BLENDA4D_MT_ab_create, BLENDA4D_MT_ab_edit, BLENDA4D_MT_ab_view, BLENDA4D_MT_ab_libraries)
-classes = (BLENDA4D_PT_ab_bar, BLENDA4D_OT_ab_open, BLENDA4D_OT_ab_fold, BLENDA4D_OT_ab_show, BLENDA4D_OT_ab_home, BLENDA4D_OT_ab_back,
+classes = (BLENDA4D_PT_ab_bar, BLENDA4D_OT_ab_open, BLENDA4D_OT_ab_folder_more, BLENDA4D_OT_ab_fold, BLENDA4D_OT_ab_show, BLENDA4D_OT_ab_home, BLENDA4D_OT_ab_back,
            BLENDA4D_OT_ab_forward, BLENDA4D_OT_ab_favorite, BLENDA4D_OT_ab_refresh, BLENDA4D_OT_ab_library_prefs,
            BLENDA4D_OT_ab_pick, BLENDA4D_OT_ab_add_to_scene, BLENDA4D_OT_ab_assign, BLENDA4D_OT_ab_to_mm,
            BLENDA4D_MT_ab_asset, BLENDA4D_OT_ab_asset_menu, BLENDA4D_OT_ab_drag, BLENDA4D_OT_ab_new_folder,
@@ -1228,6 +1393,9 @@ def register():
                                    ("blenda4d.ab_asset_menu", "RIGHTMOUSE", "PRESS")):   # head: tried first
             km.keymap_items.new(idname, key, value, head=True)
             _keys.append((km.name, idname))
+        for mod in ("shift", "oskey", "ctrl"):          # Blender's buttons let these clicks through to the keymap
+            km.keymap_items.new("blenda4d.ab_folder_more", "LEFTMOUSE", "PRESS", head=True, **{mod: True})
+        _keys.append((km.name, "blenda4d.ab_folder_more"))
 
 
 def unregister():
