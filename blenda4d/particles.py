@@ -440,7 +440,12 @@ def _props():
         ("DOTS", "Dots", "Every particle as a dot of its own radius in the viewport, never smaller than Draw Size"),
         ("TICKS", "Ticks", "Every particle as a small star of lines in the viewport; renders still use its radius"),
         ("ARROWS", "Arrows", "Every particle as an arrow along its flight, as long as it is fast; renders still use its radius"),
-        ("RADIUS", "Draw Radius", "Every particle as a ball of its own radius")], default="DOTS", **rb)
+        ("LINES", "Lines", "Every particle as a line along its flight, as long as it is fast: pale where the particle is, "
+                           "full colour toward where it is heading"),
+        ("HANDLES", "Handles", "Every particle as three small axes (X red, Y green, Z blue), so its turn can be read"),
+        ("RADIUS", "Spheres", "Every particle as a ball of its own radius")], default="DOTS", **rb)
+    O.b4d_pg_draw_radius = P.BoolProperty(name="Draw Radius", default=False, description="Also draw a circle of each "
+                                          "particle's radius around it in the viewport, to see their sizes without rendering")
     O.b4d_pg_render = P.EnumProperty(name="Render", items=[
         ("SOLID", "Solid", "Every particle a solid ball"),
         ("SOFT", "Soft", "Every particle a soft ball: solid in the middle, fading to clear at its edge"),
@@ -587,7 +592,7 @@ SCENE_PROPS = ("b4d_sim_substeps", "b4d_sim_gravity", "b4d_rendered_view")
 PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_friction", "b4d_pe_count", "b4d_pe_interval", "b4d_pe_start", "b4d_pe_stop",
          "b4d_pe_seed", "b4d_pe_shape", "b4d_pe_size", "b4d_pe_radius", "b4d_pe_life", "b4d_pe_life_var", "b4d_pe_speed",
          "b4d_pe_speed_var", "b4d_pe_direction", "b4d_pe_spread", "b4d_pe_pradius", "b4d_pe_pradius_var",
-         "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
+         "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_draw_radius", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
          "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
          "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
          "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pg_clear", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius", "b4d_sf_object", "b4d_sf_catch", "b4d_sf_offset", "b4d_sf_speed", "b4d_sf_cling", "b4d_sf_drip",
@@ -1247,6 +1252,7 @@ def page_group(col, ob):
     c.prop(ob, "b4d_pg_draw")
     if ob.b4d_pg_draw != "RADIUS":
         c.prop(ob, "b4d_pg_dot")
+    c.prop(ob, "b4d_pg_draw_radius")
     n = count(ob)
     c.label(text=f"Particles now: {n:,}", icon="PARTICLE_POINT")
     emitters = [o.name for k, o in stages_of(ob, bpy.context.scene) if k in EMITTERS]
@@ -1629,6 +1635,30 @@ def mark_lines(group):
     col[:, 3] = 1.0
     mw = np.array(group.matrix_world, np.float32)
     size = group.b4d_pg_dot * 0.01
+    if group.b4d_pg_draw == "HANDLES":
+        q = np.zeros((n, 4), np.float32); q[:, 0] = 1.0
+        if "rotation" in pc.attributes:
+            r = np.empty(n * 4, np.float32); pc.attributes["rotation"].data.foreach_get("value", r); q = r.reshape(n, 4)
+        w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+        ax = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], 1)
+        ay = np.stack([2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)], 1)
+        az = np.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], 1)
+        h = size * 4.0
+        ends = np.stack([pos, pos + ax * h, pos, pos + ay * h, pos, pos + az * h], 1)
+        rgb = np.array([[0.95, 0.25, 0.25, 1], [0.95, 0.25, 0.25, 1], [0.3, 0.9, 0.3, 1], [0.3, 0.9, 0.3, 1],
+                        [0.3, 0.5, 1.0, 1], [0.3, 0.5, 1.0, 1]], np.float32)
+        ends = ends.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        return np.ascontiguousarray(ends, np.float32), np.ascontiguousarray(np.tile(rgb, (n, 1)), np.float32)
+    if group.b4d_pg_draw == "LINES":
+        vel = np.zeros((n, 3), np.float32)
+        if "velocity" in pc.attributes:
+            v = np.empty(n * 3, np.float32); pc.attributes["velocity"].data.foreach_get("vector", v); vel = v.reshape(n, 3)
+        tip = pos + vel * (group.b4d_pg_dot * 0.08)
+        mid = (pos + tip) * 0.5
+        ends = np.stack([pos, mid, mid, tip], 1).reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        pale = col.copy(); pale[:, :3] = pale[:, :3] * 0.45 + 0.55 * pale[:, :3].mean(1, keepdims=True) * 0.8
+        cols = np.stack([pale, pale, col, col], 1).reshape(-1, 4)
+        return np.ascontiguousarray(ends, np.float32), np.ascontiguousarray(cols, np.float32)
     if group.b4d_pg_draw == "TICKS":
         h = size * 0.5
         offs = np.array([[-h, 0, 0], [h, 0, 0], [0, -h, 0], [0, h, 0], [0, 0, -h], [0, 0, h]], np.float32)
@@ -1651,6 +1681,21 @@ def mark_lines(group):
         per = 10
     ends = ends.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
     return np.ascontiguousarray(ends, np.float32), np.ascontiguousarray(np.repeat(col, per, 0), np.float32)
+
+
+def _fingerprint(group):
+    """Something that changes whenever the group's evaluated particles do (a driver or a deformer can change them with
+    no update the handlers hear): how many, and where the first and last are."""
+    try:
+        geo = group.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+        pc = geo.pointcloud                              # (kept while read: its point cloud goes with it)
+        n = len(pc.points) if pc is not None else 0
+        if not n:
+            return 0
+        d = pc.attributes["position"].data
+        return (n, tuple(d[0].vector), tuple(d[n - 1].vector), tuple(d[n // 2].vector))
+    except Exception:
+        return None
 
 
 _BALL = None
@@ -1731,7 +1776,7 @@ def _draw_balls(ctx):
     gpu.state.depth_test_set("LESS_EQUAL")
     gpu.state.face_culling_set("BACK")
     for g in groups:
-        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot)
+        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot, _fingerprint(g))
         hit = BALLS[1].get(g.name)
         if hit is None or hit[0] != key:
             try:
@@ -1746,8 +1791,64 @@ def _draw_balls(ctx):
     gpu.state.depth_test_set("NONE")
 
 
+CIRCLES = {}
+
+
+def radius_circles(group, right, up):
+    """Draw Radius: a circle of each particle's radius around it, facing the view (line ends and colours)."""
+    import numpy as np
+    geo = group.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+    pc = geo.pointcloud                                  # (kept while read: its point cloud goes with it)
+    n = len(pc.points) if pc is not None else 0
+    name = "b4d_radius" if pc is not None and "b4d_radius" in pc.attributes else "radius"
+    if not n or name not in pc.attributes:
+        return np.zeros((0, 3), np.float32), np.zeros((0, 4), np.float32)
+    pos = np.empty(n * 3, np.float32); pc.attributes["position"].data.foreach_get("vector", pos); pos = pos.reshape(n, 3)
+    rad = np.empty(n, np.float32); pc.attributes[name].data.foreach_get("value", rad)
+    col = np.ones((n, 4), np.float32)
+    if "Color" in pc.attributes:
+        c = np.empty(n * 4, np.float32); pc.attributes["Color"].data.foreach_get("color", c); col = c.reshape(n, 4).copy()
+    col[:, :3] = np.clip(col[:, :3], 0.0, 1.0) ** (1 / 2.2); col[:, 3] = 1.0
+    mw = np.array(group.matrix_world, np.float32)
+    scale = float(np.cbrt(abs(np.linalg.det(mw[:3, :3])))) or 1.0
+    centre = pos @ mw[:3, :3].T + mw[:3, 3]
+    seg = 16
+    a = np.linspace(0, 2 * np.pi, seg + 1, dtype=np.float32)
+    ring = np.cos(a)[:, None] * np.array(right, np.float32)[None] + np.sin(a)[:, None] * np.array(up, np.float32)[None]
+    idx = np.repeat(np.arange(seg), 2); idx[1::2] += 1                       # each segment's two ends
+    ends = centre[:, None, :] + ring[idx][None] * (rad * scale * 1.12)[:, None, None]   # (just outside the ball)
+    return (np.ascontiguousarray(ends.reshape(-1, 3), np.float32),
+            np.ascontiguousarray(np.repeat(col, seg * 2, 0), np.float32))
+
+
+def _draw_circles(ctx):
+    rv = getattr(ctx, "region_data", None)
+    if rv is None:
+        return
+    groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw_radius and o.visible_get()]
+    if not groups:
+        return
+    inv = rv.view_matrix.inverted()
+    right, up = tuple(inv.col[0][:3]), tuple(inv.col[1][:3])
+    sh = gpu.shader.from_builtin("FLAT_COLOR")
+    gpu.state.depth_test_set("LESS_EQUAL")
+    for g in groups:
+        key = (ctx.scene.frame_current, _fingerprint(g), tuple(round(c, 4) for c in right + up))
+        hit = CIRCLES.get((g.name, id(rv)))
+        if hit is None or hit[0] != key:
+            try:
+                pos, col = radius_circles(g, right, up)
+            except Exception:
+                continue
+            hit = (key, batch_for_shader(sh, "LINES", {"pos": pos, "color": col}) if len(pos) else None)
+            CIRCLES[(g.name, id(rv))] = hit
+        if hit[1] is not None:
+            hit[1].draw(sh)
+    gpu.state.depth_test_set("NONE")
+
+
 def _draw_marks(ctx):
-    groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw in ("TICKS", "ARROWS")
+    groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw in ("TICKS", "ARROWS", "LINES", "HANDLES")
               and o.visible_get()]
     if not groups:
         return
@@ -1758,7 +1859,7 @@ def _draw_marks(ctx):
     gpu.state.blend_set("ALPHA")
     gpu.state.depth_test_set("LESS_EQUAL")
     for g in groups:
-        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot)
+        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot, _fingerprint(g))
         hit = MARKS[1].get(g.name)
         if hit is None or hit[0] != key:
             try:
@@ -1781,6 +1882,10 @@ def _draw():
         pass
     try:
         _draw_balls(ctx)
+    except Exception:
+        pass
+    try:
+        _draw_circles(ctx)
     except Exception:
         pass
     try:

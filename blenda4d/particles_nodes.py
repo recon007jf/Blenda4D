@@ -1748,7 +1748,7 @@ def build(group_ob, stages, scene):
         sr = b.new("GeometryNodeSetPointRadius")
         b.l.new(out, sr.inputs["Points"]); b.put(sr.inputs["Radius"], r)
         out = sr.outputs[0]
-    if group_ob.b4d_pg_draw in ("TICKS", "ARROWS"):     # drawn over the viewport by particles.mark_lines: no dot here
+    if group_ob.b4d_pg_draw in ("TICKS", "ARROWS", "LINES", "HANDLES"):   # drawn over the viewport by particles.mark_lines: no dot here
         sr = b.new("GeometryNodeSetPointRadius")
         b.l.new(out, sr.inputs["Points"])
         b.put(sr.inputs["Radius"], b.math("MULTIPLY", b.math("SUBTRACT", 1.0, b.new("GeometryNodeIsViewport").outputs[0]),
