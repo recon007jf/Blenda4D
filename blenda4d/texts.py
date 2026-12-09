@@ -44,6 +44,16 @@ def _row(col, owner, attr, label, **kw):
     r = col.row(align=True)
     r.use_property_split = False
     r.use_property_decorate = False
+    from . import keyrows                             # a keyable setting: [diamond] name | value (keyrows.py)
+
+    def _field(lay, _i):
+        lay = lay.row(align=True)
+        if kw.get("expand"):
+            lay.prop(owner, attr, **kw)
+        else:
+            lay.prop(owner, attr, text="", **kw)
+    if keyrows.animatable(owner, attr) and keyrows.row(r, owner, attr, {"text": label}, field=_field):
+        return r
     sp = r.split(factor=LABEL_SPLIT, align=True)
     lab = sp.row()
     lab.alignment = "RIGHT"

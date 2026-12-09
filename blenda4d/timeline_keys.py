@@ -247,7 +247,7 @@ def menu_items(found):
 
 def _section(menu, context):
     from . import keyrows
-    if keyrows._hovered_key(context) and getattr(context, "button_operator", None) is not None:
+    if keyrows.on_row(context):
         return                                           # a key row's name or diamond: its Animation menu has these
     items = menu_items(target(context))
     if not items:

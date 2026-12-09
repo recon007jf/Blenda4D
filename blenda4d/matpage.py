@@ -210,7 +210,8 @@ def _section(layout, key, title, mat=None, switch=None, closed=True):
     if sock is not None and not sock.is_linked:
         dot = head.row()
         dot.alignment = "RIGHT"
-        dot.prop_decorator(sock, "default_value")             # the switch's own value: keyframe it on and off
+        from . import keyrows
+        keyrows.diamond(dot, sock, "default_value")             # the switch's own value: keyframe it on and off
     if body is not None:
         body.use_property_split = True
         body.use_property_decorate = True
@@ -222,14 +223,33 @@ IMAGES = {"TEX_IMAGE", "TEX_ENVIRONMENT"}                     # Blender's longer
 
 
 def draw_node(layout, context, node):
-    """A node's settings and inputs, every one with its keyframe dot."""
+    """A node's settings, then its inputs, each keyable one as a key row (keyrows.py): [diamond] name | value."""
+    from . import sliders
+    raw = getattr(layout, "_l", layout)                       # Blender's own drawing wants the real layout
+    own = raw.column()
+    own.use_property_split = True
+    own.use_property_decorate = True
+    if node.type in IMAGES:
+        node.draw_buttons_ext(context, own)
+    else:
+        node.draw_buttons(context, own)
+    layout = sliders.wrap(raw)
     col = layout.column()
     col.use_property_split = True
     col.use_property_decorate = True
-    if node.type in IMAGES:
-        node.draw_buttons_ext(context, col.column())
-        col.separator()
-    col.template_node_inputs(node)                            # Blender's own: the node's settings, then its inputs
+    col.separator()
+    for sock in node.inputs:                                  # Blender's own list drew its dots, not diamonds
+        if not sock.enabled or sock.hide or sock.hide_value or getattr(sock, "is_unavailable", False):
+            continue
+        if sock.is_linked or not hasattr(sock, "default_value"):
+            r = col.row()
+            r.use_property_decorate = False
+            r.active = False
+            r.label(text=sock.name)
+            continue
+        r = col.row()
+        r.active = not getattr(sock, "is_inactive", False)
+        r.prop(sock, "default_value", text=sock.name)
     if getattr(node, "color_ramp", None) is not None:
         draw_knots(layout, node.color_ramp)
 

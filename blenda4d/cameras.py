@@ -24,6 +24,11 @@ def _row(col, owner, attr, label, active=True, **kw):
     r.use_property_split = False                      # this row lays out its own label | field halves
     r.use_property_decorate = False
     r.active = bool(active)
+    from . import keyrows                             # a keyable setting: [diamond] name | value (keyrows.py)
+    if keyrows.animatable(owner, attr) and keyrows.row(
+            r, owner, attr, {"text": label}, split=LABEL_SPLIT,
+            field=lambda lay, i: lay.prop(owner, attr, text="", **kw)):
+        return r
     if owner.bl_rna.properties[attr].type == "BOOLEAN":
         sp = r.split(factor=LABEL_SPLIT)
         sp.label(text="")
@@ -59,14 +64,12 @@ def page_object(col, ob):
     r = col.row(align=True)
     r.use_property_split = False
     r.use_property_decorate = False
-    sp = r.split(factor=LABEL_SPLIT, align=True)
-    lab = sp.row()
-    lab.alignment = "RIGHT"
-    lab.label(text="Focus Distance")
-    f = sp.row(align=True)
-    f.prop(cam.dof, "focus_distance", text="")
-    f.operator("ui.eyedropper_depth", text="", icon="EYEDROPPER")
-    r.prop_decorator(cam.dof, "focus_distance")
+    from . import keyrows
+
+    def _focus(lay, _i):
+        lay.prop(cam.dof, "focus_distance", text="")
+        lay.operator("ui.eyedropper_depth", text="", icon="EYEDROPPER")
+    keyrows.row(r, cam.dof, "focus_distance", {"text": "Focus Distance"}, field=_focus, split=LABEL_SPLIT)
     _row(col, cam.dof, "focus_object", "Focus Object")
     col.separator()
     _row(col, cam, "b4d_room", "Space Around Picture", slider=True)

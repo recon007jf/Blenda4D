@@ -162,20 +162,27 @@ def _note(key, found):
         _order[0].append(key)
 
 
+def diamond(layout, data, prop, index=-1, context=None):
+    """Draw only the diamond of a setting. Returns its key, or "" when the setting cannot carry keys."""
+    found = real(data, prop, index)
+    if found is None:
+        return ""
+    key = key_of(found)
+    if not key:
+        return ""
+    _note(key, found)
+    scene = (context or bpy.context).scene
+    st = state(found, scene.frame_current)
+    layout.prop(scene, f"b4d_kr_{_slot(key)}", text="", icon_value=_icon(st), emboss=False)
+    return key
+
+
 def cell(layout, data, prop, index=-1, name="", letter="", context=None, name_layout=None):
     """Draw the diamond and the name of one row into `layout` (the name into `name_layout` when given; the value is
     the caller's). False when the setting cannot carry keys or cannot be found."""
-    found = real(data, prop, index)
-    if found is None:
-        return False
-    key = key_of(found)
+    key = diamond(layout, data, prop, index, context)
     if not key:
         return False
-    _note(key, found)
-    frame = (context or bpy.context).scene.frame_current
-    st = state(found, frame)
-    op = layout.operator("blenda4d.kr_key", text="", icon_value=_icon(st), emboss=False)
-    op.key = key
     picked = key in _picked
     layout = name_layout or layout
     if letter:
@@ -185,6 +192,76 @@ def cell(layout, data, prop, index=-1, name="", letter="", context=None, name_la
         op = layout.operator("blenda4d.kr_pick", text=name, emboss=False, depress=picked)
     op.key = key
     return True
+
+
+# --- the diamond is an on/off stand-in (on: a key on this frame), so a drag down the diamonds keys, or unkeys, every
+# one it passes, as Blender drags across any row of switches. The first one of a press acts on every picked row.
+SLOTS = 512
+_slot_key = [""] * SLOTS     # stand-in number -> the row's key
+_slot_of = {}
+_next = [0]
+_press = [None, "ADD", 0.0]  # mouse presses counted at the last change, what this press does, when
+_test_press = [None]         # tests: the press count to use
+
+
+def _slot(key):
+    i = _slot_of.get(key)
+    if i is None:
+        i = _next[0]
+        _next[0] = (i + 1) % SLOTS
+        if _slot_key[i]:
+            _slot_of.pop(_slot_key[i], None)
+        _slot_key[i], _slot_of[key] = key, i
+    return i
+
+
+def _presses():
+    """How many times the left mouse button has gone down (macOS), so a new press is told from a drag going on."""
+    if _test_press[0] is not None:
+        return _test_press[0]
+    try:
+        cg = _coregraphics()
+        return int(cg.CGEventSourceCounterForEventType(0, 1)) if cg is not None else None
+    except (OSError, AttributeError):
+        return None
+
+
+def _key_get(i):
+    def get(self):
+        f = _found(_slot_key[i]) if _slot_key[i] else None
+        if f is None:
+            return False
+        try:
+            return state(f, bpy.context.scene.frame_current).startswith("key")
+        except (AttributeError, ReferenceError):
+            return False
+    return get
+
+
+def _key_set(i):
+    def set_(self, value):
+        import time
+        key = _slot_key[i]
+        if not key or _found(key) is None:
+            return
+        context = bpy.context
+        n, now = _presses(), time.monotonic()
+        new = n != _press[0] if n is not None else now - _press[2] > 0.4
+        _press[0], _press[2] = n, now
+        if new:                                        # the press itself: its row, or every picked row
+            shift, ctrl = _mods(None)
+            if key not in _picked:
+                pick(key)
+            keys = targets(key)
+            _press[1] = "ALL" if ctrl and shift else "FRAME" if shift else "ADD" if ctrl or value else "FRAME"
+        else:                                          # the drag: each row it passes, the same way
+            keys = [key]
+        if _press[1] == "ADD":
+            add_keys(context, keys)
+        else:
+            delete_keys(context, keys, _press[1])
+        _redraw(context)
+    return set_
 
 
 def wants(layout, data, prop, kw):
@@ -205,7 +282,7 @@ def _name(data, prop, kw):
     return data.bl_rna.properties[prop].name
 
 
-def row(layout, data, prop, kw, field=None):
+def row(layout, data, prop, kw, field=None, split=0.4):
     """A page's row for a keyable setting: [diamond] [name] then the value in the value column, the same 40 / 60 split
     the other rows use. `field(layout, index)` draws the value (default: sliders.prop). A vector (Size, a colour is
     one) comes out as a row per part, "Size . X". Returns False when nothing was drawn."""
@@ -224,7 +301,7 @@ def row(layout, data, prop, kw, field=None):
         r = col.row(align=True)
         r.use_property_split = False
         r.use_property_decorate = False
-        sp = r.split(factor=0.4, align=True)
+        sp = r.split(factor=split, align=True)
         left = sp.row(align=True)
         dia = left.row(align=True)
         dia.alignment = "LEFT"
@@ -252,13 +329,7 @@ def _mods(event):
     try:
         import sys
         if sys.platform == "darwin":
-            import ctypes
-            cg = _cg[0]
-            if cg is None:
-                cg = _cg[0] = ctypes.cdll.LoadLibrary(
-                    "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-                cg.CGEventSourceFlagsState.restype = ctypes.c_uint64
-                cg.CGEventSourceFlagsState.argtypes = [ctypes.c_int32]
+            cg = _coregraphics()
             f = cg.CGEventSourceFlagsState(0)
             shift = shift or bool(f & 0x20000)
             ctrl = ctrl or bool(f & 0x40000) or bool(f & 0x100000)
@@ -268,6 +339,22 @@ def _mods(event):
 
 
 _cg = [None]
+
+
+def _coregraphics():
+    """macOS's CoreGraphics, to read the keyboard and the mouse button; None elsewhere."""
+    import sys
+    if sys.platform != "darwin":
+        return None
+    if _cg[0] is None:
+        import ctypes
+        cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGEventSourceFlagsState.restype = ctypes.c_uint64
+        cg.CGEventSourceFlagsState.argtypes = [ctypes.c_int32]
+        cg.CGEventSourceCounterForEventType.restype = ctypes.c_uint32
+        cg.CGEventSourceCounterForEventType.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+        _cg[0] = cg
+    return _cg[0]
 
 
 def pick(key, shift=False, ctrl=False):
@@ -485,12 +572,22 @@ class BLENDA4D_MT_kr_anim(bpy.types.Menu):
 _menu_key = [""]
 
 
+def on_row(context):
+    """The right-click is on a key row's own name or diamond (not on a value)."""
+    bp = getattr(context, "button_prop", None)
+    return bool(_hovered_key(context)) and (getattr(context, "button_operator", None) is not None
+                                             or (bp is not None and bp.identifier.startswith("b4d_kr_")))
+
+
 def _hovered_key(context):
     """The row under the mouse when a button menu opens: one of our names or diamonds, or a value field."""
     bo = getattr(context, "button_operator", None)
     k = getattr(bo, "key", None) if bo is not None else None
     if k and type(bo).__name__ in {"BLENDA4D_OT_kr_pick", "BLENDA4D_OT_kr_key"}:
         return k
+    bp = getattr(context, "button_prop", None)
+    if bp is not None and bp.identifier.startswith("b4d_kr_"):
+        return _slot_key[int(bp.identifier[7:])]
     found = T.target(context)
     if found is not None and found[1]:
         try:
@@ -677,12 +774,22 @@ classes = (BLENDA4D_OT_kr_pick, BLENDA4D_OT_kr_key, BLENDA4D_OT_kr_anim, BLENDA4
 def register():
     for c in classes:
         bpy.utils.register_class(c)
+    for i in range(SLOTS):
+        setattr(bpy.types.Scene, f"b4d_kr_{i}", bpy.props.BoolProperty(
+            name="Key", options=set(), get=_key_get(i), set=_key_set(i),
+            description="Key on or off on this frame (every picked setting when this one is picked); drag down "
+                        "the diamonds to do the same to each. Cmd: add. Shift: delete. Cmd+Shift: delete the track"))
     bpy.types.UI_MT_button_context_menu.append(_section)
     bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(lambda: _on_load() and None, first_interval=1.0)   # the file already open
 
 
 def unregister():
+    for i in range(SLOTS):
+        try:
+            delattr(bpy.types.Scene, f"b4d_kr_{i}")
+        except AttributeError:
+            pass
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
     bpy.types.UI_MT_button_context_menu.remove(_section)
