@@ -413,7 +413,8 @@ ACTIONS = (("ADD_KEY", "Add Keyframe", "Key the picked settings on this frame"),
            ("COPY_TRACK", "Copy Track", "Remember the picked settings' tracks, every key, to paste onto others"),
            ("PASTE_TRACK", "Paste Track", "Put the copied tracks onto the picked settings, in place of their own keys. "
                                           "Values carry over as they are shown (200 cm onto a rotation is 200 degrees)"),
-           ("SHOW_TRACK", "Show Track", "Pick the settings' tracks in the Timeline and open the Track page"),
+           ("SHOW_TRACK", "Show Track", "Open the Timeline's Dope Sheet on the picked settings' tracks, their keys "
+                                        "selected (Dope Sheet in Blender)"),
            ("SHOW_FCURVE", "Show F-Curve", "Open the Timeline on its curves (F-Curves) with the picked settings' "
                                            "tracks picked (Graph Editor in Blender)"))
 
@@ -458,14 +459,10 @@ class BLENDA4D_OT_kr_anim(_OnRow, bpy.types.Operator):
                 self.report({"INFO"}, "Copy a track first")
                 return {"CANCELLED"}
             paste_tracks(context, keys)
-        elif a == "SHOW_FCURVE":
-            show_curves(context, keys)
-        elif a == "SHOW_TRACK":
-            f = _found(self.key)
-            if f is None:
+        elif a in {"SHOW_TRACK", "SHOW_FCURVE"}:
+            if not show_in_timeline(context, keys, "KEYS" if a == "SHOW_TRACK" else "CURVES"):
+                self.report({"INFO"}, "No track to show")
                 return {"CANCELLED"}
-            block, path, index = f
-            return bpy.ops.blenda4d.key_track("EXEC_DEFAULT", block=T.ref(block), path=path, index=index)
         _redraw(context)
         return {"FINISHED"}
 
@@ -594,25 +591,42 @@ def paste_tracks(context, keys):
     return n
 
 
-def show_curves(context, keys):
-    """The Timeline open on its curves, the rows' tracks picked in its list."""
+def _open_timeline(context, mode_):
     from . import roles, timeline_edit as E
-    curves = [fc for k in keys if _found(k) for fc in _curves(_found(k))]
-    if curves:
-        E._picked.clear()
-        for ob in E.shown_objects(context):
-            mine = {c.as_pointer() for c in A.all_of(ob)}
-            for c in curves:
-                if c.as_pointer() in mine:
-                    E._folded.discard(f"o:{ob.name}")
-                    E._picked.add(f"t:{ob.name}:{E.track_key(c)}")
     if roles.areas(context.screen, "TL_EDIT"):
-        E.set_mode(context.workspace, "CURVES")
-    else:
-        try:
-            bpy.ops.blenda4d.tl_dock(mode="CURVES")
-        except RuntimeError:
-            E.set_mode(context.workspace, "CURVES")
+        E.set_mode(context.workspace, mode_)
+        return
+    try:
+        bpy.ops.blenda4d.tl_dock(mode=mode_)
+    except RuntimeError:
+        E.set_mode(context.workspace, mode_)
+
+
+def show_in_timeline(context, keys, mode_):
+    """The Timeline open (Dope Sheet for Show Track, F-Curves for Show F-Curve) with these rows' tracks picked and the
+    view fitted to their keys. Show Track also selects every key on them; Show F-Curve lists only them."""
+    from . import timeline_edit as E
+    curves = [fc for k in keys if _found(k) for fc in _curves(_found(k))]
+    if not curves:
+        return False
+    rows = set()
+    for ob in E.shown_objects(context):
+        mine = {c.as_pointer() for c in A.all_of(ob)}
+        for c in curves:
+            if c.as_pointer() in mine:
+                E._folded.discard(f"o:{ob.name}")
+                rows.add(f"t:{ob.name}:{E.track_key(c)}")
+    if mode_ == "KEYS":
+        mine = {c.as_pointer() for c in curves}
+        for fc in E.all_curves(context):
+            on = fc.as_pointer() in mine
+            for kp in fc.keyframe_points:
+                kp.select_control_point = kp.select_left_handle = kp.select_right_handle = on
+    _open_timeline(context, mode_)
+    E._picked.clear()
+    E._picked.update(rows)
+    E.focus(mode_, rows, only=mode_ == "CURVES")
+    return True
 
 
 # --- keys made on the Coordinates copies before Dec 9 -------------------------------------------------------------------
