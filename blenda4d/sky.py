@@ -517,6 +517,9 @@ def _dropped_world(scene):
     return True
 
 
+_engine = {}                                     # scene -> its renderer at the last sync
+
+
 def sync(scene):
     ob = find(scene)
     if ob is None and _dropped_world(scene):
@@ -532,8 +535,10 @@ def sync(scene):
     if scene.world != scene.b4d_sky_world or scene.b4d_sky_world is None:
         _adopt(scene)                            # a World set some other way (a dropped HDRI, say): the Sky takes it
         apply(scene)
-    if scene.render.engine == RMAN and _dome(scene) is None:
-        apply(scene)                             # switched to RenderMan: it needs its own dome for the sky
+    key = scene.as_pointer()
+    if scene.render.engine == RMAN and (_dome(scene) is None or _engine.get(key) != RMAN):
+        apply(scene)                             # switched to RenderMan: its dome catches up with the Sky (an HDRI
+    _engine[key] = scene.render.engine           # dropped meanwhile on Cycles), or is made
     if shown(ob)[1] and not scene.b4d_sky_hide_camera and scene.render.film_transparent:
         scene.render.film_transparent = False    # the Sky decides what the camera sees: Hide from Camera, not Film Transparent
     state = 1 if shown(ob)[0] else 0
