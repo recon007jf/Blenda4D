@@ -20,6 +20,10 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
                ("ONLY", "Show Only Materials of Selected Objects",
                 "With objects selected, the Material Manager shows only their materials; with nothing selected, all of them")],
         update=lambda self, context: _mm_redraw())
+    mm_delete_ask: bpy.props.BoolProperty(
+        name="Ask Before Deleting Materials", default=True,
+        description="Deleting materials in the Material Manager asks first. Off: they are deleted at once (Undo "
+                    "brings them back)")
     om_collections: bpy.props.BoolProperty(
         name="Show Collections", default=True,
         description="Show your collections in the Object Manager, each as a row with its objects under it. Off: only "
@@ -41,6 +45,7 @@ class BLENDA4D_Prefs(bpy.types.AddonPreferences):
         self.layout.prop(self, "mode")
         self.layout.prop(self, "keys")
         self.layout.prop(self, "mm_filter")
+        self.layout.prop(self, "mm_delete_ask")
         self.layout.prop(self, "om_collections")
         self.layout.prop(self, "new_camera_only")
         self.layout.row().prop(self, "style", expand=True)

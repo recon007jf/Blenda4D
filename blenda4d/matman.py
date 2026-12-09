@@ -197,21 +197,62 @@ class BLENDA4D_OT_mm_delete(bpy.types.Operator):
     def poll(cls, context):
         return current(context) is not None
 
+    dont_ask: bpy.props.BoolProperty(name="Don't ask me again", options={"SKIP_SAVE"},
+                                     description="Delete materials without asking from now on (Preferences can turn "
+                                                 "the question back on)")
+
     def invoke(self, context, event):
-        used = [m for m in selected(context) if m.users - int(m.use_fake_user) > 0]
+        from . import settings
+        try:
+            ask = settings.get().mm_delete_ask
+        except (KeyError, AttributeError):
+            ask = True
+        if not ask:
+            return self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, title="Delete Material", confirm_text="Delete")
+
+    def draw(self, context):
+        mats = selected(context)
+        used = [m for m in mats if m.users - int(m.use_fake_user) > 0]
+        col = self.layout.column()
+        if len(mats) == 1:
+            col.label(text=f"Delete the material \"{mats[0].name}\"?")
+        else:
+            col.label(text=f"Delete these {len(mats)} materials?")
         if used:
-            names = ", ".join(f"\"{m.name}\"" for m in used[:3]) + (" and more" if len(used) > 3 else "")
-            return context.window_manager.invoke_confirm(self, event, title="Delete Material",
-                                                         message=f"{names} {'is' if len(used) == 1 else 'are'} used by objects. Delete anyway?",
-                                                         confirm_text="Delete")
-        return self.execute(context)
+            col.label(text="Objects use " + ("it" if len(mats) == 1 else f"{len(used)} of them") +
+                      ": they lose it.", icon="ERROR")
+        col.separator()
+        row = col.row()
+        row.alignment = "LEFT"
+        row.prop(self, "dont_ask", emboss=False,              # its own tick box: a plain one vanishes on a popup
+                 icon="CHECKBOX_HLT" if self.dont_ask else "CHECKBOX_DEHLT")
 
     def execute(self, context):
+        if self.dont_ask:
+            from . import settings
+            try:
+                settings.get().mm_delete_ask = False
+                bpy.ops.wm.save_userpref()
+            except (KeyError, AttributeError, RuntimeError):
+                pass
         for m in selected(context):                       # every selected material
             remove_material(m)
         context.window_manager.b4d_material = ""
         _tag_redraw()
         return {"FINISHED"}
+
+
+class BLENDA4D_OT_mm_key(bpy.types.Operator):
+    bl_idname = "blenda4d.mm_key"
+    bl_label = "Delete Material"
+    bl_description = "Delete or Backspace in the Material Manager deletes the selected materials"
+    bl_options = {"INTERNAL"}
+
+    def invoke(self, context, event):
+        if not roles.shows(context.area, "MATERIALS") or current(context) is None:
+            return {"PASS_THROUGH"}
+        return bpy.ops.blenda4d.mm_delete("INVOKE_DEFAULT")
 
 
 class BLENDA4D_OT_mm_delete_unused(bpy.types.Operator):
@@ -570,7 +611,7 @@ class BLENDA4D_OT_mm_double(bpy.types.Operator):
         if part == "above":
             return {"PASS_THROUGH"}
         if mat is None:
-            bpy.ops.blenda4d.new_material()
+            new_for_renderer(context)                # a material for the renderer in use
             _tag_redraw()
             return {"FINISHED"}
         if part != "name":                          # the preview: the material's nodes in the Node Editor window
@@ -985,6 +1026,64 @@ class BLENDA4D_OT_mm_context(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def renderman_loaded():
+    return any(getattr(c, "bl_idname", "") == "PRMAN_RENDER" for c in bpy.types.RenderEngine.__subclasses__())
+
+
+class BLENDA4D_OT_mm_new_renderman(bpy.types.Operator):
+    bl_idname = "blenda4d.mm_new_renderman"
+    bl_label = "New RenderMan Material"
+    bl_description = "Make a new RenderMan material (PxrSurface). Only RenderMan renders it"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return renderman_loaded()
+
+    def execute(self, context):
+        scene = context.scene
+        was = scene.render.engine
+        try:
+            scene.render.engine = "PRMAN_RENDER"         # RenderMan's nodes can only be made while it is the renderer
+            from RenderManForBlender.rfb_api import create_bxdf
+            mat, _bxdf = create_bxdf("PxrSurface")
+            mat.name = "RenderMan Material"
+        except Exception as ex:
+            self.report({"WARNING"}, f"Could not make a RenderMan material: {ex}")
+            return {"CANCELLED"}
+        finally:
+            scene.render.engine = was
+        context.window_manager.b4d_material = mat.name
+        _tag_redraw()
+        return {"FINISHED"}
+
+
+def new_for_renderer(context):
+    """Double-click in empty space: a material for the renderer in use."""
+    engine = context.scene.render.engine
+    if engine == "PRMAN_RENDER" and renderman_loaded():
+        return bpy.ops.blenda4d.mm_new_renderman()
+    from . import octane_live
+    if engine == octane_live.NAME and octane_live.installed() and octane_live.MATERIALS:
+        return bpy.ops.blenda4d.octane_material(kind=octane_live.MATERIALS[0][0])
+    return bpy.ops.blenda4d.new_material()
+
+
+class BLENDA4D_MT_mm_new(bpy.types.Menu):
+    bl_idname = "BLENDA4D_MT_mm_new"
+    bl_label = "New Material"
+    bl_description = "Make a new material for one of your renderers"
+
+    def draw(self, context):
+        lay = self.layout
+        lay.operator("blenda4d.new_material", text="Blender Material (EEVEE and Cycles)", icon="MATERIAL")
+        if renderman_loaded():
+            lay.operator("blenda4d.mm_new_renderman", text="RenderMan Material", icon="MATERIAL")
+        from . import octane_live
+        if octane_live.installed():
+            lay.menu("BLENDA4D_MT_octane_materials", text="Octane Material", icon="MATERIAL")
+
+
 class BLENDA4D_OT_mm_to_assets(bpy.types.Operator):
     """Save the selected materials as assets in the Asset Browser's open folder (else the User Library), for any later
     scene. Dragging them onto the Asset Browser does the same"""
@@ -1009,6 +1108,8 @@ class BLENDA4D_MT_mm_context(bpy.types.Menu):
     def draw(self, context):
         lay = self.layout
         lay.operator_context = "INVOKE_DEFAULT"
+        lay.menu("BLENDA4D_MT_mm_new", text="New Material", icon="ADD")
+        lay.separator()
         lay.operator("blenda4d.mm_edit", text="Edit...", icon="NODETREE")
         lay.operator("blenda4d.mm_apply", text="Apply", icon="MATERIAL")
         lay.operator("blenda4d.mm_rename", text="Rename", icon="SORTALPHA")
@@ -1205,7 +1306,7 @@ def _selection_changed(*_args):
 
 
 classes = (BLENDA4D_OT_mm_to_assets, BLENDA4D_OT_mm_filter_toggle, BLENDA4D_OT_mm_click, BLENDA4D_OT_mm_drag, BLENDA4D_OT_mm_context, BLENDA4D_MT_mm_context, BLENDA4D_OT_mm_edit, BLENDA4D_OT_mm_rename,
-           BLENDA4D_OT_mm_select_of_active, BLENDA4D_OT_mm_select_users, BLENDA4D_OT_mm_select_same, BLENDA4D_OT_mm_render, BLENDA4D_OT_mm_sort, BLENDA4D_OT_mm_double, BLENDA4D_OT_mm_apply, BLENDA4D_OT_mm_pick, BLENDA4D_OT_mm_delete, BLENDA4D_OT_mm_delete_unused,
+           BLENDA4D_OT_mm_select_of_active, BLENDA4D_OT_mm_select_users, BLENDA4D_OT_mm_select_same, BLENDA4D_OT_mm_render, BLENDA4D_OT_mm_sort, BLENDA4D_OT_mm_double, BLENDA4D_OT_mm_apply, BLENDA4D_OT_mm_pick, BLENDA4D_OT_mm_delete, BLENDA4D_OT_mm_key, BLENDA4D_OT_mm_new_renderman, BLENDA4D_MT_mm_new, BLENDA4D_OT_mm_delete_unused,
            BLENDA4D_OT_mm_delete_duplicates, BLENDA4D_PT_mm_bar)
 
 
@@ -1238,6 +1339,8 @@ def register():
             _keys.append((km.name, km.keymap_items.new("blenda4d.mm_drag", "LEFTMOUSE", "CLICK_DRAG", **mods).idname))
         _keys.append((km.name, km.keymap_items.new("blenda4d.mm_context", "RIGHTMOUSE", "PRESS").idname))
         _keys.append((km.name, km.keymap_items.new("blenda4d.mm_rename", "F2", "PRESS").idname))
+        for key in ("DEL", "BACK_SPACE"):                # Delete and Backspace delete the selected materials
+            _keys.append((km.name, km.keymap_items.new("blenda4d.mm_key", key, "PRESS").idname))
         _draw.append(bpy.types.SpaceProperties.draw_handler_add(_draw_drag, (), "WINDOW", "POST_PIXEL"))
 
 
