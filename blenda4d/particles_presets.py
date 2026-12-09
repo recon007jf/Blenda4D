@@ -411,6 +411,45 @@ PRESETS = {
                      ("swirl", "b4d_pf_strength", "Flutter"), ("tumble", "b4d_ps_time", "Tumble Time"), None,
                      ("source", "b4d_pe_pradius", "Leaf Size"), ("source", "b4d_pe_life", "Lifetime")],
     },
+    "network_effect": {
+        "wrap": True,
+        "name": "Network Effect",
+        "description": "Particles fly out together, then on a steady beat each one turns a sharp corner, up or "
+                       "sideways at random, leaving glowing trails like a circuit or a data network. Drop it on a model (or pick one in Wrap Around) to wrap it round that",
+        "tags": ("network", "circuit", "data", "lines", "trails", "tech", "motion graphics", "plexus"),
+        "attach": False,
+        "controls": [("", "b4d_fx_wrap", "Wrap Around"), None,
+                     ("source", "b4d_pe_count", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("turn_a", "b4d_pt_gap", "Frames between Turns"), ("turn_a", "b4d_pt_chance", "Up or Sideways %"), None,
+                     ("trails", "@tracer_amount", "Trail Length"), ("trails", "@trail_width", "Trail Width"),
+                     ("trails", "@trail_color", "Trail Color"), ("trails", "@trail_glow", "Glow")],
+    },
+    "network_grid": {
+        "wrap": True,
+        "name": "Circuit Lines",
+        "description": "A flat circuit-board pattern: particles stream across the ground and turn left or right on "
+                       "the beat, each trail in its own colour. Drop it on a model (or pick one in Wrap Around) to wrap it round that",
+        "tags": ("network", "circuit", "board", "lines", "trails", "tech", "grid", "motion graphics"),
+        "attach": False,
+        "controls": [("", "b4d_fx_wrap", "Wrap Around"), None,
+                     ("source", "b4d_pe_rate", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("turn_a", "b4d_pt_gap", "Frames between Turns"), ("turn_a", "b4d_pt_chance", "Turn Chance %"), None,
+                     ("trails", "@tracer_amount", "Trail Length"), ("trails", "@trail_width", "Trail Width"),
+                     ("trails", "@trail_glow", "Glow")],
+    },
+    "network_burst": {
+        "wrap": True,
+        "name": "Data Burst",
+        "description": "A burst of particles from one point that zig-zag outward on every beat along X, Y or Z, "
+                       "a glowing 3D network. Drop it on a model (or pick one in Wrap Around) to wrap it round that",
+        "tags": ("network", "data", "burst", "lines", "trails", "tech", "3d", "plexus", "motion graphics"),
+        "attach": False,
+        "controls": [("", "b4d_fx_wrap", "Wrap Around"), None,
+                     ("source", "b4d_pe_count", "Amount"), ("source", "b4d_pe_speed", "Speed"),
+                     ("turn_a", "b4d_pt_gap", "Frames between Turns"), None,
+                     ("trails", "@tracer_amount", "Trail Length"), ("trails", "@trail_width", "Trail Width"),
+                     ("trails", "@trail_color", "Trail Color"), ("trails", "@trail_glow", "Glow")],
+    },
     "fireflies": {
         "name": "Fireflies",
         "description": "Fireflies drifting slowly over a summer meadow at dusk, each one lighting up and going dark "
@@ -558,6 +597,56 @@ def _attach_update(self, context):
         attach(self, self.b4d_fx_attach)
 
 
+def _wrap_update(self, context):
+    wrap(self, self.b4d_fx_wrap)
+
+
+def wrap(root, model):
+    """Network presets: the particles are born on model's surface and stay on it (its Surface Flow), crawling over
+    it in their sharp turns; None: back to flying free from their own emitter."""
+    from . import particles
+    src, flow = part(root, "source"), part(root, "flow")
+    if src is None or flow is None:
+        return
+    if model is not None and (model.type not in ("MESH", "CURVE", "SURFACE", "META", "FONT")
+                              or particles.kind(model) is not None or model == root):
+        model = None
+    flow.b4d_sf_object = model
+    if model is not None and model.type == "MESH":
+        if "_b4d_home" not in src:                    # where it sat in the effect, to go back to
+            src["_b4d_home"] = [v for row in src.matrix_local for v in row]
+            src["_b4d_home_vec"] = list(src.b4d_pe_vector)
+        src.b4d_pe_vector = (1.0, 1.0, 1.0)          # (snapped to the face's own X or Y by Square Paths)
+        for i, m in enumerate(sorted((o for o in root.children_recursive if str(o.get("b4d_fx_role", "")).startswith("flip_")),
+                                     key=lambda o: o.get("b4d_fx_role"))):
+            if "_b4d_home_math" not in m:             # its world-axis turn becomes a quarter turn on the surface
+                m["_b4d_home_math"] = {"op": m.b4d_mt_op, "value": m.b4d_mt_value}
+            m.b4d_mt_op = "TURN"
+            m.b4d_mt_value = 1.0 if i % 2 == 0 else -1.0
+        src.parent = model                            # a Basic Emitter under a mesh emits from its surface
+        src.matrix_parent_inverse.identity()
+        src.matrix_basis.identity()
+        src.b4d_pe_mdir = "CUSTOM"                    # its own way (the diagonal): every turn on a face is square
+    elif src.parent != root:
+        from mathutils import Matrix
+        src.parent = root
+        src.matrix_parent_inverse.identity()
+        home = src.get("_b4d_home")
+        if home is not None:
+            src.matrix_basis = Matrix([home[i:i + 4] for i in range(0, 16, 4)])
+            del src["_b4d_home"]
+        for m in root.children_recursive:
+            home = m.get("_b4d_home_math")
+            if home is not None:
+                m.b4d_mt_op, m.b4d_mt_value = home["op"], home["value"]
+                del m["_b4d_home_math"]
+        vec = src.get("_b4d_home_vec")
+        if vec is not None:
+            src.b4d_pe_vector = tuple(vec)
+            del src["_b4d_home_vec"]
+    particles.sync(bpy.context.scene)
+
+
 def _aim_update(self, context):
     src = part(self, "source")
     if src is None:
@@ -679,6 +768,21 @@ def setting(owner, prop):
         from . import fluids
         kind, prop = prop[1:].split(".", 1)
         owner = fluids.flow(owner) if kind == "flow" else fluids.domain(owner)
+    elif prop == "@tracer_amount":                     # the Tracer's Amount (frames of trail kept)
+        from . import generators
+        return generators.slot(owner, "Amount") or (None, prop)
+    elif prop == "@trail_width":                       # the trail tubes' width, cm
+        from .primitives import input_slot
+        m = owner.modifiers.get("Trail Look")
+        if m is None or m.node_group is None:
+            return None, prop
+        return input_slot(m, m.node_group.interface.items_tree["Width"].identifier)
+    elif prop in ("@trail_color", "@trail_glow"):     # the trails' glow material
+        mat = bpy.data.materials.get(owner.get("b4d_trail_mat", ""))
+        em = next((n for n in mat.node_tree.nodes if n.type == "EMISSION"), None) if mat and mat.node_tree else None
+        if em is None:
+            return None, prop
+        return em.inputs["Color" if prop == "@trail_color" else "Strength"], "default_value"
     return owner, prop
 
 
@@ -739,7 +843,12 @@ def _part(context, k, role, root, name):
     tidy_name(ob)
     ob["b4d_fx_role"] = role
     ob.parent = root
+    if _seq[0] is not None:                           # kept in the order made: it is the order the stages run in
+        ob["b4d_om_order"] = float(_seq[0]); _seq[0] += 1
     return ob
+
+
+_seq = [None]                                         # while a preset whose order matters is built: the next place
 
 
 def build(context, pid, location=None, target=None):
@@ -767,6 +876,10 @@ def build(context, pid, location=None, target=None):
     finally:
         particles._busy[0] = False
     context.view_layer.update()
+    if p.get("wrap") and target is not None and target.type == "MESH" and particles.kind(target) is None \
+            and effect_of(target) is None:
+        root.b4d_fx_wrap = target                     # dropped on a model: the network crawls over it
+        target = None
     fs = part(root, "path")
     if fs is not None and target is not None and target.type == "CURVE" and particles.kind(target) is None:
         fs.b4d_fs_spline = target                     # dropped on a spline: the flock or school follows it
@@ -2681,6 +2794,243 @@ def _liquid_block(context, root):
     return []
 
 
+# --- Network Effect: a beat of sharp turns, traced -----------------------------------------------------------------
+
+def _pulse(context, parent, role, name, gap, chance, seed=0, invert=False):
+    c = _part(context, "pt_timecondition", role, parent, name)
+    c.b4d_pt_mode = "PULSE"
+    c.b4d_pt_start, c.b4d_pt_duration, c.b4d_pt_gap = 1, 1, gap
+    c.b4d_pt_chance, c.b4d_pt_seed, c.b4d_pt_invert = chance, seed, invert
+    return c
+
+
+def _flip(context, parent, axis, name):
+    m = _part(context, "pt_math", "flip_" + axis.lower(), parent, name)
+    m.b4d_mt_part, m.b4d_mt_axis, m.b4d_mt_op, m.b4d_mt_value = "VELOCITY", axis, "MULTIPLY", -1.0
+    return m
+
+
+def _turn(context, grp, parent, role, name, gap, chance, axis, into_name, seed=0):
+    """A Pulse Time Condition under grp whose Switch Group moves the particles it picks into their own group, where
+    a Math turns them (velocity axis x -1)."""
+    c = _pulse(context, grp, role, name, gap, chance, seed)
+    to = _part(context, "pt_group", "grp_" + axis.lower(), parent, into_name)
+    _match_look(grp, to)
+    sw = _part(context, "pt_switchgroup", "sw_" + axis.lower(), c, "Switch to " + into_name)
+    sw.b4d_sw_into = to
+    _flip(context, to, axis, "Turn " + axis)
+    return to
+
+
+def _wrapper(context, root, src):
+    """The Surface Flow that holds the particles on the Wrap Around model (none picked: it does nothing)."""
+    f = _part(context, "pt_surfaceflow", "flow", root, "Wrap")
+    f.b4d_sf_catch = 5.0
+    f.b4d_sf_offset = 0.5
+    f.b4d_sf_speed = src.b4d_pe_speed                # they keep their speed round every corner
+    f.b4d_sf_drip = math.pi                          # and never let go, not at a cube's edge nor under a sphere
+    f.b4d_sf_cling = 0.0
+    f.b4d_pf_response = 100.0
+    f.b4d_sf_wrap = True                             # Stick: on the surface always, heading carried over each edge
+    f.b4d_sf_square = True                           # along the face's own X or Y
+    f.b4d_sf_speed = 0.0                             # (their own speed)
+    return f
+
+
+def _match_look(src, dst):
+    for p in ("b4d_pg_draw", "b4d_pg_dot"):
+        try:
+            setattr(dst, p, getattr(src, p))
+        except (AttributeError, TypeError):
+            pass
+
+
+def _trails(context, root, grp, amount, width, color, glow, from_particles=False, second=None):
+    """A Tracer on grp's particles (From End: the last amount frames), drawn as glowing tubes in renders."""
+    from . import generators
+    tr = bpy.data.objects.new("Trails", bpy.data.meshes.new("Trails"))
+    context.collection.objects.link(tr)
+    tr["b4d_type"] = "tracer"
+    tr["b4d_fx_role"] = "trails"
+    tr.parent = root
+    if _seq[0] is not None:
+        tr["b4d_om_order"] = float(_seq[0]); _seq[0] += 1
+    generators.rebuild(tr)
+    it = tr.b4d_trace_list.add(); it.obj = grp
+    for name, v in (("Limit", ("From End", 2)), ("Amount", (amount,))):
+        sl = generators.slot(tr, name)
+        for x in (v if sl else ()):                  # a menu takes its item's name, an older number input the number
+            try:
+                setattr(*sl, x)
+                break
+            except TypeError:
+                pass
+    look = tr.modifiers.new("Trail Look", "NODES")
+    look.node_group = _trail_look(width)
+    look.show_in_editmode = False
+    tr.data.materials.append(_trail_material(color, glow, from_particles, second))
+    tr["b4d_trail_mat"] = tr.data.materials[0].name
+    return tr
+
+
+def _trail_look(width):
+    g = bpy.data.node_groups.new("Blenda Trail Look", "GeometryNodeTree")
+    g.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    w = g.interface.new_socket("Width", in_out="INPUT", socket_type="NodeSocketFloat")
+    w.default_value, w.min_value = width, 0.0
+    g.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    n, L = g.nodes, g.links
+    i, o = n.new("NodeGroupInput"), n.new("NodeGroupOutput")
+    cm = n.new("ShaderNodeMath"); cm.operation = "MULTIPLY"; cm.inputs[1].default_value = 0.005   # cm wide -> m radius
+    L.new(i.outputs["Width"], cm.inputs[0])
+    r = n.new("GeometryNodeSetCurveRadius"); L.new(i.outputs["Geometry"], r.inputs["Curve"]); L.new(cm.outputs[0], r.inputs["Radius"])
+    prof = n.new("GeometryNodeCurvePrimitiveCircle"); prof.inputs["Resolution"].default_value = 6
+    prof.inputs["Radius"].default_value = 1.0
+    tube = n.new("GeometryNodeCurveToMesh"); L.new(r.outputs[0], tube.inputs["Curve"]); L.new(prof.outputs["Curve"], tube.inputs["Profile Curve"])
+    if "Scale" in tube.inputs:
+        L.new(cm.outputs[0], tube.inputs["Scale"])
+    mat = n.new("GeometryNodeSetMaterialIndex"); L.new(tube.outputs[0], mat.inputs[0])
+    L.new(mat.outputs[0], o.inputs["Geometry"])
+    return g
+
+
+def _trail_material(color, glow, rainbow, second=None):
+    m = bpy.data.materials.new("Network Trails")
+    m.use_nodes = True
+    nt = m.node_tree
+    for x in list(nt.nodes):
+        nt.nodes.remove(x)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*color, 1.0)
+    em.inputs["Strength"].default_value = glow
+    if rainbow:                                     # each trail its own hue, from its place along the trails
+        rnd = nt.nodes.new("ShaderNodeObjectInfo")
+        geo = nt.nodes.new("ShaderNodeAttribute"); geo.attribute_name = "b4d_tid"
+        hsv = nt.nodes.new("ShaderNodeCombineColor"); hsv.mode = "HSV"
+        fr = nt.nodes.new("ShaderNodeMath"); fr.operation = "FRACT"
+        mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"; mul.inputs[1].default_value = 0.137
+        nt.links.new(geo.outputs["Fac"], mul.inputs[0]); nt.links.new(mul.outputs[0], fr.inputs[0])
+        nt.links.new(fr.outputs[0], hsv.inputs[0]); hsv.inputs[1].default_value = 0.75; hsv.inputs[2].default_value = 1.0
+        nt.links.new(hsv.outputs[0], em.inputs["Color"])
+        nt.nodes.remove(rnd)
+    elif second is not None:                        # each trail somewhere between the two colours, mostly the first
+        tid = nt.nodes.new("ShaderNodeAttribute"); tid.attribute_name = "b4d_tid"
+        h = nt.nodes.new("ShaderNodeTexWhiteNoise"); h.noise_dimensions = "1D"
+        nt.links.new(tid.outputs["Fac"], h.inputs["W"])
+        sq = nt.nodes.new("ShaderNodeMath"); sq.operation = "POWER"; sq.inputs[1].default_value = 3.0
+        nt.links.new(h.outputs["Value"], sq.inputs[0])
+        mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        mix.inputs["A"].default_value = (*color, 1.0); mix.inputs["B"].default_value = (*second, 1.0)
+        nt.links.new(sq.outputs[0], mix.inputs["Factor"])
+        nt.links.new(mix.outputs["Result"], em.inputs["Color"])
+    nt.links.new(em.outputs[0], out.inputs["Surface"])
+    m.diffuse_color = (*color, 1.0)
+    return m
+
+
+def _network_effect(context, root):
+    _seq[0] = 0
+    try:
+        return _make_network_effect(context, root)
+    finally:
+        _seq[0] = None
+
+
+def _make_network_effect(context, root):
+    # the classic: a narrow slot shoots particles up and forward at 45 degrees; every 10 frames each one turns a sharp
+    # corner, half of them flipping their forward part (Z), the other half their upward part (Y); then all come back
+    # to the main group, so the beat repeats
+    # every particle flies in the same upright plane (a thin slot), so the trails pile up into one dense sheet of
+    # right-angled steps: (0, 1, 1) with its Y or its Z turned round is always a quarter turn
+    grp, src = _start(context, root, "Network", "Slot")
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (1.0, 150.0, 0.0)
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_start = 1
+    src.b4d_pe_count = 80
+    src.b4d_pe_direction = "CUSTOM"
+    src.b4d_pe_vector = (0.0, 1.0, 1.0)
+    src.b4d_pe_vspace = "GLOBAL"
+    src.b4d_pe_speed = 150.0
+    src.b4d_pe_life = 0.0
+    src.b4d_pe_pradius = 2.0
+    src.b4d_pe_color = (0.25, 0.85, 0.8)
+    _turn(context, grp, root, "turn_a", "Turn: 50%", 6, 50.0, "Z", "Turned Forward")
+    _turn(context, grp, root, "turn_b", "Turn: the rest", 6, 100.0, "Y", "Turned Up")
+    _wrapper(context, root, src)
+    back = _part(context, "pt_switchgroup", "back", root, "Back to Network")
+    back.b4d_sw_into = grp
+    _trails(context, root, grp, 250, 1.0, (0.1, 0.75, 0.7), 1.2, second=(0.45, 0.15, 0.9))
+    return [grp]
+
+
+def _network_grid(context, root):
+    _seq[0] = 0
+    try:
+        return _make_network_grid(context, root)
+    finally:
+        _seq[0] = None
+
+
+def _make_network_grid(context, root):
+    # a flat circuit board: particles stream along the ground (X) and turn left/right (flip X or Z) on the beat
+    grp, src = _start(context, root, "Circuit", "Edge")
+    src.rotation_euler = (0.0, 0.0, -math.pi / 2)    # pointing along +X
+    src.b4d_pe_shape = "RECTANGLE"
+    src.b4d_pe_size = (10.0, 400.0, 0.0)
+    src.b4d_pe_rate = 6.0
+    src.b4d_pe_stop = 120
+    src.b4d_pe_direction = "CUSTOM"
+    src.b4d_pe_vector = (1.0, 0.0, 1.0)
+    src.b4d_pe_vspace = "GLOBAL"
+    src.b4d_pe_speed = 120.0
+    src.b4d_pe_life = 0.0
+    src.b4d_pe_pradius = 1.5
+    src.b4d_pe_color_mode = "RANDOM"
+    _turn(context, grp, root, "turn_a", "Turn: 40%", 8, 40.0, "X", "Turned Back")
+    _turn(context, grp, root, "turn_b", "Turn: 40% of the rest", 8, 40.0, "Z", "Turned Across")
+    _wrapper(context, root, src)
+    back = _part(context, "pt_switchgroup", "back", root, "Back to Circuit")
+    back.b4d_sw_into = grp
+    _trails(context, root, grp, 150, 1.0, (1.0, 1.0, 1.0), 1.2, from_particles=True)
+    return [grp]
+
+
+def _network_burst(context, root):
+    _seq[0] = 0
+    try:
+        return _make_network_burst(context, root)
+    finally:
+        _seq[0] = None
+
+
+def _make_network_burst(context, root):
+    # from one point every way at once; on every beat each particle turns back along one of X, Y or Z, so the
+    # trails zig-zag outward in sharp corners
+    grp, src = _start(context, root, "Data", "Core")
+    src.b4d_pe_shape = "CUBE"
+    src.b4d_pe_size = (10.0, 10.0, 10.0)
+    src.b4d_pe_mode = "SHOT"
+    src.b4d_pe_start = 1
+    src.b4d_pe_count = 60
+    src.b4d_pe_direction = "CUSTOM"
+    src.b4d_pe_vector = (1.0, 1.0, 1.0)
+    src.b4d_pe_vspace = "GLOBAL"
+    src.b4d_pe_speed = 120.0
+    src.b4d_pe_life = 0.0
+    src.b4d_pe_pradius = 1.5
+    src.b4d_pe_color = (1.0, 0.55, 0.2)
+    _turn(context, grp, root, "turn_a", "Turn: a third", 12, 33.3, "X", "Turned X")
+    _turn(context, grp, root, "turn_b", "Turn: half the rest", 12, 50.0, "Y", "Turned Y")
+    _turn(context, grp, root, "turn_c", "Turn: the rest", 12, 100.0, "Z", "Turned Z")
+    _wrapper(context, root, src)
+    back = _part(context, "pt_switchgroup", "back", root, "Back to Data")
+    back.b4d_sw_into = grp
+    _trails(context, root, grp, 200, 1.0, (1.0, 0.45, 0.1), 1.2, second=(1.0, 0.12, 0.3))
+    return [grp]
+
+
 BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "magic_dust": _magic_dust,
             "confetti": _confetti, "snow": _snow, "rain": _rain, "birds": _birds, "fish": _fish,
             "marbles": _marbles, "fireworks": _fireworks, "explosion_ground": _explosion_ground,
@@ -2693,7 +3043,8 @@ BUILDERS = {"tracer_fire": _tracer, "rocket_smoke": _smoke, "sparks": _sparks, "
             "falling_leaves": _falling_leaves, "fireflies": _fireflies, "steam": _steam, "dust_impact": _dust_impact,
             "explosion_smoke": _explosion_smoke, "thruster_flame": _thruster_flame,
             "sim_steam": _sim_steam, "sim_pour": _liquid_pour, "sim_fountain": _liquid_fountain,
-            "sim_water_block": _liquid_block}
+            "sim_water_block": _liquid_block, "network_effect": _network_effect, "network_grid": _network_grid,
+            "network_burst": _network_burst}
 
 
 # --- the Asset Browser's side ----------------------------------------------------------------------------------------
@@ -2715,6 +3066,10 @@ def register():
         name="Model", type=bpy.types.Object, poll=_model_poll, update=_model_update,
         description="Your own model for the particles to show, in place of the stand-in; or drag your model onto the "
                     "effect in the Object Manager")
+    O.b4d_fx_wrap = P.PointerProperty(
+        name="Wrap Around", type=bpy.types.Object, update=_wrap_update,
+        description="A model for the network to crawl over: particles are born on its surface and stay on it; or drop "
+                    "the preset on the model")
     O.b4d_fx_aim = P.PointerProperty(
         name="Aim At", type=bpy.types.Object, update=_aim_update,
         description="What the effect points at: its own Target, or any object, which it follows as it moves")
@@ -2723,7 +3078,7 @@ def register():
 
 
 def unregister():
-    for n in ("b4d_fx_attach", "b4d_fx_aim", "b4d_fx_model"):
+    for n in ("b4d_fx_attach", "b4d_fx_aim", "b4d_fx_model", "b4d_fx_wrap"):
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
     kinds.KINDS.pop(KIND, None)

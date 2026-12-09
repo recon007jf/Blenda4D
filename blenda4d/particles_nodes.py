@@ -33,6 +33,8 @@ class B:
         self.last = {}          # emitter name -> where it was on the last frame (a simulation state): births between
         self.want = set()       # the events a Spawn listens for: "HIT", "DEATH"
         self.events = {"HIT": [], "DEATH": []}   # this step's: points where particles hit or died (see _events)
+        self.group = None       # the Particle Group being built
+        self.members = None     # its cluster (particles.cluster), the first simulating them all; else None
         self.handout = []       # new particles a Spawn puts into another group, leaving with the group's geometry
 
     def new(self, typ, **attrs):
@@ -203,12 +205,21 @@ def _direction(b, e, ident, seed, local_pos):
         return _unit(b, u, v)
     if mode == "RADIAL":
         return b.vmath("NORMALIZE", b.vmath("ADD", local_pos, b.vmath("SCALE", _unit(b, u, v), scale=1e-5)))
-    # Axis: along +Y, spread inside a cone of the Spread angle
+    # Axis: along +Y, spread inside a cone of the Spread angle (Custom: the same cone turned onto the Vector)
     cos_max = b.driven(e, "b4d_pe_spread", "cos(var / 2)")
     c = b.math("SUBTRACT", 1.0, b.math("MULTIPLY", u, b.math("SUBTRACT", 1.0, cos_max)))
     s = b.math("SQRT", b.math("MAXIMUM", b.math("SUBTRACT", 1.0, b.math("MULTIPLY", c, c)), 0.0))
     a = b.math("MULTIPLY", v, 2 * math.pi)
-    return b.xyz(b.math("MULTIPLY", s, b.math("COSINE", a)), c, b.math("MULTIPLY", s, b.math("SINE", a)))
+    cone = b.xyz(b.math("MULTIPLY", s, b.math("COSINE", a)), c, b.math("MULTIPLY", s, b.math("SINE", a)))
+    if mode != "CUSTOM":
+        return cone
+    want = b.xyz(b.driven(e, "b4d_pe_vector[0]"), b.driven(e, "b4d_pe_vector[2]"), b.driven(e, "b4d_pe_vector[1]"))  # X, Y, Z as shown
+    want = b.vmath("ADD", want, b.xyz(0.0, 1e-7, 0.0))
+    al = b.new("FunctionNodeAlignRotationToVector", axis="Y")
+    b.put(al.inputs["Vector"], want)
+    rv = b.new("FunctionNodeRotateVector")
+    b.put(rv.inputs["Vector"], cone); b.put(rv.inputs["Rotation"], al.outputs[0])
+    return rv.outputs[0]
 
 
 def _brightness(b, image, src, uv):
@@ -421,6 +432,9 @@ def _normal_cone(b, e, ident, seed, normal):
     u, v = b.rand(ident, seed, 21), b.rand(ident, seed, 22)
     if (e.b4d_pe_sdir if e.get("b4d_type") == "pt_splineemitter" else e.b4d_pe_mdir) == "RANDOM":
         return _unit(b, u, v)
+    if e.get("b4d_type") != "pt_splineemitter" and e.b4d_pe_mdir == "CUSTOM":     # one way for all (X, Y, Z as shown)
+        return b.vmath("NORMALIZE", b.xyz(b.driven(e, "b4d_pe_vector[0]"), b.driven(e, "b4d_pe_vector[2]"),
+                                          b.math("ADD", b.driven(e, "b4d_pe_vector[1]"), 1e-7)))
     cos_max = b.driven(e, "b4d_pe_spread", "cos(var / 2)")
     c = b.math("SUBTRACT", 1.0, b.math("MULTIPLY", u, b.math("SUBTRACT", 1.0, cos_max)))
     sn = b.math("SQRT", b.math("MAXIMUM", b.math("SUBTRACT", 1.0, b.math("MULTIPLY", c, c)), 0.0))
@@ -470,6 +484,8 @@ def emit(b, geo, next_id, e, dt):
         td = b.new("FunctionNodeTransformDirection")
         b.put(td.inputs["Direction"], _direction(b, e, ident, seed, local)); b.put(td.inputs["Transform"], oi.outputs["Transform"])
         direction = td.outputs[0]
+        if e.b4d_pe_direction == "CUSTOM" and e.b4d_pe_vspace == "GLOBAL":    # the scene's axes: the emitter's turn left out
+            direction = _direction(b, e, ident, seed, local)
         new, made = pts.outputs["Points"], b.math("ROUND", count)
     speed = b.spread(b.driven(e, "b4d_pe_speed", "var * 0.01"), b.rand(ident, seed, 31), b.driven(e, "b4d_pe_speed_var", "var * 0.01"))
     vel = b.vmath("SCALE", b.vmath("NORMALIZE", direction), scale=speed)
@@ -723,6 +739,61 @@ def follow_spline(b, geo, f, dt):
     return b.store(geo, "velocity", "FLOAT_VECTOR", b.vmath("ADD", v, b.vmath("SCALE", b.vmath("SUBTRACT", want, v), scale=rate)))
 
 
+def _stick(b, geo, f, ob, dt):
+    """Surface Flow, Stick: every particle lies on the surface, always, wherever it is (none caught or let go). Its
+    velocity is kept as a heading in 3D and turned with the surface as it moves over it (from the normal it was on to
+    the one it is on now), so what it does to that heading (a Math turning one part round) carries on over every
+    face and edge; it moves only by the part along the surface, at the heading's full speed, and ends each step on
+    the surface (placed so the step's move by velocity lands it there)."""
+    mesh = b.object_info(solid(ob)).outputs["Geometry"]
+    normal = b.new("GeometryNodeInputNormal").outputs["Normal"]
+
+    def nearest(p):
+        prox = b.new("GeometryNodeProximity", target_element="FACES")
+        b.l.new(mesh, prox.inputs["Geometry"]); b.put(prox.inputs["Sample Position"], p)
+        sn = b.new("GeometryNodeSampleNearestSurface", data_type="FLOAT_VECTOR")
+        b.l.new(mesh, sn.inputs["Mesh"]); b.put(sn.inputs["Value"], normal); b.put(sn.inputs["Sample Position"], p)
+        n = b.vmath("NORMALIZE", sn.outputs["Value"])
+        side = b.math("SIGN", b.math("ADD", b.vmath("DOT_PRODUCT", b.vmath("SUBTRACT", p, prox.outputs["Position"]), n), 1e-6))
+        return prox.outputs["Position"], b.vmath("SCALE", n, scale=side)
+
+    pos = b.new("GeometryNodeInputPosition").outputs[0]
+    v = b.attr("velocity", "FLOAT_VECTOR")
+    _near, n = nearest(pos)
+    old = b.attr("b4d_sn", "FLOAT_VECTOR")
+    has_old = b.math("GREATER_THAN", b.vmath("LENGTH", old), 0.5)
+    # the turn from the normal it was on to this one, applied to the heading (none on its first step)
+    axis = b.vmath("CROSS_PRODUCT", old, n)
+    ang = b.math("MULTIPLY", b.math("ARCCOSINE", b.math("MINIMUM", b.math("MAXIMUM", b.vmath("DOT_PRODUCT", old, n), -1.0), 1.0)), has_old)
+    aa = b.new("FunctionNodeAxisAngleToRotation")
+    b.put(aa.inputs["Axis"], b.vmath("NORMALIZE", b.vmath("ADD", axis, b.xyz(1e-9, 0.0, 0.0))))
+    b.put(aa.inputs["Angle"], ang)
+    rv = b.new("FunctionNodeRotateVector"); b.put(rv.inputs["Vector"], v); b.put(rv.inputs["Rotation"], aa.outputs[0])
+    v = rv.outputs[0]
+    if f.b4d_sf_square:                     # along the surface's own X or Y, whichever the heading is nearer
+        sep = b.new("ShaderNodeSeparateXYZ"); b.put(sep.inputs[0], n)
+        upish = b.math("GREATER_THAN", b.math("ABSOLUTE", sep.outputs[2]), 0.9)
+        ref = b.xyz(0.0, upish, b.math("SUBTRACT", 1.0, upish))      # world up, or Y where the face looks up
+        u = b.vmath("NORMALIZE", b.vmath("CROSS_PRODUCT", ref, n))
+        w = b.vmath("CROSS_PRODUCT", n, u)
+        a, c = b.vmath("DOT_PRODUCT", v, u), b.vmath("DOT_PRODUCT", v, w)
+        pick = b.math("GREATER_THAN", b.math("ABSOLUTE", a), b.math("ABSOLUTE", c))
+        way = b.vmath("ADD", b.vmath("SCALE", u, scale=b.math("MULTIPLY", pick, b.math("SIGN", a))),
+                      b.vmath("SCALE", w, scale=b.math("MULTIPLY", b.math("SUBTRACT", 1.0, pick), b.math("SIGN", c))))
+        v = b.vmath("SCALE", way, scale=b.vmath("LENGTH", v))
+    along = b.vmath("SUBTRACT", v, b.vmath("SCALE", n, scale=b.vmath("DOT_PRODUCT", v, n)))
+    speed = b.vmath("LENGTH", v)
+    if f.b4d_sf_speed > 0.0 or f.animation_data is not None:
+        speed = b.math("MAXIMUM", speed, b.driven(f, "b4d_sf_speed", "var * 0.01"))
+    step = b.vmath("SCALE", b.vmath("NORMALIZE", along), scale=b.math("MULTIPLY", speed, dt))
+    land, n2 = nearest(b.vmath("ADD", pos, step))
+    there = b.vmath("ADD", land, b.vmath("SCALE", n2, scale=b.driven(f, "b4d_sf_offset", "var * 0.01")))
+    geo = b.store(geo, "velocity", "FLOAT_VECTOR", v)
+    geo = b.store(geo, "b4d_sn", "FLOAT_VECTOR", n)
+    # integrate() then moves it by velocity * dt: placed that much short, it lands exactly there
+    return b.store(geo, "position", "FLOAT_VECTOR", b.vmath("SUBTRACT", there, b.vmath("SCALE", v, scale=dt)))
+
+
 def surface_flow(b, geo, f, dt):
     """Particles flow along a surface, wherever they came from: any particle that comes within Catch Distance of the
     Surface object (or would pass through it this step) is held on it from then on, at Height above it on the side it
@@ -735,6 +806,8 @@ def surface_flow(b, geo, f, dt):
     ob = f.b4d_sf_object
     if ob is None or ob.type not in SURFACE_TYPES:
         return geo
+    if f.b4d_sf_wrap:
+        return _stick(b, geo, f, ob, dt)
     mesh = b.object_info(solid(ob)).outputs["Geometry"]
     normal = b.new("GeometryNodeInputNormal").outputs["Normal"]
 
@@ -1382,6 +1455,51 @@ def spin(b, geo, s, dt):
     return b.store(geo, "rotation", "QUATERNION", rr.outputs[0])
 
 
+def math_mod(b, geo, m, dt):
+    """Math: one part of the velocity (or position) multiplied, added to or set, once a frame (on the first substep)."""
+    if m.b4d_mt_op == "TURN":                                    # a quarter turn round the surface's normal
+        v = b.attr("velocity", "FLOAT_VECTOR")
+        sn = b.attr("b4d_sn", "FLOAT_VECTOR")
+        on = b.math("GREATER_THAN", b.vmath("LENGTH", sn), 0.5)
+        n = b.vmath("ADD", b.vmath("SCALE", sn, scale=on), b.xyz(b.math("SUBTRACT", 1.0, on), 0.0, 0.0))
+        side = b.math("SIGN", b.math("ADD", b.driven(m, "b4d_mt_value"), 1e-9))
+        turned = b.vmath("SCALE", b.vmath("NORMALIZE", b.vmath("CROSS_PRODUCT", n, v)),
+                         scale=b.math("MULTIPLY", b.vmath("LENGTH", v), side))
+        return b.store(geo, "velocity", "FLOAT_VECTOR", turned, selection=b.gate)
+    name, typ = ("velocity", "FLOAT_VECTOR") if m.b4d_mt_part == "VELOCITY" else ("position", "FLOAT_VECTOR")
+    now = b.attr("velocity", "FLOAT_VECTOR") if name == "velocity" else b.new("GeometryNodeInputPosition").outputs[0]
+    sep = b.new("ShaderNodeSeparateXYZ"); b.put(sep.inputs[0], now)
+    val = b.driven(m, "b4d_mt_value")
+    unit = b.math("MULTIPLY", val, 0.01)                         # cm to m for Add and Set
+    op = m.b4d_mt_op
+    axes = {"X": (0,), "Y": (2,), "Z": (1,), "ALL": (0, 1, 2)}[m.b4d_mt_axis]   # X, Y, Z as shown = Blender X, Z, Y
+    parts = []
+    for i in range(3):
+        v = sep.outputs[i]
+        if i in axes:
+            v = b.math("MULTIPLY", v, val) if op == "MULTIPLY" else b.math("ADD", v, unit) if op == "ADD" else unit
+        parts.append(v)
+    new = b.xyz(*parts)
+    sel = b.gate                                                 # with Substeps: once a frame, not once a substep
+    if name == "position":
+        sp = b.new("GeometryNodeSetPosition"); b.l.new(geo, sp.inputs["Geometry"]); b.put(sp.inputs["Position"], new)
+        selm = b.mask if sel is None else (sel if b.mask is None else b.math("MULTIPLY", b.mask, sel))
+        if selm is not None:
+            b.put(sp.inputs["Selection"], selm)
+        return sp.outputs[0]
+    return b.store(geo, "velocity", "FLOAT_VECTOR", new, selection=sel)
+
+
+def switch_group(b, geo, s, dt):
+    """Switch Group: the particles it reaches move into the Into group. The groups it joins run as one simulation
+    (particles.cluster), so moving is only setting which group a particle is in (b4d_grp): it keeps its id, place,
+    speed and age, and the Into group's stages act on it from the next stage on."""
+    into = s.b4d_sw_into
+    if into is None or not b.members or into not in b.members:
+        return geo
+    return b.store(geo, "b4d_grp", "INT", b.members.index(into))
+
+
 # --- conditions --------------------------------------------------------------------------------------------------
 
 CONDITIONS = ("pt_timecondition", "pt_fieldcondition")
@@ -1404,6 +1522,20 @@ def condition_mask(b, c):
             age = b.attr("age", "FLOAT")
             lo = b.driven(c, "b4d_pt_from", "(var - 0.5) / fps", (b.fps(),))
             hi = b.driven(c, "b4d_pt_to", "(var + 0.5) / fps", (b.fps(),))
+        elif c.b4d_pt_mode == "PULSE":                  # on Duration frames, off Gap frames; each pulse picks by Chance
+            frame = b.math("ROUND", b.new("GeometryNodeInputSceneTime").outputs["Frame"])
+            k = b.math("SUBTRACT", frame, b.driven(c, "b4d_pt_start"))
+            period = b.math("ADD", b.driven(c, "b4d_pt_duration"), b.driven(c, "b4d_pt_gap"))
+            period = b.math("MAXIMUM", period, 1.0)
+            on = b.math("MULTIPLY", b.math("GREATER_THAN", k, -0.5),
+                        b.math("LESS_THAN", b.math("FLOORED_MODULO", k, period), b.math("SUBTRACT", b.driven(c, "b4d_pt_duration"), 0.5)))
+            pulse = b.math("FLOOR", b.math("DIVIDE", k, period))
+            r = b.new("FunctionNodeRandomValue", data_type="FLOAT")
+            b.put(r.inputs["ID"], b.attr("id", "INT"))
+            b.put(r.inputs["Seed"], b.math("ADD", b.math("MULTIPLY", pulse, 7919.0), b.driven(c, "b4d_pt_seed")))
+            pick = b.math("LESS_THAN", r.outputs["Value"], b.driven(c, "b4d_pt_chance", "var / 100"))
+            flip = b.driven(c, "b4d_pt_invert", "1.0 if var else 0.0")      # Invert: the ones the chance did not pick
+            return b.math("MULTIPLY", on, b.math("ABSOLUTE", b.math("SUBTRACT", pick, flip)))
         else:                                           # the scene's frame
             age = b.new("GeometryNodeInputSceneTime").outputs["Frame"]
             lo, hi = b.driven(c, "b4d_pt_from", "var - 0.5"), b.driven(c, "b4d_pt_to", "var + 0.5")
@@ -1414,10 +1546,11 @@ def condition_mask(b, c):
     return b.math("ABSOLUTE", b.math("SUBTRACT", ok, b.driven(c, "b4d_pt_invert", "1.0 if var else 0.0")))
 
 
-def within(b, geo, conds, run, split=False):
-    """Run a stage only on the particles every condition passes. Most stages only store values, so the conditions
-    become the stores' selection (cheap); a stage that does more (Collide) gets them split off and joined back."""
-    mask = 1.0
+def within(b, geo, conds, run, split=False, extra=None):
+    """Run a stage only on the particles every condition passes (and extra, a 0/1 field: in a cluster, that they are
+    in the stage's group). Most stages only store values, so the conditions become the stores' selection (cheap); a
+    stage that does more (Collide) gets them split off and joined back."""
+    mask = 1.0 if extra is None else extra
     for c in conds:
         mask = b.math("MULTIPLY", mask, condition_mask(b, c))
     if not split:
@@ -1437,7 +1570,7 @@ def within(b, geo, conds, run, split=False):
 
 STAGES = {"pt_emitter": None, "pt_kill": kill, "pt_spin": spin, "pt_wind": wind, "pt_rotation": rotation,
           "pt_attractor": attractor, "pt_fieldforce": field_force, "pt_gravity": gravity, "pt_turbulence": turbulence, "pt_friction": friction, "pt_flock": flock, "pt_followspline": follow_spline, "pt_vortex": vortex, "pt_surfaceflow": surface_flow,
-          "pt_colormapper": color_mapper, "pt_datamapper": data_mapper, "pt_collide": collide}
+          "pt_colormapper": color_mapper, "pt_datamapper": data_mapper, "pt_collide": collide, "pt_math": math_mod, "pt_switchgroup": switch_group}
 
 
 def needs(stages):
@@ -1584,8 +1717,28 @@ def material(group_ob, name=None):
     return mat
 
 
-def build(group_ob, stages, scene):
-    """The Particle Group's node tree: stages = [(kind, object)] in Object Manager order."""
+def _in_group(b, i):
+    """1 for the particles in the cluster's i-th group."""
+    return _int_is(b, b.attr("b4d_grp", "INT"), i)
+
+
+def _follow(b, host, i):
+    """A cluster member that is not the first: its share of the first's particles (left on it as loose vertices)."""
+    m2p = b.new("GeometryNodeMeshToPoints", mode="VERTICES")
+    b.l.new(b.object_info(host).outputs["Geometry"], m2p.inputs["Mesh"])
+    b.put(m2p.inputs["Selection"], b.math("MULTIPLY", b.attr("b4d_clu", "FLOAT"), _in_group(b, i)))
+    b.put(m2p.inputs["Radius"], b.attr("b4d_hand_r", "FLOAT"))
+    got = m2p.outputs[0]
+    for name in ("b4d_clu", "b4d_hand_r"):
+        rm = b.new("GeometryNodeRemoveAttribute")
+        b.l.new(got, rm.inputs["Geometry"]); rm.inputs["Name"].default_value = name
+        got = rm.outputs[0]
+    return got
+
+
+def build(group_ob, stages, scene, members=None):
+    """The Particle Group's node tree: stages = [(kind, object)] in Object Manager order. members: its cluster
+    (particles.cluster): the first simulates them all, the others show their share of its particles."""
     name = f"Blenda Particles [{group_ob.name}]"
     tree = bpy.data.node_groups.get(name)
     if tree is None:
@@ -1596,6 +1749,11 @@ def build(group_ob, stages, scene):
     tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     tree["b4d_owner"] = group_ob.name
     b = B(tree, scene)
+    b.group = group_ob
+    b.members = members
+    if members and members[0] != group_ob:
+        gi, go = b.new("NodeGroupInput"), b.new("NodeGroupOutput")
+        return _show(b, group_ob, tree, go, _follow(b, members[0], members.index(group_ob)), None)
     b.needs = needs(stages)
     from .particles import carried, EMITTERS
     b.carriers = [o.name for k, o in stages if k in EMITTERS and carried(o)]
@@ -1674,11 +1832,20 @@ def build(group_ob, stages, scene):
             geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
             continue
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
+            gi_ = members.index(ob.b4d_pe_group) if members and ob.b4d_pe_group in members else 0
+            if gi_:                                      # in a cluster: its new particles are in its own group
+                geo = b.store(geo, "b4d_old", "BOOLEAN", True)
             geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
+            if gi_:
+                geo = b.store(geo, "b4d_grp", "INT", gi_, selection=b.math("SUBTRACT", 1.0, b.attr("b4d_old", "FLOAT")))
         elif STAGES.get(kind):
             conds = conditions_above(ob)
-            if conds:
-                geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide")
+            from .particles import _owner_group
+            owner = _owner_group(ob) if members else None
+            extra = _in_group(b, members.index(owner)) if owner in (members or ()) else None
+            if conds or extra is not None:
+                geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide",
+                             extra=extra)
             else:
                 geo = STAGES[kind](b, geo, ob, dt)
     geo = integrate(b, geo, dt)
@@ -1736,7 +1903,20 @@ def build(group_ob, stages, scene):
         hand = _join(b, b.handout)                      # (as loose vertices the radius would be lost: carried by name)
         b.l.new(b.store(hand, "b4d_hand_r", "FLOAT", b.attr("radius", "FLOAT")), sim_out.inputs["Handout"])
     b.l.new(next_id, sim_out.inputs["Next ID"])
-    out = sim_out.outputs["Geometry"]
+    sim_geo = sim_out.outputs["Geometry"]
+    clu = None
+    if members:                                          # the whole cluster, for the other members; this one's share
+        clu = b.store(b.store(sim_geo, "b4d_clu", "BOOLEAN", True), "b4d_hand_r", "FLOAT", b.attr("radius", "FLOAT"))
+        dg = b.new("GeometryNodeDeleteGeometry", domain="POINT")
+        b.l.new(sim_geo, dg.inputs["Geometry"]); b.put(dg.inputs["Selection"], b.math("SUBTRACT", 1.0, _in_group(b, 0)))
+        sim_geo = dg.outputs[0]
+    return _show(b, group_ob, tree, go, sim_geo, sim_out, clu)
+
+
+def _show(b, group_ob, tree, go, sim_geo, sim_out, clu=None):
+    """What the group shows and renders, from its particles (sim_geo); sim_out: its simulation's output (None for a
+    cluster member that only shows its share); clu: the whole cluster, left on as loose vertices for the others."""
+    out = sim_geo
     if group_ob.b4d_pg_draw != "RADIUS" or b.carriers:  # each particle's own radius, for what reads the group (a Cloner)
         out = b.store(out, "b4d_radius", "FLOAT", b.attr("radius", "FLOAT"))
     # the viewport: Dots draws every particle at its own radius, never smaller than Draw Size (so small ones stay
@@ -1761,21 +1941,25 @@ def build(group_ob, stages, scene):
         out = hide.outputs[0]
     from . import particles_looks as looks
     if group_ob.b4d_pg_render in looks.LOOKS:
-        out = looks.look(b, group_ob, sim_out.outputs["Geometry"], out)
+        out = looks.look(b, group_ob, sim_geo, out)
     else:
-        out = smoke(b, group_ob, sim_out.outputs["Geometry"], out)
+        out = smoke(b, group_ob, sim_geo, out)
     sm = b.new("GeometryNodeSetMaterial")
     b.l.new(out, sm.inputs["Geometry"])
     sm.inputs["Material"].default_value = material(group_ob)
     final = sm.outputs[0]
     if b.carriers:
         fj = b.new("GeometryNodeJoinGeometry")
-        b.l.new(carried_objects(b, sim_out.outputs["Geometry"]), fj.inputs[0])
+        b.l.new(carried_objects(b, sim_geo), fj.inputs[0])
         b.l.new(final, fj.inputs[0])
         final = fj.outputs[0]
     if b.handout:                                       # as loose vertices: neither drawn nor rendered, read by them
         pv = b.new("GeometryNodePointsToVertices")
         b.l.new(sim_out.outputs["Handout"], pv.inputs["Points"])
+        final = _join(b, [final, pv.outputs[0]])
+    if clu is not None:
+        pv = b.new("GeometryNodePointsToVertices")
+        b.l.new(clu, pv.inputs["Points"])
         final = _join(b, [final, pv.outputs[0]])
     if b.push:
         fj = b.new("GeometryNodeJoinGeometry")

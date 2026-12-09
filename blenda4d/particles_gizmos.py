@@ -37,7 +37,8 @@ NATIVE = {"pt_emitter": "CONE",
           "pt_timecondition": "CIRCLE", "pt_attractor": "SPHERE", "pt_turbulence": "SPHERE",
           "pt_fieldcondition": "SPHERE", "pt_kill": "SPHERE", "pt_friction": "CUBE", "pt_collide": "CUBE",
           "pt_surfaceflow": "PLAIN_AXES", "pt_spawn": "PLAIN_AXES", "pt_hitmarks": "PLAIN_AXES",
-          "pt_colormapper": "PLAIN_AXES", "pt_datamapper": "PLAIN_AXES"}
+          "pt_colormapper": "PLAIN_AXES", "pt_datamapper": "PLAIN_AXES",
+          "pt_math": "PLAIN_AXES", "pt_switchgroup": "PLAIN_AXES"}
 
 TAU = 2 * math.pi
 

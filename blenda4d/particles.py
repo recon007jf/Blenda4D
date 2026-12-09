@@ -36,7 +36,7 @@ LABELS = {"pt_emitter": "Basic Emitter", "pt_meshemitter": "Mesh Emitter", "pt_s
           "pt_fieldcondition": "Field Condition", "pt_wind": "Wind", "pt_rotation": "Rotation",
           "pt_attractor": "Attractor", "pt_fieldforce": "Field Force", "pt_collide": "Collide", "pt_spawn": "Spawn", "pt_hitmarks": "Hit Marks", "pt_group": "Particle Group", "pt_gravity": "Gravity",
           "pt_turbulence": "Turbulence", "pt_friction": "Friction", "pt_flock": "Flock", "pt_followspline": "Follow Spline", "pt_surfaceflow": "Surface Flow", "pt_vortex": "Vortex", "pt_colormapper": "Color Mapper",
-          "pt_datamapper": "Data Mapper"}
+          "pt_datamapper": "Data Mapper", "pt_math": "Math", "pt_switchgroup": "Switch Group"}
 TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which way they go, how long they live",
         "pt_meshemitter": "Makes particles from an object: on its surface, at its points or inside it",
         "pt_splineemitter": "Makes particles from a spline: at its points or anywhere along it",
@@ -61,12 +61,16 @@ TIPS = {"pt_emitter": "Makes particles: where they are born, how fast and which 
         "pt_followspline": "Particles fly along a spline, heading the way it runs, and come back to it when they stray",
         "pt_surfaceflow": "Particles that reach a surface stay on it and flow along it, wherever they came from",
         "pt_colormapper": "Colours particles from a gradient, by their age or their speed; it can set their light too",
-        "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed"}
+        "pt_datamapper": "Changes the particles' size, light, opacity or speed through a curve, by their age or their speed",
+        "pt_math": "Works out one part of the particles' velocity (X, Y or Z): multiply it, add to it or set it; "
+                   "multiply by -1 to send them back the other way",
+        "pt_switchgroup": "Moves the particles it reaches into another Particle Group, where that group's forces and "
+                          "modifiers act on them; they keep their place, speed, colour and age"}
 ICONS = {"pt_emitter": "PARTICLES", "pt_meshemitter": "MOD_PARTICLES", "pt_splineemitter": "PARTICLE_PATH", "pt_wind": "FORCE_WIND", "pt_rotation": "FORCE_VORTEX", "pt_attractor": "FORCE_MAGNETIC",
          "pt_fieldforce": "FORCE_HARMONIC", "pt_timecondition": "TIME", "pt_fieldcondition": "MOD_MASK", "pt_kill": "X", "pt_spin": "DRIVER_ROTATIONAL_DIFFERENCE", "pt_collide": "MOD_PHYSICS", "pt_spawn": "MOD_EXPLODE", "pt_hitmarks": "MOD_DYNAMICPAINT", "pt_group": "PARTICLE_POINT", "pt_gravity": "FORCE_FORCE",
-         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_surfaceflow": "MOD_SHRINKWRAP", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE"}
+         "pt_turbulence": "FORCE_TURBULENCE", "pt_friction": "FORCE_DRAG", "pt_flock": "MOD_PARTICLE_INSTANCE", "pt_followspline": "CURVE_PATH", "pt_surfaceflow": "MOD_SHRINKWRAP", "pt_vortex": "MOD_SCREW", "pt_colormapper": "COLOR", "pt_datamapper": "FCURVE", "pt_math": "DRIVER_TRANSFORM", "pt_switchgroup": "UV_SYNC_SELECT"}
 ORDER = ("pt_emitter", "pt_meshemitter", "pt_splineemitter", "pt_group", "pt_gravity", "pt_wind", "pt_turbulence", "pt_rotation", "pt_vortex",
-         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow", "pt_colormapper", "pt_datamapper", "pt_spin", "pt_kill", "pt_collide", "pt_spawn", "pt_hitmarks", "pt_timecondition", "pt_fieldcondition")
+         "pt_attractor", "pt_fieldforce", "pt_friction", "pt_flock", "pt_followspline", "pt_surfaceflow", "pt_colormapper", "pt_datamapper", "pt_math", "pt_switchgroup", "pt_spin", "pt_kill", "pt_collide", "pt_spawn", "pt_hitmarks", "pt_timecondition", "pt_fieldcondition")
 
 
 def kind(ob):
@@ -121,7 +125,7 @@ def _render_changed(self, context):
     if kind(self) != GROUP:
         return
     pn.material(self)
-    if self.b4d_pg_render in looks.LOOKS or list(self.get("b4d_pt_sig", [])) != _signature(self, stages_of(self, context.scene)):
+    if self.b4d_pg_render in looks.LOOKS or list(self.get("b4d_pt_sig", [])) != _signature(self, *plan(self, context.scene)):
         _rebuild(self, context)
 
 
@@ -272,10 +276,18 @@ def _props():
     O.b4d_pe_direction = P.EnumProperty(name="Direction", items=[
         ("AXIS", "Axis", "Along the emitter's Z axis, spread inside a cone"),
         ("RADIAL", "Radial", "Outward from the emitter's centre"),
-        ("RANDOM", "Random", "Every way at random")], default="AXIS", **rb)
+        ("RANDOM", "Random", "Every way at random"),
+        ("CUSTOM", "Custom", "Along the Vector below, spread inside a cone of the Spread angle")], default="AXIS", **rb)
+    O.b4d_pe_vector = P.FloatVectorProperty(name="Vector", size=3, default=(0.0, 0.0, 1.0),
+                                            description="The way particles leave (X, Y, Z); only its direction counts", **live)
+    O.b4d_pe_vspace = P.EnumProperty(name="Space", items=[
+        ("LOCAL", "Local", "The Vector turns with the emitter"),
+        ("GLOBAL", "Global", "The Vector is in the scene's axes, however the emitter turns")], default="LOCAL", **rb)
     O.b4d_pe_mdir = P.EnumProperty(name="Direction", items=[
         ("NORMAL", "Normal", "Straight out of the surface, spread inside a cone"),
-        ("RANDOM", "Random", "Every way at random")], default="NORMAL", **rb)
+        ("RANDOM", "Random", "Every way at random"),
+        ("CUSTOM", "Custom", "All one way, along the Vector below (a surface it flows on keeps only the part along it)")],
+        default="NORMAL", **rb)
     O.b4d_pe_object = P.PointerProperty(name="Object", type=bpy.types.Object, poll=lambda s, o: o.type == "MESH" and kind(o) is None,
                                         description="The object particles are made from", **rb)
     O.b4d_pe_source = P.EnumProperty(name="Emit From", items=[
@@ -332,12 +344,40 @@ def _props():
     # Conditions
     O.b4d_pt_mode = P.EnumProperty(name="Mode", items=[
         ("AGE", "Age", "Particles whose age, in frames, is from From to To"),
-        ("FRAME", "Frame", "Every particle, but only on the frames from From to To")], default="AGE", **rb)
+        ("FRAME", "Frame", "Every particle, but only on the frames from From to To"),
+        ("PULSE", "Pulse", "In a rhythm: on for Duration frames, then off for Gap frames, from the Start Frame; on each pulse "
+                           "every particle passes by Chance")], default="AGE", **rb)
+    O.b4d_pt_start = P.IntProperty(name="Start Frame", default=0, description="The frame the first pulse begins", **live)
+    O.b4d_pt_duration = P.IntProperty(name="Duration", default=1, min=1, description="How many frames each pulse lasts", **live)
+    O.b4d_pt_gap = P.IntProperty(name="Gap", default=10, min=0, description="How many frames between pulses", **live)
+    O.b4d_pt_chance = P.FloatProperty(name="Chance", default=100.0, min=0.0, max=100.0, subtype="PERCENTAGE",
+                                      description="On each pulse, the share of particles that pass, picked anew every pulse "
+                                                  "(Invert passes the ones not picked)", **live)
+    O.b4d_pt_seed = P.IntProperty(name="Seed", default=0, description="Which particles the chance picks: two Pulse "
+                                  "conditions with the same Seed pick the same ones, so one inverted takes the rest", **live)
     O.b4d_pt_from = P.IntProperty(name="From", default=0, description="The first frame (of age, or of the scene) it passes", **live)
     O.b4d_pt_to = P.IntProperty(name="To", default=30, description="The last frame (of age, or of the scene) it passes", **live)
     O.b4d_pt_threshold = P.FloatProperty(name="Threshold", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE",
                                          description="It passes particles where its fields are at least this strong", **live)
     O.b4d_pt_invert = P.BoolProperty(name="Invert", default=False, description="Pass the other particles instead", **live)
+    # Switch Group
+    O.b4d_sw_into = P.PointerProperty(name="Into", type=bpy.types.Object, poll=lambda s, o: kind(o) == GROUP, **rb,
+                                      description="The Particle Group the particles move into")
+    # Math
+    O.b4d_mt_part = P.EnumProperty(name="Property", items=[
+        ("VELOCITY", "Velocity", "Their speed and heading"),
+        ("POSITION", "Position", "Where they are")], default="VELOCITY", **rb)
+    O.b4d_mt_axis = P.EnumProperty(name="Component", items=[
+        ("X", "X", "Only the X part"), ("Y", "Y", "Only the Y part"), ("Z", "Z", "Only the Z part"),
+        ("ALL", "All", "All three parts")], default="Y", **rb)
+    O.b4d_mt_op = P.EnumProperty(name="Operation", items=[
+        ("MULTIPLY", "Multiply", "Times the Value (-1 turns it round)"),
+        ("ADD", "Add", "Plus the Value (cm per second for velocity, cm for position)"),
+        ("SET", "Set", "Made the Value (cm per second for velocity, cm for position)"),
+        ("TURN", "Quarter Turn", "Velocity only: turns the heading a quarter turn in the plane of the surface it is on "
+                                 "(a Surface Flow with Stick), left for a Value above 0, right below; off a surface, "
+                                 "round the X axis")], default="MULTIPLY", **rb)
+    O.b4d_mt_value = P.FloatProperty(name="Value", default=-1.0, description="The number it works with", **live)
     # Spawn
     O.b4d_sp_style = P.EnumProperty(name="Style", items=[(k, v["name"], v["tip"]) for k, v in SPAWN_STYLES.items()],
                                     default="CUSTOM", update=_spawn_style,
@@ -558,6 +598,13 @@ def _props():
                                      description="How much the surface holds them back, as surface tension holds water. "
                                                  "0: they slide freely; 50%: drops creep down a slope at some 25 cm/s, "
                                                  "as rivulets on a window", **live)
+    O.b4d_sf_wrap = P.BoolProperty(name="Stick", default=False, **rb,
+                                   description="Every particle lies on the surface all the time and keeps its heading, "
+                                               "turned over each edge with the surface: for wrapping effects round a model")
+    O.b4d_sf_square = P.BoolProperty(name="Square Paths", default=False, **rb,
+                                     description="With Stick: each particle runs along one of the surface's own two "
+                                                 "directions (a box face's edges; on a ball east-west or north-south), "
+                                                 "so its turns are square to the surface")
     O.b4d_sf_drip = P.FloatProperty(name="Drip Angle", default=math.radians(60.0), min=0.0, max=math.pi, subtype="ANGLE",
                                     description="Where the surface turns away more sharply than this (a corner or "
                                                 "edge), they let go and drip off; gentler bends they follow round. "
@@ -595,14 +642,16 @@ PROPS = ("b4d_pe_group", "b4d_pe_mode", "b4d_pe_rate", "b4d_pe_per", "b4d_pf_fri
          "b4d_pe_color_mode", "b4d_pe_color", "b4d_pg_draw", "b4d_pg_dot", "b4d_pg_draw_radius", "b4d_pg_render", "b4d_pg_sprites", "b4d_pg_sprite_order",
          "b4d_pg_sprite_fps", "b4d_pg_size", "b4d_pg_turn", "b4d_pg_spin", "b4d_pg_tint", "b4d_pg_shading", "b4d_pg_shape",
          "b4d_pg_core", "b4d_pg_glow_color", "b4d_pg_length", "b4d_pg_falloff", "b4d_pg_opacity", "b4d_pg_glow",
-         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pg_clear", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius", "b4d_sf_object", "b4d_sf_catch", "b4d_sf_offset", "b4d_sf_speed", "b4d_sf_cling", "b4d_sf_drip",
+         "b4d_pg_density", "b4d_pg_vol_size", "b4d_pg_vol_grow", "b4d_pg_voxel", "b4d_pg_noise", "b4d_pg_noise_scale", "b4d_pg_vol_view", "b4d_pg_clear", "b4d_pf_accel", "b4d_pf_strength", "b4d_pf_wind", "b4d_pf_response", "b4d_pf_limit", "b4d_fl_speed", "b4d_fl_space", "b4d_fl_separate", "b4d_fl_align", "b4d_fl_cohere", "b4d_vx_speed", "b4d_vx_core", "b4d_vx_top", "b4d_vx_height", "b4d_vx_inflow", "b4d_vx_updraft", "b4d_fs_spline", "b4d_fs_speed", "b4d_fs_radius", "b4d_sf_object", "b4d_sf_wrap", "b4d_sf_square", "b4d_sf_catch", "b4d_sf_offset", "b4d_sf_speed", "b4d_sf_cling", "b4d_sf_drip",
          "b4d_pf_scale", "b4d_pf_frequency", "b4d_pm_mode", "b4d_pm_max_speed", "b4d_pm_strength",
          "b4d_pm_into_color", "b4d_pm_into_lum", "b4d_pm_lum", "b4d_pm_target", "b4d_pm_lower", "b4d_pm_upper",
          "b4d_pe_mdir", "b4d_pe_osource", "b4d_pe_density", "b4d_pe_image", "b4d_pe_object", "b4d_pe_source", "b4d_pe_restrict", "b4d_pe_map", "b4d_pe_spline", "b4d_pe_ssource",
          "b4d_pe_sdist", "b4d_pe_sinterval", "b4d_pe_thick", "b4d_pe_thick_var", "b4d_pe_sdir", "b4d_pc_mode", "b4d_pc_bounce", "b4d_pc_friction", "b4d_pc_push", "b4d_pc_mass", "b4d_pc_spawned", "b4d_sp_style", "b4d_sp_when", "b4d_sp_into", "b4d_sp_chance", "b4d_sp_count", "b4d_sp_count_var", "b4d_sp_rate", "b4d_sp_dir", "b4d_sp_spread", "b4d_sp_speed", "b4d_sp_speed_var", "b4d_sp_inherit", "b4d_sp_size", "b4d_sp_size_var", "b4d_sp_life", "b4d_sp_life_var", "b4d_sp_color_mode", "b4d_sp_color", "b4d_hm_object", "b4d_hm_radius", "b4d_hm_strength", "b4d_hm_fade", "b4d_hm_darken", "b4d_hm_color", "b4d_hm_depth",
          "b4d_pk_area", "b4d_pk_radius", "b4d_pk_size", "b4d_pk_chance", "b4d_ps_time", "b4d_ps_var", "b4d_ps_friction",
          "b4d_ps_axis", "b4d_ps_vector",
-         "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert")
+         "b4d_pt_mode", "b4d_pt_from", "b4d_pt_to", "b4d_pt_threshold", "b4d_pt_invert",
+         "b4d_pt_start", "b4d_pt_duration", "b4d_pt_gap", "b4d_pt_chance", "b4d_pt_seed",
+         "b4d_pe_vector", "b4d_pe_vspace", "b4d_mt_part", "b4d_mt_axis", "b4d_mt_op", "b4d_mt_value", "b4d_sw_into")
 
 
 # --- the stages of a group -----------------------------------------------------------------------------------------
@@ -695,9 +744,36 @@ def _owner_group(ob):
     return None
 
 
-def stages_of(group, scene):
+def cluster(group, scene):
+    """The Particle Groups Switch Groups join group to (it among them, in groups() order). They run as one
+    simulation, the first one's, each particle carrying which of them it is in (b4d_grp): moving between them is then
+    only a number, so two groups can hand particles back and forth (as two simulations, each reading the other, they
+    would make a dependency loop)."""
+    gs = groups(scene)
+    near = {g: set() for g in gs}
+    for o in _om_walk(scene):
+        if kind(o) != "pt_switchgroup" or not enabled(o) or o.b4d_sw_into not in near:
+            continue
+        if not all(enabled(c) for c in pn.conditions_above(o)):
+            continue
+        owner = _owner_group(o)
+        for g in (gs if owner is None else [owner] if owner in near else []):   # at the top: every group's particles
+            if g != o.b4d_sw_into:
+                near[g].add(o.b4d_sw_into)
+                near[o.b4d_sw_into].add(g)
+    seen, i = [group], 0
+    while i < len(seen):
+        for n in near.get(seen[i], ()):
+            if n not in seen:
+                seen.append(n)
+        i += 1
+    return [g for g in gs if g in seen]
+
+
+def stages_of(group, scene, members=None):
     """[(kind, object)] that act on group, in Object Manager order: its emitters, and the forces and mappers at the
-    top level or under it."""
+    top level or under it. members (a cluster): those acting on any of them."""
+    members = members or [group]
     out = []
     for o in _om_walk(scene):
         k = kind(o)
@@ -706,13 +782,22 @@ def stages_of(group, scene):
         if k not in EMITTERS and not all(enabled(c) for c in pn.conditions_above(o)):
             continue                                         # a Condition turned off turns off what is under it
         if k in EMITTERS:
-            if o.b4d_pe_group == group:
+            if o.b4d_pe_group in members:
                 out.append((k, o))
         else:
             owner = _owner_group(o)
-            if owner is None or owner == group:
+            if owner is None or owner in members:
                 out.append((k, o))
     return out
+
+
+def plan(group, scene):
+    """(stages, members) for group's node tree: in a cluster the first group simulates every member's stages and
+    the others only show their share of its particles (no stages of their own); alone, members is None."""
+    members = cluster(group, scene)
+    if len(members) < 2:
+        return stages_of(group, scene), None
+    return (stages_of(group, scene, members) if members[0] == group else []), members
 
 
 def incoming(group, scene):
@@ -727,20 +812,21 @@ def incoming(group, scene):
     return out
 
 
-def _signature(group, stages):
+def _signature(group, stages, members=None):
     sc = group.users_scene[0] if group.users_scene else bpy.context.scene
     from . import particles_looks as looks
     rl = group.b4d_pg_render
     look = f"{rl}:{group.b4d_pg_sprite_order}:{tuple(group.get('b4d_sprite_grid', ()))}:{group.b4d_pg_clear}" if rl in looks.LOOKS else "-"
     sig = [f"draw:{group.b4d_pg_draw}", f"look:{look}", f"sim:{pn.substeps(sc)}:{bool(pn.project_gravity(sc))}",
            "in:" + ",".join(f"{o.name}<{g.name}" for o, g in incoming(group, sc)),
+           "with:" + ",".join(g.name for g in members or ()),
            # with no Collide of its own, the group bounces off every Collider tag: which surfaces those are
            "tags:" + ("-" if any(k == "pt_collide" for k, _o in stages) else
                       ",".join(f"{c.name}{'~' if pn.solid(c) != c else ''}:{c.rigid_body is not None}" for c in pn.colliders(sc)))]
     for k, o in stages:
         extra = ""
         if k == EMITTER:
-            extra = f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_shape}:{o.b4d_pe_direction}:{o.b4d_pe_color_mode}"
+            extra = f"{o.b4d_pe_mode}:{o.b4d_pe_per}:{o.b4d_pe_shape}:{o.b4d_pe_direction}:{o.b4d_pe_vspace}:{o.b4d_pe_color_mode}"
             h = host(o)
             if h is not None:
                 img = host_image(o, h)
@@ -766,7 +852,7 @@ def _signature(group, stages):
             extra = f"{o.b4d_sp_when}:{o.b4d_sp_dir}:{o.b4d_sp_color_mode}:{into.name if into else ''}"
         elif k == "pt_surfaceflow":
             src = o.b4d_sf_object
-            extra = f"{src.name if src else ''}{'~' if src and pn.solid(src) != src else ''}:{o.b4d_sf_cling > 0}:{o.b4d_sf_speed > 0}:{o.animation_data is not None}"
+            extra = f"{src.name if src else ''}{'~' if src and pn.solid(src) != src else ''}:{o.b4d_sf_cling > 0}:{o.b4d_sf_speed > 0}:{o.animation_data is not None}:{o.b4d_sf_wrap}:{o.b4d_sf_square}"
         if k in EMITTERS:
             extra += "|shows " + ",".join(c.name for c in carried(o))
         conds = pn.conditions_above(o) if k not in EMITTERS else []
@@ -779,6 +865,10 @@ def _signature(group, stages):
             extra += "|" + ",".join(f"{f.obj.name}:{f.obj['b4d_type']}" for _i, f in moclone_fx.fields_of(o))
         elif k == "pt_spin":
             extra = o.b4d_ps_axis
+        elif k == "pt_math":
+            extra = f"{o.b4d_mt_part}:{o.b4d_mt_axis}:{o.b4d_mt_op}"
+        elif k == "pt_switchgroup":
+            extra = o.b4d_sw_into.name if o.b4d_sw_into else "-"
         elif k == "pt_colormapper":
             extra = f"{o.b4d_pm_mode}:{o.b4d_pm_into_color}:{o.b4d_pm_into_lum}"
         elif k == "pt_datamapper":
@@ -788,12 +878,12 @@ def _signature(group, stages):
 
 
 def rebuild(group, scene):
-    stages = stages_of(group, scene)
+    stages, members = plan(group, scene)
     mod = group.modifiers.get(MOD)
     if mod is None:
         mod = group.modifiers.new(MOD, "NODES")
-    mod.node_group = pn.build(group, stages, scene)
-    group["b4d_pt_sig"] = _signature(group, stages)
+    mod.node_group = pn.build(group, stages, scene, members)
+    group["b4d_pt_sig"] = _signature(group, stages, members)
     for name in group.get("b4d_push_bodies", []):      # the fields exist before the bodies start moving
         if scene.objects.get(name) is not None:
             _push_field(scene, scene.objects[name])
@@ -822,11 +912,11 @@ def sync(scene):
         particles_marks.sync(scene)                     # (first: a surface's unmarked stand-in, for the groups to hit)
         for g in groups(scene):
             mod = g.modifiers.get(MOD)
-            stages = stages_of(g, scene)
+            stages, members = plan(g, scene)
             if g.get("b4d_baked") and mod is not None and mod.node_group is not None:
                 continue                                # baked: it plays its cache until that is cleared
             if (mod is None or mod.node_group is None or mod.node_group.get("b4d_owner") != g.name
-                    or list(g.get("b4d_pt_sig", [])) != _signature(g, stages)):
+                    or list(g.get("b4d_pt_sig", [])) != _signature(g, stages, members)):
                 rebuild(g, scene)
         _carry(scene)
     finally:
@@ -1088,6 +1178,22 @@ class BLENDA4D_OT_pt_create_group(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BLENDA4D_OT_pt_switch_new_group(bpy.types.Operator):
+    """Make a new Particle Group and have this Switch Group move particles into it"""
+    bl_idname = "blenda4d.pt_switch_new_group"
+    bl_label = "Create Group"
+    bl_options = {"REGISTER", "UNDO"}
+    owner: bpy.props.StringProperty()
+
+    def execute(self, context):
+        s = bpy.data.objects.get(self.owner) or context.view_layer.objects.active
+        if s is None or kind(s) != "pt_switchgroup":
+            return {"CANCELLED"}
+        s.b4d_sw_into = make_group(context)
+        sync(context.scene)
+        return {"FINISHED"}
+
+
 def page_emission(col, ob):
     c = col.column()
     if kind(ob) == MESH_EMITTER:
@@ -1167,13 +1273,22 @@ def page_properties(col, ob):
             c.prop(ob, "b4d_pe_mdir")
             if ob.b4d_pe_mdir == "NORMAL":
                 c.prop(ob, "b4d_pe_spread")
+            elif ob.b4d_pe_mdir == "CUSTOM":
+                r = c.column(align=True)
+                for i, a in enumerate("XYZ"):
+                    r.prop(ob, "b4d_pe_vector", index=i, text=f"Vector . {a}")
         elif kind(ob) == SPLINE_EMITTER:
             c.prop(ob, "b4d_pe_sdir")
             if ob.b4d_pe_sdir != "RANDOM":
                 c.prop(ob, "b4d_pe_spread")
         else:
             c.prop(ob, "b4d_pe_direction")
-            if ob.b4d_pe_direction == "AXIS":
+            if ob.b4d_pe_direction == "CUSTOM":
+                r = c.column(align=True)
+                for i, a in enumerate("XYZ"):
+                    r.prop(ob, "b4d_pe_vector", index=i, text=f"Vector . {a}")
+                _seg(c, ob, "b4d_pe_vspace", "Space")
+            if ob.b4d_pe_direction in ("AXIS", "CUSTOM"):
                 c.prop(ob, "b4d_pe_spread")
     if _section(c, ob, "color", "Color"):
         _seg(c, ob, "b4d_pe_color_mode", "Sample Mode")
@@ -1298,7 +1413,11 @@ def page_condition(col, ob):
     c = col.column()
     if kind(ob) == "pt_timecondition":
         _seg(c, ob, "b4d_pt_mode", "Mode")
-        r = c.column(align=True); r.prop(ob, "b4d_pt_from"); r.prop(ob, "b4d_pt_to")
+        if ob.b4d_pt_mode == "PULSE":
+            r = c.column(align=True); r.prop(ob, "b4d_pt_start"); r.prop(ob, "b4d_pt_duration"); r.prop(ob, "b4d_pt_gap")
+            r = c.column(align=True); r.prop(ob, "b4d_pt_chance"); r.prop(ob, "b4d_pt_seed")
+        else:
+            r = c.column(align=True); r.prop(ob, "b4d_pt_from"); r.prop(ob, "b4d_pt_to")
     else:
         c.prop(ob, "b4d_pt_threshold")
         if not len(ob.b4d_field_list):
@@ -1334,9 +1453,13 @@ def page_flock(col, ob):
 def page_surfaceflow(col, ob):
     c = col.column()
     c.prop(ob, "b4d_sf_object")
-    c.prop(ob, "b4d_sf_catch"); c.prop(ob, "b4d_sf_offset"); c.prop(ob, "b4d_sf_speed")
-    c.prop(ob, "b4d_sf_cling"); c.prop(ob, "b4d_sf_drip")
-    c.prop(ob, "b4d_pf_response", text="Grip")
+    c.prop(ob, "b4d_sf_wrap")
+    if ob.b4d_sf_wrap:
+        c.prop(ob, "b4d_sf_square"); c.prop(ob, "b4d_sf_offset"); c.prop(ob, "b4d_sf_speed")
+    else:
+        c.prop(ob, "b4d_sf_catch"); c.prop(ob, "b4d_sf_offset"); c.prop(ob, "b4d_sf_speed")
+        c.prop(ob, "b4d_sf_cling"); c.prop(ob, "b4d_sf_drip")
+        c.prop(ob, "b4d_pf_response", text="Grip")
     if ob.b4d_sf_object is None:
         _wrapped(c, "Pick the object (or drag it here) whose surface the particles flow along")
 
@@ -1471,6 +1594,27 @@ def page_kill(col, ob):
         for i, a in enumerate("XYZ"):
             s.prop(ob, "b4d_pk_size", index=i, text=f"Size . {a}")
     c.prop(ob, "b4d_pk_chance")
+
+
+def page_switchgroup(col, ob):
+    c = col.column()
+    r = c.row(align=True)
+    r.prop(ob, "b4d_sw_into")
+    r.operator("blenda4d.pt_switch_new_group", text="", icon="ADD").owner = ob.name
+    if ob.b4d_sw_into is None:
+        r = c.row(); r.enabled = False; r.label(text="Link a Particle Group, or press + to make one", icon="INFO")
+    _wrapped(c, "Under a Particle Group it moves only that group's particles; at the top it moves every group's "
+                "(but not the one it moves them into)")
+
+
+def page_math(col, ob):
+    c = col.column()
+    _seg(c, ob, "b4d_mt_op", "Operation")
+    if ob.b4d_mt_op != "TURN":
+        _seg(c, ob, "b4d_mt_part", "Property")
+        _seg(c, ob, "b4d_mt_axis", "Component")
+    c.prop(ob, "b4d_mt_value")
+    _wrapped(c, "Works once per frame on the particles it reaches: under a Pulse Time Condition, on each pulse")
 
 
 def page_spin(col, ob):
@@ -2082,7 +2226,7 @@ def set_sprites(group, paths):
     pn.material(group)
 
 
-classes = (BLENDA4D_PG_pt_sprite, BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group, BLENDA4D_OT_pt_bake,
+classes = (BLENDA4D_PG_pt_sprite, BLENDA4D_OT_pt_fold, BLENDA4D_OT_pt_create_group, BLENDA4D_OT_pt_switch_new_group, BLENDA4D_OT_pt_bake,
            BLENDA4D_OT_pt_sprites)
 
 
@@ -2156,6 +2300,8 @@ def register():
                                    {"CONDITION": _with_scope(page_condition), "FIELDS": page_force_fields}),
              "pt_kill": ([("KILL", "Kill")], {"KILL": _with_scope(page_kill)}),
              "pt_spin": ([("SPIN", "Spin")], {"SPIN": _with_scope(page_spin)}),
+             "pt_math": ([("MATH", "Math")], {"MATH": _with_scope(page_math)}),
+             "pt_switchgroup": ([("SWITCH", "Switch Group")], {"SWITCH": _with_scope(page_switchgroup)}),
              "pt_collide": ([("COLLIDE", "Collide")], {"COLLIDE": _with_scope(page_collide)}),
              "pt_spawn": ([("SPAWN", "Spawn")], {"SPAWN": _with_scope(page_spawn)}),
              "pt_hitmarks": ([("MARKS", "Hit Marks")], {"MARKS": _with_scope(page_hitmarks)}),
