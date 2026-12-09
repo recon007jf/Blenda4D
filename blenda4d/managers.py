@@ -1863,18 +1863,31 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         wm = context.window_manager
-        manager_title(layout, "Attributes", right_tabs="b4d_right_tab")
-        from . import tabs, sliders
-        sliders.begin()                                    # numbers are sliders: the same stand-ins every drawing
+        from . import pin, tabs, sliders
         shown = tabs.page(context.area)
+        if shown in PINNED or shown == "ATTRIBUTES":       # its title, menus, object and tabs stay at the top while
+            pin.top(layout, context)                       # the page under them scrolls (Joseph, Dec 8)
+        else:
+            pin.clear(context)
+        manager_title(layout, "Attributes", right_tabs="b4d_right_tab")
+        sliders.begin()                                    # numbers are sliders: the same stand-ins every drawing
         if shown != "ATTRIBUTES":                          # Variations, or a manager grouped here as a tab
             return tabs.draw_page(layout, context, shown)
         bar = layout.row(align=True)
         bar.label(text="", icon="COLLAPSEMENU")
         menus.menu_bar(bar, AM_MENUS, avail=menus.panel_width(1.0, _icon_px()))
-        ob = context.view_layer.objects.active
         layout.separator(factor=0.3)
-        layout = sliders.wrap(layout)                      # every page below: numbers drawn as sliders
+        skip = pin.Skip(layout, context)                   # the page: items scrolled up under the fixed top are left out
+        self._page(context, layout, skip)
+        skip.end(layout)
+
+    def _page(self, context, top, skip):
+        """The page under the menus. `top`: the real layout, for the object's name and the page tabs, which stay at the
+        top; `skip`: the same layout for the page itself (pin.Skip)."""
+        wm = context.window_manager
+        from . import sliders
+        ob = context.view_layer.objects.active
+        layout = sliders.wrap(skip)                        # every page below: numbers drawn as sliders
         from . import phong
         if phong.draw_page(layout, context):              # the Phong Break Selection tool's options
             return
@@ -1895,7 +1908,7 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
         from . import sculpttools
         if sculpttools.draw_page(layout, context, ob):     # sculpting: the brush
             return
-        head = layout.row(align=True)
+        head = top.row(align=True)
         kind = prim_kind(ob)
         from . import primitives
         from . import kinds
@@ -1904,11 +1917,11 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
                  (primitives.PRIMS[kind][1] + " Object") if kind else TYPE_LABEL.get(ob.type, "Object"))
         head.label(text=f"{label} [{om_name(ob)}]", **type_icon_kw(ob))
         if len(_page_tabs(ob)) > 5:                       # many pages: tabs wrap onto two rows of four
-            tg = layout.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
+            tg = top.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
             for key, label, _d in _page_tabs(ob):
                 tg.prop_enum(wm, "b4d_am_tab", key, text=label)
         else:
-            layout.row(align=True).prop(wm, "b4d_am_tab", expand=True)
+            top.row(align=True).prop(wm, "b4d_am_tab", expand=True)
         tab = wm.b4d_am_tab
         tabs = [t[0] for t in _page_tabs(ob)]
         if tab not in tabs:
@@ -1924,11 +1937,12 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
             "BASIC": "Basic Properties", "COORD": "Coordinates", "OBJECT": "Object Properties", "PHONG": "Phong",
             "DETAILS": "Details", "SHADOW": "Shadow"}.get(tab, dict((t[0], t[1]) for t in _page_tabs(ob)).get(tab, tab))
         layout.label(text=title)
-        col = layout.column()
+        col = top.column()
         col.use_property_split = True
         col.use_property_decorate = True
         from . import style
-        (page or PAGES.get(tab, lambda c, o: None))(style.wrap(col), ob)    # Modern: switches for on/off settings
+        page_fn = page or PAGES.get(tab, lambda c, o: None)
+        page_fn(style.wrap(skip.then(col)), ob)           # Modern: switches for on/off settings
 
 
 VARIATIONS_PAGE = []         # [fn(layout, context)]: the Variations tab (variations.py)
@@ -2008,12 +2022,19 @@ class BLENDA4D_PT_materials(roles.RolePanel, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        manager_title(layout, "Materials")
-        from . import tabs
+        from . import pin, tabs
         shown = tabs.page(context.area)
+        if shown in PINNED:                                # its title, menus and icons stay at the top (Joseph, Dec 8)
+            pin.top(layout, context)
+        else:
+            pin.clear(context)
+        manager_title(layout, "Materials")
         if shown != "MATERIALS":                           # another manager grouped here as a tab
             return tabs.draw_page(layout, context, shown)
         materials_page(layout, context)
+
+
+PINNED = ("MATERIALS", "ASSETS")   # pages that are a list of rows: their top stays put while the rows scroll (pin.py)
 
 
 def materials_page(layout, context):

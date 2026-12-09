@@ -208,54 +208,68 @@ def _go(folder=None, home=False):
 # --- drawing --------------------------------------------------------------------------------------------------------
 
 def _draw_tree(col, context, libs):
-    from . import inline_edit
-    r = col.row(align=True)
-    r.alignment = "LEFT"
-    r.operator("blenda4d.ab_fold", text="", emboss=False,
-               icon="DISCLOSURE_TRI_DOWN" if _st["smart_open"] else "DISCLOSURE_TRI_RIGHT").folder = "@SMART"
-    r.label(text="Smart Searches", icon="ASSET_MANAGER")
+    from . import inline_edit, pin
+    u = _unit()
+    items = []                                        # (height in pixels, draw): rows left out under the fixed top
+
+    def smart_head():
+        r = col.row(align=True)
+        r.alignment = "LEFT"
+        r.operator("blenda4d.ab_fold", text="", emboss=False,
+                   icon="DISCLOSURE_TRI_DOWN" if _st["smart_open"] else "DISCLOSURE_TRI_RIGHT").folder = "@SMART"
+        r.label(text="Smart Searches", icon="ASSET_MANAGER")
+    items.append((u, smart_head))
     if _st["smart_open"]:
         for key, icon, label in SMART:
-            r = col.row(align=True)
-            r.alignment = "LEFT"
-            r.enabled = key not in GREY_SMART
-            r.separator(factor=3.0)
-            r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
-                       depress=_st["folder"] == key).folder = key
-    col.separator()
+            def smart(key=key, icon=icon, label=label):
+                r = col.row(align=True)
+                r.alignment = "LEFT"
+                r.enabled = key not in GREY_SMART
+                r.separator(factor=3.0)
+                r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
+                           depress=_st["folder"] == key).folder = key
+            items.append((u, smart))
+    items.append((int(6 * bpy.context.preferences.system.ui_scale), col.separator))
     paths = {p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}
     if _presets(context):
         from . import particles_presets as presets
         paths |= {presets.FOLDER.split("/")[0], *presets.folders()}
     paths = sorted(paths, key=str.lower)
-    u = _unit()
     tree_w = max(4.0 * u, (context.region.width if context.region else 300) * SPLIT - 0.5 * u)
     have = set(paths)
     for p in paths:
         parts = p.split("/")
         if any("/".join(parts[:i]) not in _st["open"] for i in range(1, len(parts))):
             continue                                  # under a folded folder
-        kids = any(q.startswith(p + "/") for q in have)
-        # fixed pixel places: the indent and the arrow keep their size in a narrow column (squeezed, Blender greyed
-        # the arrows and dropped names); only a long name gives way, shortened with "..."
-        sp = col.split(factor=min(0.7, (1.5 * 0.5 * u * (len(parts) - 1) + 1.1 * u) / tree_w), align=True)
-        left = sp.row(align=True)
-        left.alignment = "RIGHT"
-        if kids:
-            left.operator("blenda4d.ab_fold", text="", emboss=False,
-                          icon="DISCLOSURE_TRI_DOWN" if p in _st["open"] else "DISCLOSURE_TRI_RIGHT").folder = p
-        else:
-            left.label(text="", icon="BLANK1")
-        r = sp.row(align=True)
+
+        def folder(p=p, parts=parts):
+            kids = any(q.startswith(p + "/") for q in have)
+            # fixed pixel places: the indent and the arrow keep their size in a narrow column (squeezed, Blender greyed
+            # the arrows and dropped names); only a long name gives way, shortened with "..."
+            sp = col.split(factor=min(0.7, (1.5 * 0.5 * u * (len(parts) - 1) + 1.1 * u) / tree_w), align=True)
+            left = sp.row(align=True)
+            left.alignment = "RIGHT"
+            if kids:
+                left.operator("blenda4d.ab_fold", text="", emboss=False,
+                              icon="DISCLOSURE_TRI_DOWN" if p in _st["open"] else "DISCLOSURE_TRI_RIGHT").folder = p
+            else:
+                left.label(text="", icon="BLANK1")
+            r = sp.row(align=True)
+            r.alignment = "LEFT"
+            sel = _st["folder"] == p and not _st["home"]
+            if not inline_edit.field(r, ("folder", p), icon="FILE_FOLDER"):    # being renamed: the name typed right here
+                r.operator("blenda4d.ab_open", text=parts[-1], icon="FILE_FOLDER", emboss=sel, depress=sel).folder = p
+        items.append((u, folder))
+
+    def uncategorized():
+        r = col.row(align=True)
         r.alignment = "LEFT"
-        sel = _st["folder"] == p and not _st["home"]
-        if not inline_edit.field(r, ("folder", p), icon="FILE_FOLDER"):    # being renamed: the name typed right here
-            r.operator("blenda4d.ab_open", text=parts[-1], icon="FILE_FOLDER", emboss=sel, depress=sel).folder = p
-    r = col.row(align=True)
-    r.alignment = "LEFT"
-    r.label(text="", icon="BLANK1")
-    sel = _st["folder"] == UNCAT and not _st["home"]
-    r.operator("blenda4d.ab_open", text="Uncategorized", icon="FILE_FOLDER", emboss=sel, depress=sel).folder = UNCAT
+        r.label(text="", icon="BLANK1")
+        sel = _st["folder"] == UNCAT and not _st["home"]
+        r.operator("blenda4d.ab_open", text="Uncategorized", icon="FILE_FOLDER", emboss=sel, depress=sel).folder = UNCAT
+    items.append((u, uncategorized))
+    for _h, fn in items[pin.rows(context, [h for h, _fn in items], "tree"):]:   # (Joseph, Dec 8)
+        fn()
 
 
 def _columns(context, scale):
@@ -286,12 +300,26 @@ def _draw_home(right, context):
 
 
 def _draw_grid(right, context):
+    from . import pin
     wm = context.window_manager
     rows = shown_assets(context)
-    right.label(text=_title(context))
-    sub = right.row()
-    sub.enabled = False
-    sub.label(text=f"{len(rows)} {'Item' if len(rows) == 1 else 'Items'}")
+    u = _unit()
+    space = round(2 * context.preferences.system.ui_scale)    # Blender's spacing between two items of a column
+    if wm.b4d_ab_view == "LIST":
+        lines = [u] * len(rows)
+    elif rows:
+        n = _columns(context, wm.b4d_ab_size)
+        lines = [round((wm.b4d_ab_size + 1 + GAP_UNITS) * u)] * ((len(rows) + n - 1) // n)
+    else:
+        lines = []
+    skip = pin.rows(context, [u + space, u + space] + lines, "grid")   # under the fixed top (Joseph, Dec 8): the
+    if skip < 1:                                                       # title and the count are its first rows
+        right.label(text=_title(context))
+    if skip < 2:
+        sub = right.row()
+        sub.enabled = False
+        sub.label(text=f"{len(rows)} {'Item' if len(rows) == 1 else 'Items'}")
+    skip = max(0, skip - 2)
     if not rows:
         right.separator()
         hint = right.column()
@@ -304,7 +332,7 @@ def _draw_grid(right, context):
         return
     if wm.b4d_ab_view == "LIST":
         col = right.column(align=True)
-        for a in rows:
+        for a in rows[skip:]:
             r = col.row(align=True)
             r.alignment = "LEFT"
             k = lib.key_of(a)
@@ -315,7 +343,7 @@ def _draw_grid(right, context):
     scale = wm.b4d_ab_size
     n = _columns(context, scale)
     keys = []
-    for i in range(0, len(rows), n):
+    for i in range(skip * n, len(rows), n):
         line = right.row()
         for j in range(n):
             c = line.column(align=True)
@@ -328,12 +356,18 @@ def _draw_grid(right, context):
             c.template_icon(icon_value=_preview_icon(a), scale=scale)
             c.operator("blenda4d.ab_pick", text=a["name"], depress=k == _st["sel"]).key = k
         right.separator(factor=0.2)
-    _st["geom"] = {"cols": n, "keys": keys, "scale": scale, "area": context.area.as_pointer()}
+    _st["geom"] = {"cols": n, "keys": keys, "scale": scale, "area": context.area.as_pointer(), "skip": skip}
 
 
 def draw(layout, context, guest=False):
     """The Asset Browser. `guest`: drawn as a tab of another manager (tabs.py), under that one's title row."""
-    from . import tabs, toolcol
+    from . import pin, tabs, toolcol
+    if not guest:                                     # its menus, tabs and buttons stay at the top (Joseph, Dec 8)
+        from .managers import PINNED
+        if tabs.page(context.area) in PINNED:
+            pin.top(layout, context)
+        else:
+            pin.clear(context)
     layout = toolcol.beside(layout, context)          # the tools column runs down the browser's left edge
     titled = not guest and bool(tabs.groups(context.area).get("ASSETS"))
     _st["titled"] = guest or titled                   # a row of tabs above the menus: the grid starts a row lower
@@ -394,6 +428,7 @@ def draw(layout, context, guest=False):
     else:
         _draw_grid(right, context)
     layout.separator()
+    pin.end(layout, context)
     line = lib.status()
     if line:
         layout.label(text=line, icon="TIME")
@@ -745,9 +780,11 @@ def asset_at(context, x, y):
     col = int((vx - left) // colw)
     tile_h = (g["scale"] + 1 + GAP_UNITS) * u
     top = TOP_UNITS + (1 if _st.get("titled") else 0)  # a row of tabs above the menus (tabs.py)
-    row = int((-vy - (top + HEAD_UNITS) * u) // tile_h)
-    if row < 0 or not 0 <= col < g["cols"]:
+    from . import pin
+    row = int((-vy + pin.shift(region, "grid") - (top + HEAD_UNITS) * u) // tile_h)   # where it would be unpinned
+    if row < g.get("skip", 0) or not 0 <= col < g["cols"]:   # (rows under the fixed top are not drawn, Dec 8)
         return None
+    row -= g.get("skip", 0)                            # keys holds the rows drawn
     i = row * g["cols"] + col
     return g["keys"][i] if i < len(g["keys"]) else None
 

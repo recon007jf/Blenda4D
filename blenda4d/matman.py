@@ -420,8 +420,10 @@ def draw_materials(layout, context):
         px = wm.b4d_mm_px
         cols, cw = grid_columns(context, px)
         grid = layout.column(align=True)               # rows packed close: a small gap, the name right under each ball
-        for i in range(0, len(mats), cols):
-            if i:
+        from . import pin                              # rows scrolled up under the fixed top are left out (Joseph, Dec 8)
+        start = pin.rows(context, [_pitch(context, px)] * ((len(mats) + cols - 1) // cols)) * cols
+        for i in range(start, len(mats), cols):
+            if i > start:
                 grid.separator(factor=ROW_SEP)
             row = grid.row(align=True)
             row.alignment = "LEFT"
@@ -435,10 +437,22 @@ def draw_materials(layout, context):
                 cell.template_icon(icon_value=tile_icon(mat, state(mat, on), px, layout), scale=px / 20)
                 if not inline_edit.field(cell, ("material", mat.name), units=cw / 20):
                     cell.operator("blenda4d.mat_pick", text=mat.name, emboss=on, depress=on).name = mat.name
+        pin.end(layout, context)
         return
     col = layout.column(align=False)
     s = max(1.0, min(wm.b4d_mm_px, 80) / 20)            # the size slider grows the list rows too
-    for mat in mats:
+    from . import pin                                   # rows scrolled up under the fixed top are left out (Joseph, Dec 8)
+    ui = context.preferences.system.ui_scale
+    space = round(LIST_SPACE * ui)
+    unit = round(20 * ui)
+
+    def tall(mat):
+        h = round(s * unit) + space
+        if wm.b4d_mm_view == "LAYERS":
+            h += max(1, len(_textures(mat))) * unit + space
+        return h
+    first = pin.rows(context, [tall(m) for m in mats])
+    for mat in mats[first:]:
         row = col.row(align=False)
         row.alignment = "LEFT"
         on = is_selected(context, mat)
@@ -455,6 +469,7 @@ def draw_materials(layout, context):
                 r = box.row()
                 r.separator(factor=s * 2.2)
                 r.label(text=t, icon="IMAGE_DATA" if texs else "BLANK1")
+    pin.end(layout, context)
 
 
 def draw_bar(layout, context):
@@ -488,6 +503,13 @@ TILE_GAP = 6           # pixels between tiles, side by side
 ROW_SEP = 0.5          # separator factor between rows of tiles
 ROW_GAP = 0.15         # units between rows of tiles that separator makes: measured (64 px tiles repeat every 87 px)
 LEFT = 11              # pixels from the panel's left edge to the first tile's cell: measured
+LIST_SPACE = 2         # pixels between two rows of the list views at scale 1 (Blender's spacing in a column)
+
+
+def _pitch(context, px):
+    """Pixels from one row of tiles to the next in the icon view (the separator rounds to whole pixels)."""
+    ui = context.preferences.system.ui_scale
+    return px * ui + (NAME_UNITS * 20 * ui) + int(6 * ui * ROW_SEP)
 
 
 def grid_columns(context, px):
@@ -507,7 +529,9 @@ def tile_at(context, x, y):
     ui = context.preferences.system.ui_scale
     unit = 20 * ui
     vx, vy = region.view2d.region_to_view(x, y)
-    down = -vy                                      # view y runs down from 0 at the panel's top
+    from . import pin
+    down = -vy + pin.shift(region)                  # view y runs down from 0 at the panel's top (where the tile
+                                                    # would be unpinned: the fixed top moves the rows up, Dec 8)
     px = wm.b4d_mm_px
     cols, cw = grid_columns(context, px)
     pitch = px * ui + (NAME_UNITS + ROW_GAP) * unit
@@ -515,6 +539,8 @@ def tile_at(context, x, y):
     if down < top:
         return None, "above"                        # the title, menus and tool row
     row, dy = divmod(down - top, pitch)
+    if row < pin.first(region):                       # scrolled up under the fixed top: not drawn (Joseph, Dec 8)
+        return None, "above"
     col = int((vx - LEFT * ui) // (cw * ui))
     if not 0 <= col < cols:
         return None, None
@@ -677,7 +703,8 @@ def tile_rect(context, region, i):
     pitch = px * ui + (NAME_UNITS + ROW_GAP) * unit
     row, col = divmod(i, cols)
     vx0 = LEFT * ui + col * cw * ui
-    vtop = -((GRID_TOP + _tool_scale[0] - 1.25) * unit + row * pitch)
+    from . import pin
+    vtop = -((GRID_TOP + _tool_scale[0] - 1.25) * unit + row * pitch) + pin.shift(region)   # moved up when pinned
     x0, y1 = region.view2d.view_to_region(vx0, vtop, clip=False)
     x1, y0 = region.view2d.view_to_region(vx0 + px * ui, vtop - px * ui - NAME_UNITS * unit, clip=False)
     return x0, y0, x1, y1
@@ -761,6 +788,8 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
     def _box(self, context):
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))
         y0, y1 = sorted((_drag["box"][1], _drag["box"][3]))
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         hit = []
         for i, m in enumerate(self.mats):
             a0, b0, a1, b1 = tile_rect(context, self.region, i)
@@ -909,16 +938,25 @@ def _draw_drag():
     import gpu
     from gpu_extras.batch import batch_for_shader
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    from . import pin
+    region = context.region
+    cap = None                                      # the fixed top is never drawn over (Joseph, Dec 8)
+    if region is not None and pin.offset_of(region) > 0:
+        cap = region.height - (GRID_TOP + _tool_scale[0] - 1.25) * 20 * context.preferences.system.ui_scale
     gpu.state.blend_set("ALPHA")
     if "box" in _drag:
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))
         y0, y1 = sorted((_drag["box"][1], _drag["box"][3]))
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         sh.uniform_float("color", (1.0, 1.0, 1.0, 0.08))
         batch_for_shader(sh, "TRIS", {"pos": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]}, indices=[(0, 1, 2), (0, 2, 3)]).draw(sh)
         sh.uniform_float("color", (1.0, 1.0, 1.0, 0.6))
         batch_for_shader(sh, "LINE_LOOP", {"pos": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]}).draw(sh)
     if "line" in _drag:
         x, y0, y1 = _drag["line"]
+        if cap is not None:
+            y0, y1 = min(y0, cap), min(y1, cap)
         w = max(1.0, context.preferences.system.ui_scale)
         sh.uniform_float("color", (0.92, 0.92, 0.92, 1.0))
         batch_for_shader(sh, "TRIS", {"pos": [(x - w, y0), (x + w, y0), (x + w, y1), (x - w, y1)]}, indices=[(0, 1, 2), (0, 2, 3)]).draw(sh)

@@ -267,7 +267,8 @@ def tab_rects(region):
     left = grip._drawn.get(region.as_pointer(), 0)
     x = left + min((region.width - left) * 0.3, unit * 1.35) + 2 * s
     try:
-        top = region.view2d.view_to_region(0, 0, clip=False)[1]   # follows the panel when it is scrolled
+        from . import pin                                  # follows the panel when it is scrolled, and stays at
+        top = region.view2d.view_to_region(0, -pin.offset_of(region), clip=False)[1]   # the top when it is pinned
     except (AttributeError, ValueError):
         top = region.height
     top = min(top, region.height) - 3 * s
