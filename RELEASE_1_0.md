@@ -1,5 +1,7 @@
 # Blenda 4D 1.0: release checklist
 
+> **RELEASED Wed Dec 9 2026** (Joseph moved it up from Dec 25). GitHub v1.0.0, Discord, extension list, site, YouTube film, waitlist email, X, Blender Artists, BlenderNation and press all went out that day. Full log: `blenda_1_0_docs/launch/run_sheet.md`, section "What actually went out". Still open: issue #80 (Delete on a non-material tag, code in 8323f2e, not yet tried in the real interface).
+
 Joseph (Dec 4): get 1.0 READY as early as possible. Being ready early does not mean releasing early: publishing stays Fri Dec 25 unless Joseph changes it. Dec 11 (freeze), Dec 14 (merge) and Dec 16 (ready) are now the
 latest dates, not targets. Publishing still needs his typed go. Owner of this list: MAIN.
 
