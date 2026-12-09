@@ -277,7 +277,83 @@ def _octane(scene, nt, out, result, keep):
 
 
 RMAN = "PRMAN_RENDER"
-DOME_TURN = 0.0                          # the dome's own turn that lines its HDRI up with Cycles' (measured)
+DOME_TURN = math.pi / 2                 # RenderMan's dome faces a quarter turn from Cycles' (measured Dec 8)
+
+
+_ocio = {"path": None}
+
+
+def _rman_ocio_config(src):
+    """RenderMan 28 ships its AgX colour config as OCIO 2.4 (ACES 2.0 views), but its texture tool reads only OCIO
+    2.3, so every texture fails to convert and renders as the missing-texture grid. The same config without the
+    ACES 2.0 parts, made once in Blenda's config folder, is one both read; the look (AgX) is unchanged."""
+    import os
+    import re
+    text = open(src, encoding="utf-8").read()
+    if not re.search(r"^ocio_profile_version:\s*2\.4", text, re.M):
+        return None
+    base = os.path.dirname(src)
+    out, block = [], []
+
+    def flush():
+        if block and not any("_2.0}" in l or re.search(r"name:\s*ACES 2\.0", l) for l in block):
+            out.extend(block)
+
+    for line in text.split("\n"):
+        if re.match(r"  - !<(ColorSpace|ViewTransform|NamedTransform|Look)>", line):
+            flush()
+            block = [line]
+            continue
+        if block and (line.startswith("   ") or not line.strip()):
+            block.append(line)
+            continue
+        flush()
+        block = []
+        if "!<View>" in line and "ACES 2.0" in line:
+            continue
+        if line.startswith("active_views:") and "[" in line:
+            views = line[line.index("[") + 1:line.rindex("]")].split(", ")
+            line = "active_views: [" + ", ".join(v for v in views if not v.startswith("ACES 2.0")) + "]"
+        line = re.sub(r"^ocio_profile_version:\s*2\.4", "ocio_profile_version: 2.3", line)
+        m = re.match(r'search_path:\s*"?([^"]*)"?', line)
+        if m:
+            line = 'search_path: "' + ":".join(os.path.join(base, p) for p in m.group(1).split(":")) + '"'
+        out.append(line)
+    flush()
+    folder = bpy.utils.user_resource("CONFIG", path="blenda4d/renderman_ocio", create=True)
+    dst = os.path.join(folder, "config.ocio")
+    new = "\n".join(out)
+    if not os.path.exists(dst) or open(dst, encoding="utf-8").read() != new:
+        with open(dst, "w", encoding="utf-8") as f:
+            f.write(new)
+    return dst
+
+
+def rman_ocio():
+    """Point RenderMan (its renderer and texture tool read $OCIO) at the readable copy, only while $OCIO is the
+    RenderMan AgX config it sets itself (or unset, or Blender's own): a config the user chose is left alone.
+    Blender itself reads $OCIO only at start, so its own colours are untouched."""
+    import os
+    cur = os.environ.get("OCIO", "")
+    if _ocio["path"] and cur == _ocio["path"]:
+        return
+    tree = os.environ.get("RMANTREE", "")
+    if not tree:
+        import glob
+        found = sorted(glob.glob("/Applications/Pixar/RenderManProServer-*"))
+        tree = found[-1] if found else ""
+    src = os.path.join(tree, "lib", "ocio", "AgX", "config.ocio") if tree else ""
+    blender_cfg = os.path.join(bpy.utils.resource_path("LOCAL"), "datafiles", "colormanagement", "config.ocio")
+    if not src or not os.path.exists(src) or cur not in ("", src, blender_cfg):
+        return
+    try:
+        if _ocio["path"] is None:
+            _ocio["path"] = _rman_ocio_config(src) or ""
+        if _ocio["path"]:
+            os.environ["OCIO"] = _ocio["path"]
+    except OSError as e:
+        print("Blenda 4D: RenderMan colour config", e)
+        _ocio["path"] = ""
 
 
 def _dome(scene):
@@ -300,6 +376,7 @@ def _renderman(scene, render_hidden=False):
     RenderMan is the renderer (its nodes refuse any other); to Cycles and EEVEE it is an area light with no power."""
     if scene.render.engine != RMAN or not hasattr(bpy.types.Light, "renderman"):
         return
+    rman_ocio()                                  # before RenderMan converts the HDRI to its texture format
     ob = _dome(scene)
     try:
         if ob is None:
@@ -343,7 +420,7 @@ def _renderman(scene, render_hidden=False):
         node.colorMapGamma = (g, g, g)
         node.colorMapSaturation = scene.b4d_sky_saturation / 100.0
         light.renderman.light_primary_visibility = not (scene.b4d_sky_hide_camera and path)
-        ob.rotation_euler = (0.0, 0.0, scene.b4d_sky_rotation + DOME_TURN)
+        ob.rotation_euler = (0.0, 0.0, DOME_TURN - scene.b4d_sky_rotation)    # the dome turns the other way to Cycles
     except (AttributeError, KeyError, RuntimeError, TypeError) as e:
         print("Blenda 4D: RenderMan sky", e)
 
@@ -471,6 +548,8 @@ def _tick():
         return 0.3
     _busy[0] = True
     try:
+        if hasattr(bpy.types.Light, "renderman"):
+            rman_ocio()                          # RenderMan may load after Blenda and set $OCIO again
         for scene in {w.scene for w in bpy.context.window_manager.windows}:
             sync(scene)
     except Exception as ex:                      # never let the timer die
