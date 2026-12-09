@@ -437,7 +437,7 @@ def _props():
                                            default=(0.35, 0.85, 0.35), **live)
     # group
     O.b4d_pg_draw = P.EnumProperty(name="Draw", items=[
-        ("DOTS", "Dots", "Every particle as a small dot in the viewport; renders still use its radius"),
+        ("DOTS", "Dots", "Every particle as a dot of its own radius in the viewport, never smaller than Draw Size"),
         ("TICKS", "Ticks", "Every particle as a small star of lines in the viewport; renders still use its radius"),
         ("ARROWS", "Arrows", "Every particle as an arrow along its flight, as long as it is fast; renders still use its radius"),
         ("RADIUS", "Draw Radius", "Every particle as a ball of its own radius")], default="DOTS", **rb)
@@ -509,7 +509,7 @@ def _props():
     O.b4d_pg_glow = P.FloatProperty(name="Glow", default=2.0, min=0.0, soft_max=50.0,
                                     description="How bright glowing particles are", **live)
     O.b4d_pg_dot = P.FloatProperty(name="Draw Size", default=0.5, min=0.01, soft_max=16.0,
-                                   description="How big dots and ticks are in the viewport, in cm; arrows scale with it too "
+                                   description="The smallest a dot is drawn in the viewport (dots follow each particle's radius), and how big ticks are, in cm; arrows scale with it too "
                                                "(at 0.5 an arrow is about as long as a frame's travel)", **live)
     # forces
     O.b4d_pf_accel = P.FloatProperty(name="Acceleration", default=981.0, description="How hard it pulls, in cm per second per second", **live)

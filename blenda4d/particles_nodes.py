@@ -1739,11 +1739,12 @@ def build(group_ob, stages, scene):
     out = sim_out.outputs["Geometry"]
     if group_ob.b4d_pg_draw != "RADIUS" or b.carriers:  # each particle's own radius, for what reads the group (a Cloner)
         out = b.store(out, "b4d_radius", "FLOAT", b.attr("radius", "FLOAT"))
-    # the viewport: Dots draws every particle small; Draw Radius at its own size. Renders always use the radius.
+    # the viewport: Dots draws every particle at its own radius, never smaller than Draw Size (so small ones stay
+    # seen); Draw Radius exactly at its own size. Renders always use the radius.
     if group_ob.b4d_pg_draw == "DOTS":
         isv = b.new("GeometryNodeIsViewport").outputs[0]
         r = b.math("MAXIMUM", b.math("MULTIPLY", isv, b.driven(group_ob, "b4d_pg_dot", "var * 0.01")),
-                   b.math("MULTIPLY", b.math("SUBTRACT", 1.0, isv), b.attr("radius", "FLOAT")))
+                   b.attr("radius", "FLOAT"))
         sr = b.new("GeometryNodeSetPointRadius")
         b.l.new(out, sr.inputs["Points"]); b.put(sr.inputs["Radius"], r)
         out = sr.outputs[0]
