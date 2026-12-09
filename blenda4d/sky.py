@@ -550,6 +550,8 @@ def _tick():
     try:
         if hasattr(bpy.types.Light, "renderman"):
             rman_ocio()                          # RenderMan may load after Blenda and set $OCIO again
+        from . import rman_ball
+        rman_ball.sync_editors()                 # no empty node previews while RenderMan renders
         for scene in {w.scene for w in bpy.context.window_manager.windows}:
             sync(scene)
     except Exception as ex:                      # never let the timer die
@@ -751,6 +753,8 @@ def register():
         bpy.utils.register_class(c)
     from . import sky_resolution
     sky_resolution.register()
+    from . import rman_ball                              # material pictures when RenderMan renders
+    rman_ball.register()
     S = bpy.types.Scene
     S.b4d_sky_world = bpy.props.PointerProperty(description='The world the Sky object made', type=bpy.types.World)
     S.b4d_sky_prev_world = bpy.props.PointerProperty(description='The world in use before the Sky object, put back when the Sky is deleted', type=bpy.types.World)
@@ -833,6 +837,8 @@ def _order_environment():
 
 
 def unregister():
+    from . import rman_ball
+    rman_ball.unregister()
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
     for h, f in ((bpy.app.handlers.render_init, _render_start), (bpy.app.handlers.render_complete, _render_end),

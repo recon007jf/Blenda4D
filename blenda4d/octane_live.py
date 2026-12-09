@@ -433,6 +433,12 @@ def ball(mat):
     rough, metal = _value(node, "Roughness"), _value(node, "Metallic")
     rough = float(rough) if isinstance(rough, (int, float)) else 0.3
     metal = 1.0 if node.bl_idname == "OctaneMetallicMaterial" else float(metal) if isinstance(metal, (int, float)) else 0.0
+    return paint(base, rough, metal)
+
+
+def paint(base, rough, metal):
+    """A shaded ball (height, width, 4) in one colour, roughness and metalness: for renderers that make no
+    material pictures in Blender (Octane, RenderMan)."""
     key = (tuple(round(float(c), 3) for c in base), round(rough, 2), round(metal, 2))
     if key not in _balls:
         import numpy as np
@@ -507,7 +513,8 @@ def _sync():
             render_settings.ENGINE_DRAW[NAME] = draw_settings
             managers.OCTANE_PAGE[:] = [page]
             matpage.MORE[:] = [_shaders]
-            matman.BALLS[:] = [ball]
+            if ball not in matman.BALLS:
+                matman.BALLS.append(ball)
         else:
             _gone()
     return 2.0
@@ -518,7 +525,8 @@ def _gone():
     render_settings.ENGINE_DRAW.pop(NAME, None)
     managers.OCTANE_PAGE.clear()
     matpage.MORE.clear()
-    matman.BALLS.clear()
+    if ball in matman.BALLS:
+        matman.BALLS.remove(ball)
 
 
 class BLENDA4D_OT_render_engine(bpy.types.Operator):

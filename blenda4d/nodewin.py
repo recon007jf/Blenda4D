@@ -53,11 +53,15 @@ def _show_on_object(context, mat):
 
 
 def _previews_on(tree):
+    from . import node_previews
+    scene = bpy.context.scene
     for n in tree.nodes:
-        if hasattr(n, "show_preview") and not n.show_preview and n.type not in {"FRAME", "REROUTE", "GROUP_INPUT",
-                                                                                 "GROUP_OUTPUT"}:
+        if not hasattr(n, "show_preview") or n.type in {"FRAME", "REROUTE", "GROUP_INPUT", "GROUP_OUTPUT"}:
+            continue
+        want = node_previews.can_preview(scene, n)          # an add-on renderer's node (RenderMan): no empty square
+        if n.show_preview != want:
             try:
-                n.show_preview = True
+                n.show_preview = want
             except (AttributeError, TypeError):
                 pass
 
@@ -234,8 +238,13 @@ class BLENDA4D_PT_nodewin(bpy.types.Panel):
             node = None
         head = lay.row()
         head.label(text=f"Material [{mat.name}]", icon_value=lay.icon(mat))
-        lay.template_preview(mat, show_buttons=False)     # live ball on the checker floor (full width: never cropped)
-        from . import matpage
+        from . import matman, matpage
+        if any(fn(mat) is not None for fn in matman.BALLS):  # a renderer without previews: the ball is drawn from
+            big = lay.row()                                   # the shader's own values (Octane, RenderMan)
+            big.alignment = "CENTER"
+            big.template_icon(icon_value=matman.tile_icon(mat, False, 128, lay), scale=6.0)
+        else:
+            lay.template_preview(mat, show_buttons=False)  # live ball on the checker floor (full width: never cropped)
         if node is None:
             matpage.draw_material(lay, context, mat, head=False)
             return
@@ -289,6 +298,9 @@ def _draw_frames():
     active = tree.nodes.active
     for node in tree.nodes:
         if not getattr(node, "show_preview", False) or node.hide or node.type in {"FRAME", "REROUTE"}:
+            continue
+        from . import node_previews
+        if not node_previews.can_preview(ctx.scene, node):
             continue
         x0, _y0, x1, y1 = _node_rect(node, s)
         top = y1 + (x1 - x0) - 4 * s                     # the preview is about as tall as the node is wide

@@ -259,6 +259,11 @@ def _ui():
     return max(0.5, prefs.ui_scale * prefs.pixel_size)
 
 
+def _previewed(n):
+    from . import node_previews
+    return node_previews.can_preview(bpy.context.scene, n)
+
+
 def _rects(tree, previews):
     """Where the nodes are on the canvas, the preview above a node too."""
     out, s = [], _ui()
@@ -267,7 +272,7 @@ def _rects(tree, previews):
             continue
         loc = getattr(n, "location_absolute", n.location)
         w, h = max(n.width, n.dimensions.x / s), max(40.0, n.dimensions.y / s)
-        up = w if previews and getattr(n, "show_preview", False) and not n.hide else 0.0
+        up = w if previews and getattr(n, "show_preview", False) and not n.hide and _previewed(n) else 0.0
         out.append((loc.x, loc.y - h, loc.x + w, loc.y + up))
     return out
 

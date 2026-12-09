@@ -19,6 +19,13 @@ from gpu_extras.batch import batch_for_shader
 
 from . import style
 
+def can_preview(scene, node):
+    """A preview for this node: it is one of Blender's own. An add-on renderer's shader node (RenderMan's PxrSurface)
+    has nothing Blender can draw, and its preview would stay an empty square. Blender's own nodes keep theirs with
+    any renderer (their balls are Blender's material preview renders)."""
+    return node.bl_idname.startswith(("ShaderNode", "NodeGroup", "NodeReroute"))
+
+
 TEMP = ".b4d_ball"
 CARD = (0.192, 0.192, 0.192, 1.0)        # #313131, measured on the mock-up
 INSET = (0.145, 0.145, 0.145, 1.0)       # #252525: the square behind a shader ball
@@ -255,6 +262,8 @@ def _draw():
     for node in tree.nodes:
         if not getattr(node, "show_preview", False) or node.hide or node.type in {"FRAME", "REROUTE", "GROUP_INPUT",
                                                                                   "GROUP_OUTPUT"}:
+            continue
+        if not can_preview(ctx.scene, node):            # nothing to show: no empty card either
             continue
         x0, _y0, x1, y1 = nodewin._node_rect(node, s)
         ax, ay = v2d.view_to_region(x0, y1, clip=False)
