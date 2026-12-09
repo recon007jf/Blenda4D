@@ -1653,6 +1653,99 @@ def mark_lines(group):
     return np.ascontiguousarray(ends, np.float32), np.ascontiguousarray(np.repeat(col, per, 0), np.float32)
 
 
+_BALL = None
+
+
+def _ball():
+    """A small round ball (an icosahedron split once): its corners, normals and triangles, made once."""
+    global _BALL
+    if _BALL is None:
+        import numpy as np
+        t = (1 + 5 ** 0.5) / 2
+        v = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+             (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
+        f = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6),
+             (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10),
+             (8, 6, 7), (9, 8, 1)]
+        v = [np.array(p, np.float64) / np.linalg.norm(p) for p in v]
+        mid, tris = {}, []
+
+        def m(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in mid:
+                p = v[a] + v[b]; v.append(p / np.linalg.norm(p)); mid[k] = len(v) - 1
+            return mid[k]
+        for a, b, c in f:
+            ab, bc, ca = m(a, b), m(b, c), m(c, a)
+            tris += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        nv = np.array(v, np.float32)
+        _BALL = (nv, np.array(tris, np.int32).reshape(-1))
+    return _BALL
+
+
+def dot_balls(group):
+    """Dots and Draw Radius in Solid view, in each particle's own colour: a ball per particle at the size the viewport
+    draws it (its radius), shaded lighter on top, as triangle corners and their colours (numpy). Blender's Solid view
+    colours a point cloud by its material only, so without these every particle shows grey."""
+    import numpy as np
+    geo = group.evaluated_get(bpy.context.evaluated_depsgraph_get()).evaluated_geometry()
+    pc = geo.pointcloud
+    n = len(pc.points) if pc is not None else 0
+    if not n or "Color" not in pc.attributes or "radius" not in pc.attributes:
+        return np.zeros((0, 3), np.float32), np.zeros((0, 4), np.float32)
+    pos = np.empty(n * 3, np.float32); pc.attributes["position"].data.foreach_get("vector", pos); pos = pos.reshape(n, 3)
+    rad = np.empty(n, np.float32); pc.attributes["radius"].data.foreach_get("value", rad)
+    c = np.empty(n * 4, np.float32); pc.attributes["Color"].data.foreach_get("color", c); col = c.reshape(n, 4)
+    keep = rad > 0.0
+    pos, rad, col = pos[keep], rad[keep], col[keep]
+    if not len(pos):
+        return np.zeros((0, 3), np.float32), np.zeros((0, 4), np.float32)
+    nv, tri = _ball()
+    corner = nv[tri]                                           # (k, 3) unit corners, three a triangle
+    mw = np.array(group.matrix_world, np.float32)
+    scale = float(np.cbrt(abs(np.linalg.det(mw[:3, :3])))) or 1.0
+    centre = pos @ mw[:3, :3].T + mw[:3, 3]
+    ends = centre[:, None, :] + corner[None] * (rad * scale * 1.01)[:, None, None]
+    light = 0.55 + 0.45 * np.clip(corner @ np.array([0.3, -0.35, 0.89], np.float32), 0.0, 1.0)
+    shade = col[:, None, :3] ** (1 / 2.2) * light[None, :, None]   # (the colour as seen: the overlay draws unmanaged)
+    cols = np.concatenate([shade, np.ones(shade.shape[:2] + (1,), np.float32)], 2)
+    return (np.ascontiguousarray(ends.reshape(-1, 3), np.float32),
+            np.ascontiguousarray(np.clip(cols, 0.0, 1.0).reshape(-1, 4), np.float32))
+
+
+BALLS = (0, {})
+
+
+def _draw_balls(ctx):
+    sd = getattr(ctx, "space_data", None)
+    if sd is None or sd.type != "VIEW_3D" or sd.shading.type != "SOLID":
+        return
+    groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw in ("DOTS", "RADIUS")
+              and o.visible_get()]
+    if not groups:
+        return
+    global BALLS
+    if BALLS[0] != _updates[0]:
+        BALLS = (_updates[0], {})
+    sh = gpu.shader.from_builtin("SMOOTH_COLOR")
+    gpu.state.depth_test_set("LESS_EQUAL")
+    gpu.state.face_culling_set("BACK")
+    for g in groups:
+        key = (ctx.scene.frame_current, g.b4d_pg_draw, g.b4d_pg_dot)
+        hit = BALLS[1].get(g.name)
+        if hit is None or hit[0] != key:
+            try:
+                pos, col = dot_balls(g)
+            except Exception:
+                continue
+            hit = (key, batch_for_shader(sh, "TRIS", {"pos": pos, "color": col}) if len(pos) else None)
+            BALLS[1][g.name] = hit
+        if hit[1] is not None:
+            hit[1].draw(sh)
+    gpu.state.face_culling_set("NONE")
+    gpu.state.depth_test_set("NONE")
+
+
 def _draw_marks(ctx):
     groups = [o for o in ctx.view_layer.objects if kind(o) == GROUP and o.b4d_pg_draw in ("TICKS", "ARROWS")
               and o.visible_get()]
@@ -1684,6 +1777,10 @@ def _draw():
     ctx = bpy.context
     try:
         _draw_marks(ctx)
+    except Exception:
+        pass
+    try:
+        _draw_balls(ctx)
     except Exception:
         pass
     try:
