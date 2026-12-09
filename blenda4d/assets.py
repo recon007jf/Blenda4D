@@ -47,7 +47,8 @@ HEAD_UNITS = 2.2          # the grid's title and item count
 GAP_UNITS = 0.25          # between two rows of tiles
 
 _st = {"home": True, "folder": None, "open": set(), "sel": "", "hist": [], "fut": [], "last_tab": None,
-       "new": [], "click": ("", 0.0), "smart_open": True, "geom": None}
+       "new": [], "click": ("", 0.0), "smart_open": True, "geom": None,
+       "more": set(), "order": []}      # more: folders picked with Shift or Cmd/Ctrl besides the open one
 _previews = []
 
 
@@ -178,8 +179,11 @@ def shown_assets(context):
     elif folder == UNCAT:
         rows = [a for a in rows if not cats.get(a["library"], {}).get(a["catalog"])]
     elif folder:
-        rows = [a for a in rows if (cats.get(a["library"], {}).get(a["catalog"]) or "\0") == folder
-                or (cats.get(a["library"], {}).get(a["catalog"]) or "\0").startswith(folder + "/")]
+        picked = picked_folders() or [folder]
+        def inside(a):
+            c = cats.get(a["library"], {}).get(a["catalog"]) or "\0"
+            return any(c == f or c.startswith(f + "/") for f in picked)
+        rows = [a for a in rows if inside(a)]
     needle = wm.b4d_ab_search.strip().lower()
     if needle:
         rows = [a for a in rows if needle in a["name"].lower() or any(needle in t.lower() for t in a.get("tags", ()))]
@@ -195,7 +199,17 @@ def _title(context):
     for key, _i, label in SMART:
         if key == folder:
             return label
+    if len(picked_folders()) > 1:
+        return f"{len(picked_folders())} Folders"
     return folder.rsplit("/", 1)[-1]
+
+
+def picked_folders():
+    """The folders picked in the list: the open one first, then those added with Shift or Cmd/Ctrl."""
+    f = _real_folder()
+    if not f or f == UNCAT:
+        return [f] if f else []
+    return [f] + sorted(_st["more"] - {f}, key=str.lower)
 
 
 def _go(folder=None, home=False):
@@ -203,6 +217,7 @@ def _go(folder=None, home=False):
     del _st["hist"][:-30]
     _st["fut"].clear()
     _st["folder"], _st["home"] = folder, home
+    _st["more"].clear()
 
 
 # --- drawing --------------------------------------------------------------------------------------------------------
@@ -219,6 +234,7 @@ def _draw_tree(col, context, libs):
                    icon="DISCLOSURE_TRI_DOWN" if _st["smart_open"] else "DISCLOSURE_TRI_RIGHT").folder = "@SMART"
         r.label(text="Smart Searches", icon="ASSET_MANAGER")
     items.append((u, smart_head))
+    keys = [None]                                     # the folder each item opens, for a Shift/Cmd-click
     if _st["smart_open"]:
         for key, icon, label in SMART:
             def smart(key=key, icon=icon, label=label):
@@ -229,7 +245,9 @@ def _draw_tree(col, context, libs):
                 r.operator("blenda4d.ab_open", text=label, icon=icon, emboss=_st["folder"] == key and not _st["home"],
                            depress=_st["folder"] == key).folder = key
             items.append((u, smart))
+            keys.append(key)
     items.append((int(6 * bpy.context.preferences.system.ui_scale), col.separator))
+    keys.append(None)
     paths = {p for _n, path, _w in libs for _u, p, _s in lib.read_catalogs(path)}
     if _presets(context):
         from . import particles_presets as presets
@@ -237,10 +255,12 @@ def _draw_tree(col, context, libs):
     paths = sorted(paths, key=str.lower)
     tree_w = max(4.0 * u, (context.region.width if context.region else 300) * SPLIT - 0.5 * u)
     have = set(paths)
+    _st["order"] = []
     for p in paths:
         parts = p.split("/")
         if any("/".join(parts[:i]) not in _st["open"] for i in range(1, len(parts))):
             continue                                  # under a folded folder
+        _st["order"].append(p)                        # the shown order, for a Shift-click range
 
         def folder(p=p, parts=parts):
             kids = any(q.startswith(p + "/") for q in have)
@@ -256,10 +276,11 @@ def _draw_tree(col, context, libs):
                 left.label(text="", icon="BLANK1")
             r = sp.row(align=True)
             r.alignment = "LEFT"
-            sel = _st["folder"] == p and not _st["home"]
+            sel = not _st["home"] and (_st["folder"] == p or (p in _st["more"] and bool(_real_folder())))
             if not inline_edit.field(r, ("folder", p), icon="FILE_FOLDER"):    # being renamed: the name typed right here
                 r.operator("blenda4d.ab_open", text=parts[-1], icon="FILE_FOLDER", emboss=sel, depress=sel).folder = p
         items.append((u, folder))
+        keys.append(p)
 
     def uncategorized():
         r = col.row(align=True)
@@ -268,7 +289,10 @@ def _draw_tree(col, context, libs):
         sel = _st["folder"] == UNCAT and not _st["home"]
         r.operator("blenda4d.ab_open", text="Uncategorized", icon="FILE_FOLDER", emboss=sel, depress=sel).folder = UNCAT
     items.append((u, uncategorized))
-    for _h, fn in items[pin.rows(context, [h for h, _fn in items], "tree"):]:   # (Joseph, Dec 8)
+    keys.append(UNCAT)
+    skip = pin.rows(context, [h for h, _fn in items], "tree")
+    _st["tree"] = (context.area.as_pointer(), [h for h, _fn in items], keys, skip)
+    for _h, fn in items[skip:]:   # (Joseph, Dec 8)
         fn()
 
 
@@ -479,7 +503,8 @@ _last_click = []             # [folder, time] of the last click on a folder: a q
 class BLENDA4D_OT_ab_open(_Op, bpy.types.Operator):
     bl_idname = "blenda4d.ab_open"
     bl_label = "Open Folder"
-    bl_description = "Show the assets in this folder. Double-click one of your folders to rename it in place"
+    bl_description = ("Show the assets in this folder. Shift-click picks a range of folders, Cmd/Ctrl-click adds or "
+                      "takes one away. Double-click one of your folders to rename it in place")
     folder: bpy.props.StringProperty()
 
     def invoke(self, context, event):
@@ -789,6 +814,70 @@ def asset_at(context, x, y):
     return g["keys"][i] if i < len(g["keys"]) else None
 
 
+def folder_at(context, x, y):
+    """The folder whose row in the folder list is under a window position, or None (see TOP_UNITS)."""
+    t = _st.get("tree")
+    region = context.region
+    if not t or region is None or context.area.as_pointer() != t[0]:
+        return None
+    vx, vy = region.view2d.region_to_view(x - region.x, y - region.y)
+    ins, free = _inset(context)
+    if not ins <= vx < ins + free * SPLIT:
+        return None
+    from . import pin
+    top = TOP_UNITS + (1 if _st.get("titled") else 0)
+    pos = -vy + pin.shift(region, "tree") - (top - 0.45) * _unit()   # the list starts higher than the grid's tiles
+    _a, heights, keys, skip = t
+    y = 0.0
+    for i, h in enumerate(heights):
+        if y <= pos < y + h:
+            return keys[i] if i >= skip else None
+        y += h
+    return None
+
+
+def pick_more(folder, event):
+    """Shift-click: every shown folder from the open one to this one. Cmd/Ctrl-click: this one added or taken away.
+    True when done (only your own folders take part)."""
+    cur = _real_folder()
+    if not folder or folder.startswith("@"):
+        return False
+    if not cur or cur == UNCAT:                           # nothing of yours open yet: this one opens
+        _go(folder)
+        _redraw()
+        return True
+    order = _st["order"]
+    if event.shift and cur in order and folder in order:
+        a, b = sorted((order.index(cur), order.index(folder)))
+        _st["more"] |= set(order[a:b + 1]) - {cur}
+    elif folder == cur:
+        rest = sorted(_st["more"], key=str.lower)
+        if rest:                                          # the open folder taken away: the next one opens
+            _st["folder"] = rest[0]
+            _st["more"].discard(rest[0])
+    else:
+        _st["more"].symmetric_difference_update({folder})
+    _redraw()
+    return True
+
+
+class BLENDA4D_OT_ab_folder_more(bpy.types.Operator):
+    bl_idname = "blenda4d.ab_folder_more"
+    bl_label = "Pick More Folders"
+    bl_description = "Shift-click picks a range of folders, Cmd/Ctrl-click adds or takes one away"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return roles.shows(context.area, "ASSETS") and context.region is not None and context.region.type == "WINDOW"
+
+    def invoke(self, context, event):
+        if pick_more(folder_at(context, event.mouse_x, event.mouse_y), event):
+            _last_click.clear()
+            return {"FINISHED"}
+        return {"PASS_THROUGH"}
+
+
 def _viewport_under(context, x, y):
     for area in context.window.screen.areas:
         if area.type != "VIEW_3D":
@@ -1061,14 +1150,16 @@ class BLENDA4D_OT_ab_delete_folder(bpy.types.Operator):
         return bool(_real_folder())
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event, message=f"Delete the folder {_real_folder()}? "
-                                                     "Its assets stay in the library.")
+        picked = picked_folders()
+        what = f"the folder {picked[0]}" if len(picked) == 1 else f"these {len(picked)} folders"
+        return context.window_manager.invoke_confirm(self, event, message=f"Delete {what}? "
+                                                     "Their assets stay in the library.")
 
     def execute(self, context):
-        old = _real_folder()
-        for _n, path, ok in _shown_libraries(context):
-            if ok and any(p == old for _u, p, _s in lib.read_catalogs(path)):
-                lib.delete_catalog(path, old)
+        for old in picked_folders():
+            for _n, path, ok in _shown_libraries(context):
+                if ok and any(p == old for _u, p, _s in lib.read_catalogs(path)):
+                    lib.delete_catalog(path, old)
         _go(UNCAT)
         _redraw()
         return {"FINISHED"}
@@ -1258,7 +1349,7 @@ class BLENDA4D_MT_ab_libraries(bpy.types.Menu):
 
 
 MENUS = (BLENDA4D_MT_ab_create, BLENDA4D_MT_ab_edit, BLENDA4D_MT_ab_view, BLENDA4D_MT_ab_libraries)
-classes = (BLENDA4D_PT_ab_bar, BLENDA4D_OT_ab_open, BLENDA4D_OT_ab_fold, BLENDA4D_OT_ab_show, BLENDA4D_OT_ab_home, BLENDA4D_OT_ab_back,
+classes = (BLENDA4D_PT_ab_bar, BLENDA4D_OT_ab_open, BLENDA4D_OT_ab_folder_more, BLENDA4D_OT_ab_fold, BLENDA4D_OT_ab_show, BLENDA4D_OT_ab_home, BLENDA4D_OT_ab_back,
            BLENDA4D_OT_ab_forward, BLENDA4D_OT_ab_favorite, BLENDA4D_OT_ab_refresh, BLENDA4D_OT_ab_library_prefs,
            BLENDA4D_OT_ab_pick, BLENDA4D_OT_ab_add_to_scene, BLENDA4D_OT_ab_assign, BLENDA4D_OT_ab_to_mm,
            BLENDA4D_MT_ab_asset, BLENDA4D_OT_ab_asset_menu, BLENDA4D_OT_ab_drag, BLENDA4D_OT_ab_new_folder,
@@ -1302,6 +1393,9 @@ def register():
                                    ("blenda4d.ab_asset_menu", "RIGHTMOUSE", "PRESS")):   # head: tried first
             km.keymap_items.new(idname, key, value, head=True)
             _keys.append((km.name, idname))
+        for mod in ("shift", "oskey", "ctrl"):          # Blender's buttons let these clicks through to the keymap
+            km.keymap_items.new("blenda4d.ab_folder_more", "LEFTMOUSE", "PRESS", head=True, **{mod: True})
+        _keys.append((km.name, "blenda4d.ab_folder_more"))
 
 
 def unregister():
