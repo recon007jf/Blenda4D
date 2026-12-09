@@ -52,6 +52,33 @@ def _switch(on):
     return px
 
 
+def _switch_half(on, right):
+    """One half of the full-size switch (GH #82): the same pill and knob as _switch, drawn across two squares side by
+    side (the left and right halves), so the Attribute Manager can show it at twice an icon's width."""
+    track = (0.659, 0.753, 0.861) if on else (0.36, 0.36, 0.38)
+    knob = (0.12, 0.12, 0.13) if on else (0.75, 0.75, 0.77)
+    w2 = 2 * SIZE
+    h = SIZE * 0.84                                   # track height; the pill keeps _switch's shape (height 0.5625 x width)
+    pw = h / 0.5625
+    x0 = (w2 - pw) / 2
+    r = h / 2
+    cy = SIZE / 2
+    kr = r * 0.70
+    kx = x0 + pw - r if on else x0 + r
+    px = []
+    for y in range(SIZE):
+        for xi in range(SIZE):
+            fx, fy = xi + (SIZE if right else 0) + 0.5, y + 0.5
+            sx = min(max(fx, x0 + r), x0 + pw - r)
+            d = ((fx - sx) ** 2 + (fy - cy) ** 2) ** 0.5 - (r - 0.5)
+            a = min(1.0, max(0.0, 0.5 - d))
+            dk = ((fx - kx) ** 2 + (fy - cy) ** 2) ** 0.5 - kr
+            k = min(1.0, max(0.0, 0.5 - dk))
+            col = [track[i] * (1 - k) + knob[i] * k for i in range(3)]
+            px += col + [a]
+    return px
+
+
 def _grip():
     """The grip at a panel's top left (grip.py): two columns of three round dots, light grey, soft edges."""
     col, r = (0.62, 0.62, 0.66), SIZE * 0.075
@@ -75,6 +102,9 @@ def switches():
     os.makedirs(OUT, exist_ok=True)
     _png("switch_on", _switch(True))
     _png("switch_off", _switch(False))
+    for on in (True, False):
+        for right in (False, True):
+            _png("switch_%s_%s" % ("on" if on else "off", "r" if right else "l"), _switch_half(on, right))
     print("made", OUT)
 
 

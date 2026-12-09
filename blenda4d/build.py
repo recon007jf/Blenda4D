@@ -159,6 +159,13 @@ def _scale():
     return bpy.context.preferences.system.ui_scale
 
 
+def create_px():
+    """The create column's width with its border. Modern: as wide as the tools column on the left (32 px, GH #82);
+    keepsize narrows Blender's toolbar strip to it, which on its own snaps no narrower than about 56 px."""
+    from . import style, toolcol
+    return toolcol.MODERN["WIDTH"] + 1 if style.is_modern() else CREATE_PX
+
+
 def px(v):
     return int(round(v * _scale()))
 
@@ -339,7 +346,7 @@ def add_materials(window, own_create=True):
     from . import dock
     side = dock.side(window, "MATERIALS")                  # docked at the viewport's left (grip.py): no create column needed
     if side == "RIGHT" and own_create and not roles.areas(window.screen, "CREATE"):   # four views lay out their own create column
-        create = yield from split(window, biggest_view(window.screen), "VERTICAL", px(CREATE_PX) + EDGE, "RIGHT")
+        create = yield from split(window, biggest_view(window.screen), "VERTICAL", px(create_px()) + EDGE, "RIGHT")
         yield from make_role(window, create, "CREATE")
         for a in window.screen.areas:
             if a.type == "VIEW_3D":
@@ -421,7 +428,7 @@ def add_stack(window, spec, materials=False, assets=False):
     screen = window.screen
     tools = yield from split(window, biggest_view(screen), "VERTICAL", side_px(), "LEFT")
     yield from make_role(window, tools, "MODES")
-    create = yield from split(window, biggest_view(screen), "VERTICAL", px(CREATE_PX) + EDGE, "RIGHT")
+    create = yield from split(window, biggest_view(screen), "VERTICAL", px(create_px()) + EDGE, "RIGHT")
     yield from make_role(window, create, "CREATE")
     if materials:                                          # between the viewport and the create column
         yield from add_materials(window)

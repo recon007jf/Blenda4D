@@ -217,7 +217,7 @@ def split_steps(window):
         build.role_now(build.split_now(window, view, "VERTICAL", build.side_px(), "LEFT"), "MODES", window)
         wide -= build.side_px()
     if not roles.areas(screen, "CREATE"):                 # a layout with editors under the viewport has it already
-        build.role_now(build.split_now(window, view, "VERTICAL", build.px(build.CREATE_PX) + build.EDGE, "RIGHT", wide), "CREATE", window)
+        build.role_now(build.split_now(window, view, "VERTICAL", build.px(build.create_px()) + build.EDGE, "RIGHT", wide), "CREATE", window)
     # one row of View | Render Settings | Render Viewer
     build.role_now(build.split_now(window, view, "HORIZONTAL", build.px(build.VIEW_TABS_PX) + build.EDGE, "TOP"), "VIEW_TABS", window)
     left = _half(window, view, "VERTICAL")                 # Blender gives the left and the lower half as the new one

@@ -42,7 +42,7 @@ def _columns(screen):
         return (0, -a.x) if edge == "LEFT" else (1, a.x)
     from . import dock
     flip = {"LEFT": "RIGHT", "RIGHT": "LEFT"}
-    cols = [(n, px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS   # docked on the other side,
+    cols = [(n, build.create_px() if n == "CREATE" else px, flip[e] if dock.moved(screen, n) else e) for n, px, e in COLUMNS   # docked on the other side,
             if n not in dock.HOME or dock.side(screen, n) != "BOTTOM"]                    # or at the bottom: no column
     return sorted(cols, key=key)
 
@@ -361,7 +361,7 @@ def _dragging(win):
 
 def _strips(win):
     """Put a hand-widened create column back to its width and give the width to the managers (see above)."""
-    want = build.px(build.CREATE_PX) - 1                  # the strip, without the area border
+    want = build.px(build.create_px()) - 1                  # the strip, without the area border
     scaling = _dragging(win)
     for a in win.screen.areas:
         if a.type != "VIEW_3D" or not len(a.spaces):
@@ -371,6 +371,8 @@ def _strips(win):
             continue
         key = a.as_pointer()
         seen = _strip.setdefault(key, {"sizex": None, "width": r.width, "shown": False, "scaled": False})
+        if seen.get("want") != want:                       # the interface style changed the width (GH #82): learn it again
+            seen.update(want=want, sizex=None)
         shown = a.spaces.active.show_region_toolbar and r.width >= 2
         if scaling and seen["shown"]:
             seen["scaled"] = True                          # a drag is on while the strip shows
@@ -392,8 +394,8 @@ def _strips(win):
                     seen["sizex"] = hd.sizex
             seen["width"] = r.width
             continue
-        if r.width <= want or scaling:                     # mid-drag waits for the end
-            continue
+        if scaling or (r.width < want and seen["sizex"] is not None):   # mid-drag waits for the end; narrower than
+            continue                                       # a width it had: Blender's own (a drag hides it)
         hd = _head(r)
         if hd is None:
             continue
@@ -418,7 +420,7 @@ def _create_column(win):
     seen = _column.setdefault(win.as_pointer(), {"x": None, "asked": 0.0})
     if a is None or _dragging(win):
         return
-    by = a.width - build.px(build.CREATE_PX)
+    by = a.width - build.px(build.create_px())
     if abs(by) <= 4:
         seen["x"] = a.x
         return
