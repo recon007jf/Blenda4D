@@ -39,6 +39,8 @@ def register():
     switch.register()
     from . import scenefile                               # read-only .c4d reader (clean-room, see scenefile/__init__.py)
     scenefile.register()
+    from . import ui_scale_guard                          # asks before keeping a very large interface size
+    ui_scale_guard.register()
     try:                                                  # before Blender first draws its splash
         on = settings.get().mode
     except (KeyError, AttributeError):
@@ -57,6 +59,8 @@ def unregister():
     switch.splash(False)
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
+    from . import ui_scale_guard
+    ui_scale_guard.unregister()
     from . import scenefile
     scenefile.unregister()
     switch.unregister()
