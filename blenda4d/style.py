@@ -234,7 +234,19 @@ class Layout:
             return self._l.prop(data, prop, *a, **kw)
         if isinstance(kw.get("icon"), str) and modern_icon(kw["icon"]):
             kw["icon_value"] = modern_icon(kw.pop("icon"))
-        if not (_PASS & kw.keys()) and _short_choice(data, prop):   # a choice of two or three: one strip, all shown
+        short = not (_PASS & kw.keys()) and _short_choice(data, prop)
+        from . import keyrows
+        if (short or _bool_value(data, prop) is not None) and keyrows.wants(self._l, data, prop, kw):
+            def field(lay, _i, kw=dict(kw)):             # a keyable on/off or short choice: [diamond] [name] [value]
+                kw.pop("text", None)
+                kw.pop("index", None)
+                if short:
+                    lay.row(align=True).prop(data, prop, expand=True, **kw)
+                else:
+                    switch(lay, data, prop, "", **kw)
+            if keyrows.row(self._l, data, prop, kw, field):
+                return None
+        if short:                                        # a choice of two or three: one strip, all shown
             return self._l.row(align=True).prop(data, prop, expand=True, **kw)
         text = kw.pop("text", None)
         switch(self._l, data, prop, text, **kw)

@@ -1,0 +1,564 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Every keyable value Blenda draws is a row of three parts, the way Joseph's reference app works (Dec 9 recordings):
+
+  [key diamond] [name] [value]
+
+The NAME selects. A click picks that row alone, Shift picks every row from the last one picked to this one (in the
+order Tab goes), Cmd or Ctrl adds or takes away one row. A picked row's name is orange; in "P . X" only the X is.
+
+The DIAMOND keys, apart from picking. Hollow grey: no animation. Hollow red: animated, no key on this frame. Filled
+red: a key on this frame. Yellow: changed since, not keyed yet.
+  click             on a row that is not picked: its key on or off, and it becomes the pick.
+                    on a picked row: every picked row; keys on all when the clicked one has none here, off when it has.
+  Cmd/Ctrl-click    add a key            Shift-click    delete the key here
+  Cmd/Ctrl-Shift    delete the whole track
+
+The right-click menu on a name or diamond has an Animation list that acts on the picked rows.
+
+Keys always go onto the real setting. The Coordinates page shows its own Y-up copies (coords.py); a key on one of
+those lands on Blender's own Location, Rotation or Scale with Y and Z swapped (timeline_keys.SHOWN / SWAP)."""
+import os
+
+import bpy
+
+from . import anim as A
+from . import timeline_keys as T
+
+DIR = os.path.join(os.path.dirname(__file__), "keyicons")
+AXES = "XYZW"
+_pcoll = [None]
+_picked = []                 # the picked rows' keys, in the order they were picked
+_anchor = [None]             # where a Shift range starts
+_order = [[], []]            # the rows in Tab order: [this drawing's, the last whole drawing's]
+_where = {}                  # row key -> (data-block, path, index) of the real setting
+_test_mods = [None]          # tests: (shift, ctrl) to use instead of the keyboard
+
+
+# --- the pictures -------------------------------------------------------------------------------------------------------
+def _icon(name):
+    if _pcoll[0] is None:
+        import bpy.utils.previews as previews
+        pc = previews.new()
+        for f in ("none", "track", "key", "track_moved", "key_moved"):
+            try:
+                p = pc.load(f, os.path.join(DIR, f + ".png"), "IMAGE")
+                p.icon_size[:]
+                p.image_size[:]
+            except Exception:
+                pass
+        _pcoll[0] = pc
+    p = _pcoll[0].get(name)
+    return p.icon_id if p is not None else 0
+
+
+# --- which setting --------------------------------------------------------------------------------------------------------
+_COLL = {"OBJECT": "objects", "MATERIAL": "materials", "MESH": "meshes", "CURVE": "curves", "LIGHT": "lights",
+         "CAMERA": "cameras", "WORLD": "worlds", "NODETREE": "node_groups", "KEY": "shape_keys", "TEXTURE": "textures",
+         "SCENE": "scenes", "LATTICE": "lattices", "META": "metaballs", "SPEAKER": "speakers", "VOLUME": "volumes",
+         "POINTCLOUD": "pointclouds", "CURVES": "hair_curves"}
+
+
+def _ref(block):
+    coll = _COLL.get(getattr(block, "id_type", ""))
+    if coll and not getattr(block, "is_embedded_data", False):
+        return f"{coll}|{block.name}||{T._lib(block)}"
+    return T.ref(block)
+
+
+def real(data, prop, index):
+    """(data-block, data path, index) of the setting a row shows; the Coordinates copies give Blender's own."""
+    if prop in T.SHOWN and isinstance(data, bpy.types.Object):
+        return data, T.SHOWN[prop], (T.SWAP[index] if 0 <= index < 3 else -1)
+    block = getattr(data, "id_data", None)
+    if block is None:
+        return None
+    try:
+        path = data.path_from_id(prop) if data != block else prop
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return block, path, index
+
+
+def key_of(found):
+    block, path, index = found
+    r = _ref(block)
+    return f"{r}#{path}#{index}" if r else ""
+
+
+def _found(key):
+    if key in _where:
+        return _where[key]
+    r, _h, rest = key.partition("#")
+    path, _h, index = rest.rpartition("#")
+    block = T.resolve(r)
+    return (block, path, int(index)) if block is not None else None
+
+
+def animatable(data, prop):
+    """A number, an on/off or a choice that can carry keys."""
+    if not isinstance(prop, str) or getattr(data, "id_data", None) is None:
+        return False
+    if prop.startswith('["'):
+        try:
+            return isinstance(data[prop[2:-2]], (int, float))
+        except (KeyError, TypeError):
+            return False
+    try:
+        p = data.bl_rna.properties.get(prop)
+    except (AttributeError, ReferenceError):
+        return False
+    return (p is not None and p.is_animatable and not p.is_readonly and p.type in {"INT", "FLOAT", "BOOLEAN", "ENUM"}
+            and not getattr(p, "is_enum_flag", False))
+
+
+def _curves(found):
+    block, path, index = found
+    return T.curves_for(block, path, index)
+
+
+def _value(block, path, index):
+    try:
+        v = block.path_resolve(path)
+        return v[index] if index >= 0 else v
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return None
+
+
+def state(found, frame):
+    """"none", "track", "key", "track_moved" or "key_moved" for the setting at this frame."""
+    curves = _curves(found)
+    if not curves:
+        return "none"
+    here = any(abs(kp.co.x - frame) < 0.5 for fc in curves for kp in fc.keyframe_points)
+    moved = False
+    block = found[0]
+    for fc in curves:
+        v = _value(block, fc.data_path, fc.array_index if fc.array_index >= 0 else -1)
+        if v is None or not isinstance(v, (int, float, bool)):
+            try:
+                v = block.path_resolve(fc.data_path)[fc.array_index]
+            except (ValueError, TypeError, IndexError, AttributeError):
+                continue
+        try:
+            if abs(float(v) - fc.evaluate(frame)) > 1e-4 * max(1.0, abs(float(v))):
+                moved = True
+                break
+        except (TypeError, ValueError):
+            pass
+    return ("key" if here else "track") + ("_moved" if moved else "")
+
+
+# --- drawing --------------------------------------------------------------------------------------------------------------
+def begin():
+    """A page starts drawing: the Tab order is collected again (kept from the last whole drawing for Shift ranges)."""
+    if _order[0]:
+        _order[1] = _order[0]
+    _order[0] = []
+
+
+def _note(key, found):
+    _where[key] = found
+    if key not in _order[0]:
+        _order[0].append(key)
+
+
+def cell(layout, data, prop, index=-1, name="", letter="", context=None, name_layout=None):
+    """Draw the diamond and the name of one row into `layout` (the name into `name_layout` when given; the value is
+    the caller's). False when the setting cannot carry keys or cannot be found."""
+    found = real(data, prop, index)
+    if found is None:
+        return False
+    key = key_of(found)
+    if not key:
+        return False
+    _note(key, found)
+    frame = (context or bpy.context).scene.frame_current
+    st = state(found, frame)
+    op = layout.operator("blenda4d.kr_key", text="", icon_value=_icon(st), emboss=False)
+    op.key = key
+    picked = key in _picked
+    layout = name_layout or layout
+    if letter:
+        layout.label(text=f"{name} .")
+        op = layout.operator("blenda4d.kr_pick", text=letter, emboss=False, depress=picked)
+    else:
+        op = layout.operator("blenda4d.kr_pick", text=name, emboss=False, depress=picked)
+    op.key = key
+    return True
+
+
+def wants(layout, data, prop, kw):
+    """True when `layout.prop(data, prop, **kw)` on a page should be drawn as a key row."""
+    from .sliders import _PASS
+    try:
+        split = layout.use_property_split and layout.use_property_decorate
+    except AttributeError:
+        return False
+    return bool(split) and not (_PASS & kw.keys()) and kw.get("text") != "" and animatable(data, prop)
+
+
+def _name(data, prop, kw):
+    if kw.get("text"):
+        return kw["text"]
+    if prop.startswith('["'):
+        return prop[2:-2]
+    return data.bl_rna.properties[prop].name
+
+
+def row(layout, data, prop, kw, field=None):
+    """A page's row for a keyable setting: [diamond] [name] then the value in the value column, the same 40 / 60 split
+    the other rows use. `field(layout, index)` draws the value (default: sliders.prop). A vector (Size, a colour is
+    one) comes out as a row per part, "Size . X". Returns False when nothing was drawn."""
+    from . import sliders
+    kw = dict(kw)
+    name = _name(data, prop, kw)
+    kw.pop("text", None)
+    index = kw.pop("index", -1)
+    p = None if prop.startswith('["') else data.bl_rna.properties.get(prop)
+    parts = [index]
+    if p is not None and index < 0 and getattr(p, "is_array", False) and not p.subtype.startswith("COLOR") \
+            and p.type in {"INT", "FLOAT"} and 1 < p.array_length <= 4:
+        parts = list(range(p.array_length))
+    col = layout.column(align=True) if len(parts) > 1 else layout
+    for i in parts:
+        r = col.row(align=True)
+        r.use_property_split = False
+        r.use_property_decorate = False
+        sp = r.split(factor=0.4, align=True)
+        left = sp.row(align=True)
+        dia = left.row(align=True)
+        dia.alignment = "LEFT"
+        names = left.row(align=True)
+        names.alignment = "RIGHT"                       # names against the values, as every other row of a page
+        if not cell(dia, data, prop, i, name, AXES[i] if len(parts) > 1 else "", name_layout=names) and i == parts[0]:
+            return False
+        right = sliders.wrap(sp.row(align=True))
+        if field is not None:
+            field(right, i)
+        elif i >= 0:
+            right.prop(data, prop, index=i, text="", **kw)
+        else:
+            right.prop(data, prop, text="", **kw)
+    return True
+
+
+# --- picking and keying ---------------------------------------------------------------------------------------------------
+def _mods(event):
+    """(shift, ctrl) of the click. Cmd counts as Ctrl. The keyboard is read from macOS as well, since a click on a
+    button may arrive without them."""
+    if _test_mods[0] is not None:
+        return _test_mods[0]
+    shift, ctrl = bool(event and event.shift), bool(event and (event.ctrl or event.oskey))
+    try:
+        import sys
+        if sys.platform == "darwin":
+            import ctypes
+            cg = _cg[0]
+            if cg is None:
+                cg = _cg[0] = ctypes.cdll.LoadLibrary(
+                    "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+                cg.CGEventSourceFlagsState.restype = ctypes.c_uint64
+                cg.CGEventSourceFlagsState.argtypes = [ctypes.c_int32]
+            f = cg.CGEventSourceFlagsState(0)
+            shift = shift or bool(f & 0x20000)
+            ctrl = ctrl or bool(f & 0x40000) or bool(f & 0x100000)
+    except (OSError, AttributeError):
+        pass
+    return shift, ctrl
+
+
+_cg = [None]
+
+
+def pick(key, shift=False, ctrl=False):
+    """Change the picked rows the way a click on a name does."""
+    if shift and _anchor[0]:
+        order = _order[1] if _anchor[0] in _order[1] and key in _order[1] else _order[0]
+        if _anchor[0] in order and key in order:
+            a, b = sorted((order.index(_anchor[0]), order.index(key)))
+            _picked[:] = order[a:b + 1]
+            return
+    if ctrl:
+        if key in _picked:
+            _picked.remove(key)
+        else:
+            _picked.append(key)
+        _anchor[0] = key
+        return
+    _picked[:] = [key]
+    _anchor[0] = key
+
+
+def targets(key):
+    """The rows a command on `key` acts on: every picked row when it is one of them, else it alone."""
+    if key in _picked:
+        return [k for k in _picked if _found(k) is not None]
+    return [key]
+
+
+def add_keys(context, keys):
+    frame = context.scene.frame_current
+    n = 0
+    for k in keys:
+        f = _found(k)
+        if f is None:
+            continue
+        block, path, index = f
+        try:
+            block.keyframe_insert(path, index=index, frame=frame)
+            n += 1
+        except (TypeError, RuntimeError, ValueError):
+            pass
+    return n
+
+
+def delete_keys(context, keys, span):
+    curves = [fc for k in keys if _found(k) is not None for fc in _curves(_found(k))]
+    n = T.delete(context.scene, curves, span) if curves else 0
+    try:
+        A.update(context, [fc for fc in curves if fc.id_data is not None and len(fc.keyframe_points)])
+    except (AttributeError, ReferenceError, TypeError):
+        pass
+    return n
+
+
+def add_tracks(keys):
+    n = 0
+    for k in keys:
+        f = _found(k)
+        if f is None:
+            continue
+        block, path, index = f
+        try:
+            ad = block.animation_data or block.animation_data_create()
+            if ad.action is None:
+                ad.action = bpy.data.actions.new(f"{block.name}Action")
+            for i in ([index] if index >= 0 else range(len(block.path_resolve(path)))):
+                ad.action.fcurve_ensure_for_datablock(block, path, index=i)
+                n += 1
+        except (TypeError, RuntimeError, ValueError, AttributeError):
+            pass
+    return n
+
+
+def _redraw(context):
+    A.redraw()
+    for w in context.window_manager.windows:
+        for a in w.screen.areas:
+            if a.type == "PROPERTIES":
+                a.tag_redraw()
+
+
+class _OnRow:
+    key: bpy.props.StringProperty(name="Row", options={"SKIP_SAVE", "HIDDEN"})
+
+
+class BLENDA4D_OT_kr_pick(_OnRow, bpy.types.Operator):
+    bl_idname = "blenda4d.kr_pick"
+    bl_label = "Pick"
+    bl_description = "Pick this setting. Shift: every setting from the last one picked. Cmd: add or take away this one"
+    bl_options = {"INTERNAL"}
+
+    def invoke(self, context, event):
+        pick(self.key, *_mods(event))
+        _redraw(context)
+        return {"FINISHED"}
+
+    def execute(self, context):
+        pick(self.key)
+        _redraw(context)
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_kr_key(_OnRow, bpy.types.Operator):
+    bl_idname = "blenda4d.kr_key"
+    bl_label = "Key"
+    bl_description = ("Key on or off on this frame (on every picked setting when this one is picked). "
+                      "Cmd: add a key. Shift: delete the key. Cmd+Shift: delete the track")
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+
+    def invoke(self, context, event):
+        return self.run(context, *_mods(event))
+
+    def execute(self, context):
+        return self.run(context, False, False)
+
+    def run(self, context, shift, ctrl):
+        if self.key not in _picked:
+            pick(self.key)
+        keys = targets(self.key)
+        found = _found(self.key)
+        if found is None:
+            return {"CANCELLED"}
+        if ctrl and shift:
+            delete_keys(context, keys, "ALL")
+        elif shift:
+            delete_keys(context, keys, "FRAME")
+        elif ctrl:
+            add_keys(context, keys)
+        elif state(found, context.scene.frame_current).startswith("key"):
+            delete_keys(context, keys, "FRAME")
+        else:
+            add_keys(context, keys)
+        _redraw(context)
+        return {"FINISHED"}
+
+
+ACTIONS = (("ADD_KEY", "Add Keyframe", "Key the picked settings on this frame"),
+           ("DEL_KEY", "Delete Keyframe", "Delete the picked settings' keys on this frame"),
+           ("NEXT", "Next Keyframe", "Go to the next key of the picked settings"),
+           ("PREV", "Previous Keyframe", "Go to the previous key of the picked settings"),
+           ("ADD_TRACK", "Add Track", "Give the picked settings a track, with no key yet"),
+           ("DEL_TRACK", "Delete Track", "Delete the picked settings' tracks, every key on them"),
+           ("SHOW_TRACK", "Show Track", "Show the picked settings' tracks in the Timeline (Graph Editor in Blender)"))
+
+
+class BLENDA4D_OT_kr_anim(_OnRow, bpy.types.Operator):
+    bl_idname = "blenda4d.kr_anim"
+    bl_label = "Animation"
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+    action: bpy.props.EnumProperty(items=ACTIONS, options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, props):
+        return {a[0]: a[2] for a in ACTIONS}.get(props.action, "")
+
+    def execute(self, context):
+        keys = targets(self.key)
+        a = self.action
+        if a == "ADD_KEY":
+            add_keys(context, keys)
+        elif a == "DEL_KEY":
+            delete_keys(context, keys, "FRAME")
+        elif a == "DEL_TRACK":
+            delete_keys(context, keys, "ALL")
+        elif a == "ADD_TRACK":
+            add_tracks(keys)
+        elif a in {"NEXT", "PREV"}:
+            curves = [fc for k in keys if _found(k) for fc in _curves(_found(k))]
+            f = T.next_frame(curves, context.scene.frame_current, a == "NEXT")
+            if f is None:
+                self.report({"INFO"}, "No key " + ("after" if a == "NEXT" else "before") + " this frame")
+                return {"CANCELLED"}
+            context.scene.frame_set(round(f))
+        elif a == "SHOW_TRACK":
+            f = _found(self.key)
+            if f is None:
+                return {"CANCELLED"}
+            block, path, index = f
+            return bpy.ops.blenda4d.key_track("EXEC_DEFAULT", block=T.ref(block), path=path, index=index)
+        _redraw(context)
+        return {"FINISHED"}
+
+
+class BLENDA4D_MT_kr_anim(bpy.types.Menu):
+    bl_idname = "BLENDA4D_MT_kr_anim"
+    bl_label = "Animation"
+
+    def draw(self, context):
+        key = getattr(context, "b4d_kr_key", None) or _menu_key[0]
+        lay = self.layout
+        for i, (ident, label, _tip) in enumerate(ACTIONS):
+            if i in (2, 4, 6):
+                lay.separator()
+            op = lay.operator("blenda4d.kr_anim", text=label)
+            op.action = ident
+            op.key = key
+
+
+_menu_key = [""]
+
+
+def _hovered_key(context):
+    """The row under the mouse when a button menu opens: one of our names or diamonds, or a value field."""
+    bo = getattr(context, "button_operator", None)
+    k = getattr(bo, "key", None) if bo is not None else None
+    if k and type(bo).__name__ in {"BLENDA4D_OT_kr_pick", "BLENDA4D_OT_kr_key"}:
+        return k
+    found = T.target(context)
+    if found is not None and found[1]:
+        try:
+            return key_of(found)
+        except (AttributeError, ReferenceError):
+            return ""
+    return ""
+
+
+def _section(menu, context):
+    from . import switch as sw
+    if not sw.is_on():
+        return
+    key = _hovered_key(context)
+    if not key or _found(key) is None:
+        return
+    _menu_key[0] = key
+    lay = menu.layout
+    lay.separator()
+    if hasattr(lay, "context_string_set"):
+        lay.context_string_set("b4d_kr_key", key)
+    lay.menu("BLENDA4D_MT_kr_anim", icon="KEYFRAME")
+
+
+# --- keys made on the Coordinates copies before Dec 9 -------------------------------------------------------------------
+def _shown_to_real(prop, v):
+    import math
+    if prop == "b4d_pos":
+        return v * 0.01                                  # centimetres to metres (coords.SCALE)
+    if prop == "b4d_rot":
+        return math.radians(v)
+    return v
+
+
+def move_old_keys():
+    """Keys that the old key dots put on the Coordinates copies (b4d_pos, b4d_rot, b4d_scale) animate nothing. They are
+    moved onto Blender's own Location, Rotation and Scale, Y and Z swapped and in Blender's units. How many moved."""
+    n = 0
+    for ob in bpy.data.objects:
+        old = [fc for fc in A.curves_of(ob) if fc.data_path in {"b4d_pos", "b4d_rot", "b4d_scale"}]
+        if not old or ob.library is not None:
+            continue
+        act = ob.animation_data.action
+        for fc in old:
+            path, index = T.SHOWN[fc.data_path], T.SWAP[fc.array_index] if fc.array_index < 3 else fc.array_index
+            try:
+                new = act.fcurve_ensure_for_datablock(ob, path, index=index)
+            except (TypeError, RuntimeError, AttributeError):
+                continue
+            for kp in fc.keyframe_points:
+                k = new.keyframe_points.insert(kp.co.x, _shown_to_real(fc.data_path, kp.co.y), options={"FAST"})
+                k.interpolation = kp.interpolation
+                n += 1
+            new.update()
+            T._drop(fc)
+    return n
+
+
+@bpy.app.handlers.persistent
+def _on_load(_dummy=None):
+    try:
+        move_old_keys()
+    except (AttributeError, ReferenceError, RuntimeError):
+        pass
+
+
+classes = (BLENDA4D_OT_kr_pick, BLENDA4D_OT_kr_key, BLENDA4D_OT_kr_anim, BLENDA4D_MT_kr_anim)
+
+
+def register():
+    for c in classes:
+        bpy.utils.register_class(c)
+    bpy.types.UI_MT_button_context_menu.append(_section)
+    bpy.app.handlers.load_post.append(_on_load)
+    bpy.app.timers.register(lambda: _on_load() and None, first_interval=1.0)   # the file already open
+
+
+def unregister():
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
+    bpy.types.UI_MT_button_context_menu.remove(_section)
+    for c in reversed(classes):
+        bpy.utils.unregister_class(c)
+    if _pcoll[0] is not None:
+        import bpy.utils.previews as previews
+        previews.remove(_pcoll[0])
+        _pcoll[0] = None

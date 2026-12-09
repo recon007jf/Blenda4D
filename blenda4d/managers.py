@@ -1605,13 +1605,15 @@ _PRS = (("b4d_pos", "P"), ("b4d_rot", "R"), ("b4d_scale", "S"))
 
 
 def _coord_cell(row, ob, prop, label, i):
-    """One field of the Transform grid: key dot, label, value, the way the Coordinates page lays them out."""
+    """One field of the Transform grid: key diamond, name ("P . X", the X picks), value (keyrows.py)."""
+    from . import keyrows
     cell = row.row(align=True)
     cell.use_property_split = False
-    cell.prop_decorator(ob, prop, index=i)
+    cell.use_property_decorate = False
     lab = cell.row(align=True)
-    lab.ui_units_x = 1.9                       # room for "P . X" whatever the panel's width
-    lab.label(text=f"{label} . {'XYZ'[i]}")
+    lab.ui_units_x = 2.6                       # room for the diamond and "P . X" whatever the panel's width
+    if not keyrows.cell(lab, ob, prop, i, label, 'XYZ'[i]):
+        lab.label(text=f"{label} . {'XYZ'[i]}")
     cell.prop(ob, prop, index=i, text="")
 
 
@@ -1871,6 +1873,8 @@ class BLENDA4D_PT_attributes(roles.RolePanel, bpy.types.Panel):
             pin.clear(context)
         manager_title(layout, "Attributes", right_tabs="b4d_right_tab")
         sliders.begin()                                    # numbers are sliders: the same stand-ins every drawing
+        from . import keyrows
+        keyrows.begin()                                    # key rows: the Tab order is collected again
         if shown != "ATTRIBUTES":                          # Variations, or a manager grouped here as a tab
             return tabs.draw_page(layout, context, shown)
         bar = layout.row(align=True)

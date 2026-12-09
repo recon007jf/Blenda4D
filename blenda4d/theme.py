@@ -117,6 +117,9 @@ def apply():
     _set(ui.wcol_numslider, "item", (0.329, 0.353, 0.60, 1.0))
     _set(ui.wcol_numslider, "inner_sel", (0.16, 0.16, 0.16, 1.0))   # while dragged: dark, so the blue fill stays seen
     _set(ui, "widget_emboss", (0, 0, 0, 0))
+    # keyed, animated or driven values keep their own field colour: the key diamond beside the name shows the state
+    # (keyrows.py), as in the reference app; Blender tints the field yellow or green instead
+    _set(ui.wcol_state, "blend", 0.0)
     _set(ui, "editor_border", (0.09, 0.09, 0.09))
     _set(ui, "editor_outline", (0.09, 0.09, 0.09))
     _set(ui, "editor_outline_active", (0.09, 0.09, 0.09))

@@ -252,6 +252,9 @@ class Fill:
     def prop(self, data, name, *a, **kw):
         if a:
             return self._l.prop(data, name, *a, **kw)
+        from . import keyrows
+        if keyrows.wants(self._l, data, name, kw) and keyrows.row(self._l, data, name, kw):
+            return None                                  # a keyable setting: [diamond] [name] [value] (keyrows.py)
         return prop(self._l, data, name, **kw)
 
 
