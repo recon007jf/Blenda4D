@@ -25,6 +25,8 @@ import time
 
 import bpy
 
+from . import style
+
 from . import roles
 
 ROLE = "RENDER_QUEUE"
@@ -1468,7 +1470,7 @@ def _list(layout):
 def _line(col, label, text, alert=False):
     sp = col.split(factor=0.3)
     a = sp.row()
-    a.alignment = "RIGHT"
+    a.alignment = style.names()
     a.label(text=label)
     b = sp.row()
     b.alert = alert
@@ -1537,7 +1539,7 @@ def _basic(layout, context, j):
                               ("Renderer", "BLENDA4D_MT_rq_engine", engine_label(j))):
         sp = col.split(factor=0.2)
         lab = sp.row()
-        lab.alignment = "RIGHT"
+        lab.alignment = style.names()
         lab.label(text=title)
         sp.menu(menu, text=text or " ")
     col.separator(type="LINE")
@@ -1547,7 +1549,7 @@ def _basic(layout, context, j):
             col.separator(type="LINE")
         sp = col.split(factor=0.2)
         lab = sp.row()
-        lab.alignment = "RIGHT"
+        lab.alignment = style.names()
         lab.label(text=title)
         from . import style
         sw = style._switch_icon(bool(getattr(props, attr))) if attr == "auto_rename" and style.is_modern() else 0

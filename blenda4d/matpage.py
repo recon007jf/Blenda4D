@@ -7,6 +7,8 @@ fold-out with its switch in the header. Every control is Blender's own socket co
 value, a texture or a node plugged in here is the node tree's own, and Open Node Editor... shows that same tree."""
 import bpy
 
+from . import style
+
 SUBJECT = "MAT"            # wm.b4d_am_subject = "MAT:<material>" while a material is shown
 
 # Principled BSDF channels: (key, title, switch, [(socket, label)]); a switch is (socket, value on, value off):
@@ -169,10 +171,8 @@ def _socket_view(c, tree, node, sock):
     if src is None or src.type != "TEX_IMAGE" or len(sock.links) != 1:
         c.template_node_view(tree, node, sock)
         return
-    split = c.split(factor=0.4, align=True)
-    lab = split.row()
-    lab.alignment = "RIGHT"
-    lab.label(text=sock.name)
+    split = c.split(factor=style.name_split(), align=True)
+    style.name_label(split.row(), sock.name)
     split.template_node_link(tree, node, sock)
     if nm is not None:
         c.prop(nm, "space", text="Space")

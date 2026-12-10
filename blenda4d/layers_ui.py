@@ -21,6 +21,8 @@ import time
 
 import blf
 import bpy
+
+from . import style
 import gpu
 from gpu_extras.batch import batch_for_shader
 
@@ -1220,9 +1222,8 @@ def layer_field(col, ob):
     row = col.row(align=True)
     row.context_pointer_set("b4d_layer_ob", ob)
     lay = L.of(ob)
-    split = row.split(factor=0.4, align=True)
-    split.alignment = "RIGHT"
-    split.label(text="Layer")
+    split = row.split(factor=style.name_split(), align=True)
+    style.name_label(split.row(align=True), "Layer")
     kw = {"icon_value": L.chip_icon(lay.color)} if lay is not None else {"icon": "BLANK1"}
     split.menu("BLENDA4D_MT_layer_pick", text=lay.name if lay is not None else "None", **kw)
 

@@ -13,6 +13,8 @@ import urllib.request
 
 import bpy
 
+from . import style
+
 SIZES = ("1k", "2k", "4k", "8k", "16k")
 _NAMED = re.compile(r"^(.+)_(\d+k)\.(hdr|exr)$", re.I)
 _jobs = {}            # target path -> {"res", "got", "size", "done", "error", "scene"}
@@ -120,10 +122,8 @@ def draw(col, scene):
     image = scene.b4d_sky_image
     if image is None:
         return
-    sp = col.split(factor=0.4)
-    left = sp.row()
-    left.alignment = "RIGHT"
-    left.label(text="Resolution")
+    sp = col.split(factor=style.name_split())
+    style.name_label(sp.row(), "Resolution")
     where = named(image)
     if where is None:                                # the file name says nothing about other sizes
         sp.label(text=f"{image.size[0]} x {image.size[1]}")

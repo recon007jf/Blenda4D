@@ -46,6 +46,78 @@ def is_modern():
     return _modern[0]
 
 
+def names():
+    """How a page's setting names line up: on the left in Modern, as in Cinema 4D; against the values in Classic."""
+    return "LEFT" if _modern[0] else "RIGHT"
+
+
+NAME_SPLIT = 0.5             # Modern: the name column's share of a page row, as wide as Cinema 4D's
+
+
+def name_split(classic=0.4):
+    """The name column's share of a page row: Modern's, or the page's own in Classic."""
+    return max(classic, NAME_SPLIT) if _modern[0] else classic
+
+
+def _slot_share(share=None, px=4):
+    """The diamond slot's share of a name column (`share` of the region; Modern's name column when None) and the
+    column's width in pixels."""
+    share = NAME_SPLIT if share is None else share
+    try:
+        s = bpy.context.preferences.system.ui_scale * bpy.context.preferences.system.pixel_size
+        col = (bpy.context.region.width - 34 * s) * share
+        return min(max(px * s / col, 0.001), 0.4), col, s    # just the diamond: the name close after it
+    except (AttributeError, ZeroDivisionError):
+        return 0.15, 0.0, 1.0
+
+
+def fit(text, share=None):
+    """A name cut short with "…" when it is wider than the name column, so it keeps its place on the left (Blender
+    moves a name that does not fit)."""
+    f, col, s = _slot_share(share)
+    if not col or not text:
+        return text
+    import blf
+    try:
+        blf.size(0, bpy.context.preferences.ui_styles[0].widget.points * s)
+    except (AttributeError, IndexError, TypeError):
+        return text
+    room = col * (1.0 - f) - 26 * s                # less the button's own margins
+    if blf.dimensions(0, text)[0] <= room:
+        return text
+    while len(text) > 1 and blf.dimensions(0, text + "…")[0] > room:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def name_cell(row, share=None, px=4):
+    """Modern: a page row's name column as (slot, names): a one-unit slot for the diamond, then the names row, so every
+    name starts at the same place whether its row has a diamond or not."""
+    f = _slot_share(share, px)[0]                        # the slot: one unit of the name column, whatever the name's length
+    sp = row.row(align=True).split(factor=f, align=True)
+    slot = sp.row(align=True)
+    names_row = sp.row(align=True)
+    names_row.alignment = "LEFT"
+    return slot, names_row
+
+
+def name_label(row, text, indent=True, share=None):
+    """A setting's name in a page row. Modern: on the left, after an empty diamond slot (`indent`) so it lines up with
+    the names of keyable rows; Classic: against the value, as before. `share`: the name column's share of the region
+    (Modern's name column when None; 1.0 for a line of text across the whole row)."""
+    if _modern[0]:
+        text = fit(text, share)
+        if indent:
+            slot, row = name_cell(row, share, px=1)  # 3 px less: Blender sets an empty slot's name 3 px further in
+            slot.label(text="", icon="BLANK1")       # as wide as a diamond, so the name starts where theirs do
+        else:
+            row.alignment = "LEFT"
+        row.operator("blenda4d.kr_name", text=text, emboss=False)    # the same kind of button as a keyable row's name
+        return
+    row.alignment = "RIGHT"
+    row.label(text=text)
+
+
 def refresh_flag():
     from . import strip, switch
     _modern[0] = switch.is_on() and chosen() == "MODERN"
@@ -195,10 +267,8 @@ def switch(layout, data, prop, text=None, **kw):
     if layout.use_property_split:                    # the name on the left like every other row, the switch at the
         row = layout.row(align=True)                 # start of the value column
         row.use_property_split = False
-        sp = row.split(factor=0.4, align=True)
-        name = sp.row(align=True)
-        name.alignment = "RIGHT"
-        name.label(text=text)
+        sp = row.split(factor=name_split(), align=True)
+        name_label(sp.row(align=True), text)
         sw = sp.row(align=True)
         sw.alignment = "LEFT"
         _draw_switch(sw, data, prop, bool(value), **kw)
