@@ -147,7 +147,7 @@ def blenda_again_check():
     check("Modern theme the same as before (%d differences %s)" % (len(d), d[:5]), not d)
 
 
-sx, sy = (int(v) for v in os.environ.get("B4D_SWITCH_AT", "1508,783").split(","))
+sx, sy = (int(v) for v in os.environ.get("B4D_SWITCH_AT", "1548,783").split(","))
 PLAN += [first, lambda: None, lambda: None, lambda: shot("classic_cube")]
 PLAN += menu_pick(True) + [modern_on, lambda: None, lambda: shot("modern_cube")]
 PLAN += click(sx, sy) + [lambda: None, after_switch_click, lambda: None, lambda: shot("modern_switch_clicked")]
