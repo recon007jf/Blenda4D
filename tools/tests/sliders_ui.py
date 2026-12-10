@@ -1,10 +1,10 @@
-# UI run of the number sliders (sliders.py): a Cloner's Copies, an Array modifier's Copies and a node group's inputs
-# are picked in the Object Manager with real clicks and their Attribute Manager fields dragged with the mouse; the
-# fill must move with the value.
+# UI run of Modern's number rows (sliders.py): a number field and, beside it, a slider with a dot. (Classic keeps its
+# sliders with the number in them: sliders_classic_ui.py.)
+# A Cube's and a Cloner's Attribute Manager pages are shown; on each, one slider is dragged with the mouse (the value
+# must follow, one Undo must put it back), then a number past the slider's end is typed into its field (the dot must
+# sit at the end and turn orange).
 #   BLENDER_USER_CONFIG=<scratch> B4D_OUT=<scratch> C4DKIT_NO_SESSION=1 Blender --factory-startup --enable-event-simulate \
 #       --window-geometry 100 60 1700 1000 --python tools/tests/sliders_ui.py
-# B4D_STYLE=MODERN|CLASSIC. B4D_DRAG_<ROW>=x,y,dx (window points from the top left; ROW is CLONER, ARRAY or PORTAL):
-# where that row's field is and how far to drag it; without it only a screenshot is taken (to find the field).
 # Prints "B4D SLIDERS ok|FAIL ..." per check.
 import os
 import runpy
@@ -14,9 +14,9 @@ import bpy
 os.environ["B4D_STEPS"] = "wait"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ns = runpy.run_path(os.path.join(HERE, "..", "try_ui.py"))
-PLAN, _shot, row_y, row_index, om_region = ns["PLAN"], ns["shot"], ns["row_y"], ns["row_index"], ns["om_region"]
-H = 1000
-STYLE = os.environ.get("B4D_STYLE", "CLASSIC")
+PLAN, _shot, OUT = ns["PLAN"], ns["shot"], ns["OUT"]
+STYLE = os.environ.get("B4D_STYLE", "MODERN")   # CLASSIC: only to see that Classic is unchanged
+st = {}
 
 
 def win():
@@ -26,136 +26,161 @@ def win():
 def shot(name):
     with bpy.context.temp_override(window=win()):
         bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=2)
-    _shot(f"{STYLE.lower()}_{name}")
+    _shot(f"sliders_{STYLE.lower()}_{name}")
 
 
 def check(name, ok, extra=""):
     print("B4D SLIDERS", "ok" if ok else "FAIL", name, extra, flush=True)
 
 
-def ev(t, v="PRESS", x=None, y=None):
-    kw = {} if x is None else {"x": int(x), "y": int(H - y)}
+def ev(t, v="PRESS", x=None, y=None, **kw):
+    if x is not None:
+        kw.update(x=int(x), y=int(y))
     win().event_simulate(t, v, **kw)
+
+
+def redraw():
+    for a in win().screen.areas:
+        a.tag_redraw()
+
+
+def page():
+    """(region, cells, found) of the Attribute Manager region with the most sliders found in its last drawing."""
+    from blenda4d import sliders
+    best = None
+    for a in win().screen.areas:
+        for r in a.regions:
+            f = sliders._found.get(r.as_pointer())
+            t = sliders._cells.get(r.as_pointer())
+            if f and t and (best is None or len(f) > len(best[2])):
+                best = (r, t["list"], f)
+    return best
 
 
 def setup():
     from blenda4d import style
     style.choose(STYLE)
     bpy.ops.blenda4d.add_kind(kind="cloner")
-    cl = bpy.context.object
-    cl.name = "Cloner"
-    sph = bpy.data.objects["Sphere"] if "Sphere" in bpy.data.objects else None
-    if sph is not None:
-        sph.parent = cl
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=2, location=(0, -4, 1))
-    p = bpy.context.object
-    p.name = "Pillar"
-    ar = p.modifiers.new("Array", "ARRAY")
-    ar.count = 12
-    ng = bpy.data.node_groups.new("Portal Rings", "GeometryNodeTree")
-    it = ng.interface
-    it.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    it.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    for name, typ, d, lo, hi in (("Points", "NodeSocketInt", 40000, None, None), ("Speed", "NodeSocketFloat", 1.0, 0.0, 4.0),
-                                 ("Turbulence", "NodeSocketFloat", 0.22, 0.0, 2.0), ("Open", "NodeSocketFloat", 0.1, 0.0, 1.5),
-                                 ("Sparks", "NodeSocketFloat", 0.012, 0.0, 0.5)):
-        s = it.new_socket(name, in_out="INPUT", socket_type=typ)
-        s.default_value = d
-        if lo is not None:
-            s.min_value, s.max_value = lo, hi
-    gi, go = ng.nodes.new("NodeGroupInput"), ng.nodes.new("NodeGroupOutput")
-    ng.links.new(gi.outputs[0], go.inputs[0])
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(4, -4, 1))
-    q = bpy.context.object
-    q.name = "Ring"
-    q.modifiers.new("Portal", "NODES").node_group = ng
+    bpy.context.object.name = "Cloner"
 
 
-def _row_of(kind, host=None):
-    for o in bpy.data.objects:
-        t = str(o.get("b4d_type", ""))
-        if t == kind and (host is None or o.get("b4d_nh_host") == host):
-            return o.name
+def show(name):
+    def go():
+        ob = bpy.data.objects[name]
+        for o in bpy.context.view_layer.objects:
+            o.select_set(False)
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.context.window_manager.b4d_am_tab = "OBJECT"
+        redraw()
+    return [go, lambda: None, lambda: None, lambda: shot(f"{name.lower()}_page")]
+
+
+def pick(tag):
+    """The first slider on the page whose value is inside its range and not at an end."""
+    def go():
+        got = page()
+        if got is None:
+            check(f"{tag}: sliders on the page", False)
+            return
+        r, cells, found = got
+        from blenda4d import sliders
+        names = [cells[c][3] for c in sorted(found) if c < len(cells)]
+        check(f"{tag}: sliders on the page", bool(names), ", ".join(names))
+        for c in sorted(found):
+            if c >= len(cells):
+                continue
+            v, lo, hi, n = cells[c][:4]
+            if lo < v < hi - 0.3 * (hi - lo):
+                rect, s = sliders._rects[(r.as_pointer(), c)]
+                st.update(region=r.as_pointer(), cell=c, name=n, rect=rect, v0=v, lo=lo, hi=hi, s=s)
+                print("B4D SLIDERS picked", n, v, lo, hi, rect, flush=True)
+                return
+        check(f"{tag}: a slider to drag", False)
+    return go
+
+
+def region():
+    for a in win().screen.areas:
+        for r in a.regions:
+            if r.as_pointer() == st.get("region"):
+                return r
     return None
 
 
-ROWS = {"CLONER": lambda: "Cloner", "ARRAY": lambda: _row_of("nh_array"), "PORTAL": lambda: _row_of("nh_nodes")}
-VALUE = {"CLONER": lambda: _cloner_copies(), "ARRAY": lambda: bpy.data.objects["Pillar"].modifiers["Array"].count,
-         "PORTAL": lambda: _portal("Open")}
+def value():
+    got = page()
+    return got[1][st["cell"]][0] if got and st["cell"] < len(got[1]) else None
 
 
-def _cloner_copies():
-    from blenda4d import generators as g
-    return g.gval(bpy.data.objects["Cloner"], "Count") if g.slot(bpy.data.objects["Cloner"], "Count") else g.gval(
-        bpy.data.objects["Cloner"], "Copies")
-
-
-def _portal(name):
-    m = bpy.data.objects["Ring"].modifiers["Portal"]
-    from blenda4d.primitives import input_slot
-    o, a = input_slot(m, m.node_group.interface.items_tree[name].identifier)
-    return getattr(o, a)
-
-
-def click_row(key):
-    st = {}
-
-    def go():
-        name = ROWS[key]()
-        if name is None:
-            check(f"{key} row exists", False)
-            return
-        r = om_region()
-        st["x"], st["y"] = r.x + 70, row_y(row_index(name))
-        win().event_simulate("MOUSEMOVE", "NOTHING", x=st["x"], y=st["y"])
-    return [go, lambda: (win().event_simulate("LEFTMOUSE", "PRESS", x=st["x"], y=st["y"]),
-                         win().event_simulate("LEFTMOUSE", "RELEASE", x=st["x"], y=st["y"])) if st else None,
-            lambda: None, lambda: _tab(key), lambda: None, lambda: shot(f"{key.lower()}_page")]
-
-
-def _tab(key):
-    """B4D_TAB_<ROW>=x,y: a page tab to click first (the Cloner's Object tab)."""
-    spec = os.environ.get(f"B4D_TAB_{key}")
-    if spec:
-        x, y = (float(v) for v in spec.split(","))
-        ev("MOUSEMOVE", "NOTHING", x, y)
-        ev("LEFTMOUSE", "PRESS", x, y)
-        ev("LEFTMOUSE", "RELEASE", x, y)
-
-
-def drag(key):
-    spec = os.environ.get(f"B4D_DRAG_{key}")
-    if not spec:
-        return []
-    x, y, dx = (float(v) for v in spec.split(","))
-    st = {}
-
+def drag(tag):
     def press():
-        st["v0"] = VALUE[key]()
-        ev("MOUSEMOVE", "NOTHING", x, y)
-        ev("LEFTMOUSE", "PRESS", x, y)
-    out = [lambda: ev("MOUSEMOVE", "NOTHING", x, y), lambda: None, lambda: shot(f"{key.lower()}_before"), press]
-    for k in range(1, 9):
-        out.append(lambda k=k: ev("MOUSEMOVE", "NOTHING", x + dx * k / 8, y))
-        if k == 4:
-            out.append(lambda: shot(f"{key.lower()}_mid"))
-    out += [lambda: shot(f"{key.lower()}_end"), lambda: ev("LEFTMOUSE", "RELEASE", x + dx, y), lambda: None,
-            lambda: check(f"{key} drag changes the value", VALUE[key]() != st["v0"], f"{st['v0']} -> {VALUE[key]()}"),
-            lambda: shot(f"{key.lower()}_after")]
+        with bpy.context.temp_override(window=win()):
+            bpy.ops.ed.undo_push(message="Before the drag")   # the scene was built by script, with no Undo step
+        r = region()
+        x0, y0, x1, y1 = st["rect"]
+        rad = 8.5 * st["s"]
+        f = (st["v0"] - st["lo"]) / (st["hi"] - st["lo"])
+        st["x"] = r.x + x0 + rad + f * (x1 - x0 - 2 * rad)
+        st["y"] = r.y + (y0 + y1) / 2
+        st["dx"] = 0.25 * (x1 - x0)
+        ev("MOUSEMOVE", "NOTHING", st["x"], st["y"])
+        ev("LEFTMOUSE", "PRESS", st["x"], st["y"])
+    out = [lambda: None, press, lambda: None]
+    for k in range(1, 7):
+        out.append(lambda k=k: ev("MOUSEMOVE", "NOTHING", st["x"] + st["dx"] * k / 6, st["y"]))
+        if k == 3:
+            out.append(lambda: shot(f"{tag}_dragging"))
+    out += [lambda: ev("LEFTMOUSE", "RELEASE", st["x"] + st["dx"], st["y"]), lambda: None, lambda: None,
+            lambda: (check(f"{tag}: the drag moves the value up", (value() or 0) > st["v0"],
+                           f"{st['name']} {st['v0']} -> {value()}"), st.update(v1=value())),
+            lambda: shot(f"{tag}_dragged")]
     return out
 
 
+def undo(tag):
+    def go():                                     # Cmd+Z with the mouse over the viewport, as a person would
+        a = next(a for a in win().screen.areas if a.type == "VIEW_3D")
+        ev("MOUSEMOVE", "NOTHING", a.x + a.width // 2, a.y + a.height // 2)
+        ev("Z", "PRESS", oskey=True)
+        ev("Z", "RELEASE", oskey=True)
+    return [go, lambda: None, lambda: None, redraw, lambda: None,
+            lambda: check(f"{tag}: one Undo puts it back", value() is not None and abs(value() - st["v0"]) < 1e-4,
+                          f"{st['v1']} -> {value()}")]
+
+
+def type_past(tag):
+    """Click the field (left of the slider) and type a number past the slider's end."""
+    def click():
+        r = region()
+        x0, y0, x1, y1 = st["rect"]
+        st["fx"] = r.x + x0 - 40 * st["s"]
+        ev("MOUSEMOVE", "NOTHING", st["fx"], st["y"])
+        ev("LEFTMOUSE", "PRESS", st["fx"], st["y"])
+        ev("LEFTMOUSE", "RELEASE", st["fx"], st["y"])
+
+    def typ():
+        past = st["hi"] + max(1.0, (st["hi"] - st["lo"]))
+        st["past"] = past
+        ev("A", "PRESS", oskey=True)
+        ev("A", "RELEASE", oskey=True)
+        for ch in f"{past:g}":
+            ev("A", "PRESS", unicode=ch)
+            ev("A", "RELEASE")
+        ev("RET", "PRESS")
+        ev("RET", "RELEASE")
+
+    def judge():
+        v = value()
+        check(f"{tag}: typed past the end is kept", v is not None and v > st["hi"], f"{st['name']} -> {v} (end {st['hi']})")
+        shot(f"{tag}_past_end")
+    return [click, lambda: None, lambda: shot(f"{tag}_typing"), typ, lambda: None, lambda: None, judge]
+
+
 PLAN += [setup] + [lambda: None] * 6
-for key in ("CLONER", "ARRAY", "PORTAL"):
-    PLAN += click_row(key) + drag(key)
-if os.environ.get("B4D_VIEWER"):                # B4D_VIEWER=x,y;x,y...: clicks to reach the Render Viewer's Color page
-    for xy in os.environ["B4D_VIEWER"].split(";"):
-        x, y = (float(v) for v in xy.split(","))
-        PLAN += [lambda x=x, y=y: (ev("MOUSEMOVE", "NOTHING", x, y), ev("LEFTMOUSE", "PRESS", x, y),
-                                   ev("LEFTMOUSE", "RELEASE", x, y)), lambda: None, lambda: None]
-    PLAN += [lambda: shot("viewer")]
-    PLAN += drag("VIEWER")
-VALUE["VIEWER"] = lambda: __import__("blenda4d").viewer_ui.S.fx.get("exposure")
-PLAN += [lambda: open(os.path.join(os.environ.get("B4D_OUT", "/tmp"), "sliders_done.txt"), "w").write("ok")]
+for name in ("Cube", "Cloner"):
+    tag = name.lower()
+    PLAN += show(name) + [pick(tag)] + drag(tag) + undo(tag) + type_past(tag)
+PLAN += [lambda: open(os.path.join(OUT, "sliders_done.txt"), "w").write("ok")]
 if not os.environ.get("B4D_KEEP"):
     PLAN += [lambda: bpy.ops.wm.quit_blender()]
