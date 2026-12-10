@@ -1312,6 +1312,49 @@ def _selection_changed(*_args):
         _tag_redraw()
 
 
+# --- Solid view shows a material in its own Viewport Display colour, which Blender keeps apart from the shader's -----------
+_SHOWN = {"BSDF_PRINCIPLED": "Base Color", "BSDF_DIFFUSE": "Color", "EMISSION": "Color"}
+
+
+def shader_color(mat):
+    """The colour a material's shader plainly has: the Base Color (or Color) of the shader fed straight into its output,
+    when nothing is plugged into it. None for anything else (a texture, a mix, a volume): only the material knows."""
+    tree = mat.node_tree if mat.use_nodes else None
+    if tree is None:
+        return None
+    outs = [n for n in tree.nodes if n.type == "OUTPUT_MATERIAL"]
+    out = next((n for n in outs if n.is_active_output), outs[0] if outs else None)
+    if out is None or not out.inputs["Surface"].is_linked:
+        return None
+    shader = out.inputs["Surface"].links[0].from_node
+    sock = shader.inputs.get(_SHOWN.get(shader.type, ""))
+    if sock is None or sock.is_linked:
+        return None
+    return tuple(sock.default_value[:3])
+
+
+def keep_viewport_color(mat):
+    """Give the material's Viewport Display colour its shader's colour (the alpha stays), so Solid view shows the
+    colour the material renders in, as Cinema 4D does."""
+    c = shader_color(mat)
+    if c is not None and any(abs(a - b) > 1e-4 for a, b in zip(mat.diffuse_color[:3], c)):
+        mat.diffuse_color = (*c, mat.diffuse_color[3])
+
+
+@bpy.app.handlers.persistent
+def _viewport_colors(scene, depsgraph=None):
+    if depsgraph is None:                            # a file was opened: every material
+        for m in bpy.data.materials:
+            if not m.library:
+                keep_viewport_color(m)
+        return
+    for u in depsgraph.updates:
+        if isinstance(u.id, bpy.types.Material):
+            m = bpy.data.materials.get(u.id.name)
+            if m is not None and not m.library:
+                keep_viewport_color(m)
+
+
 classes = (BLENDA4D_OT_mm_to_assets, BLENDA4D_OT_mm_filter_toggle, BLENDA4D_OT_mm_click, BLENDA4D_OT_mm_drag, BLENDA4D_OT_mm_context, BLENDA4D_MT_mm_context, BLENDA4D_OT_mm_edit, BLENDA4D_OT_mm_rename,
            BLENDA4D_OT_mm_select_of_active, BLENDA4D_OT_mm_select_users, BLENDA4D_OT_mm_select_same, BLENDA4D_OT_mm_render, BLENDA4D_OT_mm_sort, BLENDA4D_OT_mm_double, BLENDA4D_OT_mm_apply, BLENDA4D_OT_mm_pick, BLENDA4D_OT_mm_delete, BLENDA4D_OT_mm_key, BLENDA4D_OT_mm_new_renderman, BLENDA4D_MT_mm_new, BLENDA4D_OT_mm_delete_unused,
            BLENDA4D_OT_mm_delete_duplicates, BLENDA4D_PT_mm_bar)
@@ -1329,6 +1372,10 @@ def register():
         bpy.app.handlers.depsgraph_update_post.append(_selection_changed)
     if _keep_unused not in bpy.app.handlers.save_pre:
         bpy.app.handlers.save_pre.append(_keep_unused)
+    if _viewport_colors not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(_viewport_colors)
+    if _viewport_colors not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_viewport_colors)
     W = bpy.types.WindowManager
     W.b4d_mm_view = bpy.props.EnumProperty(description='Show materials as previews, as a list, or as a list with their textures', name="View", items=VIEWS, default="ICONS", update=_px_update)
     W.b4d_mm_px = bpy.props.IntProperty(description='How large the material previews are', name="Preview Size", default=64, min=PX_MIN, max=PX_MAX, subtype="PIXEL",
@@ -1359,6 +1406,9 @@ def unregister():
         bpy.app.handlers.depsgraph_update_post.remove(_selection_changed)
     if _keep_unused in bpy.app.handlers.save_pre:
         bpy.app.handlers.save_pre.remove(_keep_unused)
+    for h in (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.load_post):
+        if _viewport_colors in h:
+            h.remove(_viewport_colors)
     while _draw:
         bpy.types.SpaceProperties.draw_handler_remove(_draw.pop(), "WINDOW")
     for t in (_watch, _rerender, _redraw_until_done):
