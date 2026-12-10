@@ -19,6 +19,7 @@ import json
 import bpy
 
 from . import roles
+from . import style
 
 ROLE = "RENDER"
 DEFAULT_NAME = "Render Setting"
@@ -1028,7 +1029,7 @@ class PageCol:
         split = self._layout.split(factor=_label_f())
         split.active = self.active
         lab = split.row()
-        lab.alignment = "RIGHT"
+        lab.alignment = style.names()
         lab.label(text=rna.name if text is None else text)
         right = split.row(align=True)
         if expand:
@@ -1046,7 +1047,7 @@ def _label_col(col, label, active=True):
     split = col.split(factor=_label_f())
     split.active = active
     lab = split.row()
-    lab.alignment = "RIGHT"
+    lab.alignment = style.names()
     lab.label(text=label)
     return split
 
@@ -1104,7 +1105,7 @@ def draw_output(col, scene):
     _field(col, "Render Scale", rd, "resolution_percentage")
     split = col.split(factor=_label_f())
     lab = split.row()
-    lab.alignment = "RIGHT"
+    lab.alignment = style.names()
     lab.prop(p, "show_region", text="", icon="DOWNARROW_HLT" if p.show_region else "RIGHTARROW", emboss=False)
     lab.label(text="Render Region")
     split.prop(rd, "use_border", text="")

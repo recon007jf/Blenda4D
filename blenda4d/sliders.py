@@ -552,33 +552,73 @@ def begin():
     sliders_classic.begin()
 
 
-def _field_share(own_split):
+def _field_share(own_split, cols=0.6):
     """The number field's share of the value column, so that it is about FIELD_UNITS wide. A page's value column is
-    0.6 of the region's width less its margins (Blender's property split, and keyrows.py's)."""
+    `cols` of the region's width less its margins: 0.6 in Blender's property split and keyrows.py's, 0.5 on pages that
+    give long names more room (the camera's)."""
     region = bpy.context.region
     try:
         s = bpy.context.preferences.system.ui_scale * bpy.context.preferences.system.pixel_size
-        width = (region.width - 34 * s) * 0.6 - (4 * s if own_split else 26 * s)
+        width = (region.width - 34 * s) * cols - (4 * s if own_split else 26 * s)
         return min(max(FIELD_UNITS * 20 * s / width, 0.2), 0.6)
     except (AttributeError, ZeroDivisionError):
         return 0.35
+
+
+COLS = [0.6]                                         # the value column's share while keyrows.py draws a custom field
+_NAMED_KW = {"text", "icon", "icon_value", "expand", "toggle", "index", "invert_checkbox"}
+
+
+def named(layout, data, prop, kw):
+    """layout.prop, with Blender's own split row (the name in the left column, against the value) drawn as Modern's: the
+    name on the left, as in Cinema 4D. Anything else is drawn as Blender draws it."""
+    try:
+        split = layout.use_property_split
+    except AttributeError:
+        split = False
+    if not split or kw.get("text") == "" or not set(kw) <= _NAMED_KW or not isinstance(prop, str):
+        return layout.prop(data, prop, **kw)
+    p = None
+    if not prop.startswith('["'):
+        try:
+            p = data.bl_rna.properties.get(prop)
+        except (AttributeError, ReferenceError):
+            p = None
+        if p is None or p.type == "COLLECTION":
+            return layout.prop(data, prop, **kw)
+        if getattr(p, "is_array", False) and kw.get("index", -1) < 0 and not p.subtype.startswith("COLOR") \
+                and p.array_length > 1:
+            return layout.prop(data, prop, **kw)        # Blender draws a row per part ("X", "Y", "Z")
+    kw = dict(kw)
+    name = kw.pop("text", None) or (p.name if p is not None else prop[2:-2])
+    row = layout.row(align=True)
+    row.use_property_split = False
+    row.use_property_decorate = False
+    sp = row.split(factor=style.name_split(), align=True)
+    style.name_label(sp.row(align=True), name)
+    if kw.get("expand"):                             # an expanded menu's buttons keep their own names
+        return sp.row(align=True).prop(data, prop, **kw)
+    return sp.row(align=True).prop(data, prop, text="", **kw)
 
 
 def prop(layout, data, prop, **kw):
     """layout.prop, as a number field and a slider whenever the setting is a number with a usable range (Modern; in
     Classic a slider with the number in it, sliders_classic.py)."""
     label = kw.pop("b4d_label", None)                # the row's name when keyrows.py draws it apart (a "%" in it counts)
+    cols = kw.pop("b4d_cols", COLS[0])               # the value column's share of the page (keyrows.py's split)
     if not style.is_modern():
         return sliders_classic.prop(layout, data, prop, **kw)
     if _PASS & kw.keys() or not _handle:
-        return layout.prop(data, prop, **kw)
+        return named(layout, data, prop, kw)
     index = kw.get("index", -1)
     info = _info(data, prop, index)
     rng = fixed_range(info[0], index, kw.get("text") or label) if info is not None else None
     if rng is None:
-        return layout.prop(data, prop, **kw)
+        return named(layout, data, prop, kw)
     p, value = info
     lo, hi = rng
+    while hasattr(layout, "_l"):                     # the plain layout under any stand-ins (this one, style.py's):
+        layout = layout._l                           # its field and slider are drawn here, once
     text = kw.pop("text", None)
     name = p.name if text is None else text
     try:
@@ -589,14 +629,13 @@ def prop(layout, data, prop, **kw):
     host.use_property_split = False
     host.use_property_decorate = False
     if split and name:                               # the name in the left column, as Blender's own rows
-        sp = host.split(factor=0.4, align=True)
-        left = sp.row(align=True)
-        left.alignment = "RIGHT"
-        left.label(text=name)
+        cols = 1.0 - style.name_split()
+        sp = host.split(factor=style.name_split(), align=True)
+        style.name_label(sp.row(align=True), name)
         host = sp.row(align=False)
     elif name:
         host.label(text=name)
-    row = host.split(factor=_field_share(split and name), align=False)
+    row = host.split(factor=_field_share(split and name, cols), align=False)
     field = row.row(align=True)
     twin = _twin(data, prop, index, "p" if p.subtype == "PERCENTAGE" else "f") if p.subtype in _BARRED else None
     if twin is not None:

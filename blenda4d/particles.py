@@ -20,6 +20,7 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 
 from . import kinds
+from . import style
 from . import particles_nodes as pn
 
 GROUP = "pt_group"
@@ -1166,8 +1167,8 @@ def create(context, k):
 
 def _seg(c, ob, prop, text):
     """A label and the property's choices as side-by-side buttons."""
-    r = c.split(factor=0.4, align=True)
-    lab = r.row(); lab.alignment = "RIGHT"; lab.label(text=text)
+    r = c.split(factor=style.name_split(), align=True)
+    style.name_label(r.row(), text)
     b = r.row(align=True)
     b.use_property_split = False                         # (split would repeat the property's name before the buttons)
     b.prop(ob, prop, expand=True)
@@ -1532,8 +1533,8 @@ def _map_source(c, ob):
 def page_colormapper(col, ob):
     c = col.column()
     _map_source(c, ob)
-    r = c.split(factor=0.4, align=True)
-    lab = r.row(); lab.alignment = "RIGHT"; lab.label(text="Map Into")
+    r = c.split(factor=style.name_split(), align=True)
+    style.name_label(r.row(), "Map Into")
     b = r.row(align=True); b.use_property_split = False
     b.prop(ob, "b4d_pm_into_color", toggle=True); b.prop(ob, "b4d_pm_into_lum", toggle=True)
     if ob.b4d_pm_into_lum:

@@ -8,6 +8,7 @@ Cloners to use; it shows as small cubes in the viewport and nothing in renders."
 import bpy
 
 from . import generators as g
+from . import style
 from . import kinds
 from . import moclone_fx_ui
 
@@ -224,8 +225,8 @@ def page_motext(col, ob):
         return
     c = col.column()
     c.prop(ob, "b4d_motext_text")
-    r = c.split(factor=0.4, align=True)
-    lab = r.row(); lab.alignment = "RIGHT"; lab.label(text="Font")
+    r = c.split(factor=style.name_split(), align=True)
+    style.name_label(r.row(), "Font")
     from . import fontpick
     fontpick.draw(r, ob.b4d_motext_font, "motext")
     c.prop(ob, "b4d_motext_align")

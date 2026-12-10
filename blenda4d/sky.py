@@ -19,6 +19,7 @@ import math
 import bpy
 
 from . import kinds
+from . import style
 
 KIND = "sky"
 PREFIX = "Blenda "                       # our nodes in the World; anything else in the tree is left alone
@@ -606,10 +607,8 @@ def page_sky(col, ob):
                 col.prop(sun, attr, text=label)
         col.prop(sun, "sun_disc", text="Sun Disc")
     col.separator()
-    sp = col.split(factor=0.4)
-    left = sp.row()
-    left.alignment = "RIGHT"
-    left.label(text="HDRI")
+    sp = col.split(factor=style.name_split())
+    style.name_label(sp.row(), "HDRI")
     sp.template_ID(scene, "b4d_sky_image", open="image.open")
     from . import sky_resolution
     sky_resolution.draw(col, scene)

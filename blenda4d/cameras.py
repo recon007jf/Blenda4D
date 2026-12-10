@@ -6,6 +6,7 @@ settings Blender has no equivalent for are left out rather than shown greyed."""
 import bpy
 
 from . import camview, managers
+from . import style
 
 TABS = [("PHYSICAL", "Physical", ""), ("DETAILS", "Details", ""), ("COMPOSITION", "Composition", "")]
 TITLES = {"OBJECT": "Object Properties", "PHYSICAL": "Physical", "DETAILS": "Details", "COMPOSITION": "Composition Helpers"}
@@ -29,17 +30,20 @@ def _row(col, owner, attr, label, active=True, **kw):
             r, owner, attr, {"text": label}, split=LABEL_SPLIT,
             field=lambda lay, i: lay.prop(owner, attr, text="", **kw)):
         return r
-    if owner.bl_rna.properties[attr].type == "BOOLEAN":
+    if owner.bl_rna.properties[attr].type == "BOOLEAN" and not style.is_modern():
         sp = r.split(factor=LABEL_SPLIT)
         sp.label(text="")
         sp.prop(owner, attr, text=label, **kw)
-    else:
-        sp = r.split(factor=LABEL_SPLIT, align=True)
-        lab = sp.row()
-        lab.alignment = "RIGHT"
-        lab.label(text=label)
+    elif owner.bl_rna.properties[attr].type == "BOOLEAN":     # Modern: the name on the left, the box in the values
+        sp = r.split(factor=style.name_split(LABEL_SPLIT), align=True)
+        style.name_label(sp.row(), label)
         sp.prop(owner, attr, text="", **kw)
-    r.prop_decorator(owner, attr)
+    else:
+        sp = r.split(factor=style.name_split(LABEL_SPLIT), align=True)
+        style.name_label(sp.row(), label)
+        sp.prop(owner, attr, text="", **kw)
+    if not style.is_modern():                         # Modern: no keyframe dot at the end (the rows have diamonds),
+        r.prop_decorator(owner, attr)                 # so every row's name column is as wide
     return r
 
 
@@ -53,7 +57,8 @@ def page_object(col, ob):
     eq = cam.lens * 36.0 / max(cam.sensor_width, 0.001)
     r = col.row()
     r.active = persp
-    r.label(text=f"35 mm equivalent focal length: {eq:.0f} mm")
+    style.name_label(r, f"35 mm equivalent focal length: {eq:.0f} mm", share=1.0) if style.is_modern() else \
+        r.label(text=f"35 mm equivalent focal length: {eq:.0f} mm")
     _row(col, cam, "angle_x", "Field of View (Horizontal)", persp)
     _row(col, cam, "angle_y", "Field of View (Vertical)", persp)
     _row(col, cam, "ortho_scale", "Zoom", cam.type == "ORTHO")

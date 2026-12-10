@@ -7,6 +7,7 @@ import math
 import bpy
 
 from . import managers
+from . import style
 
 NAME = "Text Spline"
 LABEL_SPLIT = 0.4
@@ -54,16 +55,15 @@ def _row(col, owner, attr, label, **kw):
             lay.prop(owner, attr, text="", **kw)
     if keyrows.animatable(owner, attr) and keyrows.row(r, owner, attr, {"text": label}, field=_field):
         return r
-    sp = r.split(factor=LABEL_SPLIT, align=True)
-    lab = sp.row()
-    lab.alignment = "RIGHT"
-    lab.label(text=label)
+    sp = r.split(factor=style.name_split(LABEL_SPLIT), align=True)
+    style.name_label(sp.row(), label)
     field = sp.row(align=True)                        # a row, so Left / Middle / Right sit side by side
     if kw.get("expand"):
         field.prop(owner, attr, **kw)
     else:
         field.prop(owner, attr, text="", **kw)
-    r.prop_decorator(owner, attr)
+    if not style.is_modern():                         # Modern: no keyframe dot, so the name column is as wide as others'
+        r.prop_decorator(owner, attr)
     return r
 
 
@@ -82,10 +82,8 @@ def page_object(col, ob):
     _row(col, d, "body", "Text")
     r = col.row(align=True)
     r.use_property_split = False
-    sp = r.split(factor=LABEL_SPLIT, align=True)
-    lab = sp.row()
-    lab.alignment = "RIGHT"
-    lab.label(text="Font")
+    sp = r.split(factor=style.name_split(LABEL_SPLIT), align=True)
+    style.name_label(sp.row(), "Font")
     from . import fontpick
     fontpick.draw(sp, d.font, "text")
     _row(col, d, "b4d_align", "Align", expand=True)

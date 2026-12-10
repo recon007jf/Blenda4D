@@ -22,6 +22,7 @@ import os
 import bpy
 
 from . import anim as A
+from . import style
 from . import timeline_keys as T
 
 DIR = os.path.join(os.path.dirname(__file__), "keyicons")
@@ -189,7 +190,8 @@ def cell(layout, data, prop, index=-1, name="", letter="", context=None, name_la
         layout.label(text=f"{name} .")
         op = layout.operator("blenda4d.kr_pick", text=letter, emboss=False, depress=picked)
     else:
-        op = layout.operator("blenda4d.kr_pick", text=name, emboss=False, depress=picked)
+        op = layout.operator("blenda4d.kr_pick", text=style.fit(name) if style.is_modern() else name, emboss=False,
+                             depress=picked)
     op.key = key
     return True
 
@@ -301,21 +303,29 @@ def row(layout, data, prop, kw, field=None, split=0.4):
         r = col.row(align=True)
         r.use_property_split = False
         r.use_property_decorate = False
+        split = style.name_split(split)                 # Modern: the wider name column
         sp = r.split(factor=split, align=True)
         left = sp.row(align=True)
-        dia = left.row(align=True)
-        dia.alignment = "LEFT"
-        names = left.row(align=True)
-        names.alignment = "RIGHT"                       # names against the values, as every other row of a page
+        if style.is_modern():                           # Modern: a one-unit diamond slot, then the name, so every name
+            dia, names = style.name_cell(left)          # starts at the same place
+        else:                                           # Classic: the diamond, and the name against the value
+            dia = left.row(align=True)
+            dia.alignment = "LEFT"
+            names = left.row(align=True)
+            names.alignment = "RIGHT"
         if not cell(dia, data, prop, i, name, AXES[i] if len(parts) > 1 else "", name_layout=names) and i == parts[0]:
             return False
         right = sliders.wrap(sp.row(align=True))
         if field is not None:
-            field(right, i)
+            sliders.COLS[0] = 1.0 - split                  # the value column's share, for a slider the field draws
+            try:
+                field(right, i)
+            finally:
+                sliders.COLS[0] = 0.6
         elif i >= 0:
-            right.prop(data, prop, index=i, text="", b4d_label=name, **kw)
+            right.prop(data, prop, index=i, text="", b4d_label=name, b4d_cols=1.0 - split, **kw)
         else:
-            right.prop(data, prop, text="", b4d_label=name, **kw)
+            right.prop(data, prop, text="", b4d_label=name, b4d_cols=1.0 - split, **kw)
     return True
 
 
@@ -768,7 +778,21 @@ def _on_load(_dummy=None):
         pass
 
 
-classes = (BLENDA4D_OT_kr_pick, BLENDA4D_OT_kr_key, BLENDA4D_OT_kr_anim, BLENDA4D_MT_kr_anim)
+class BLENDA4D_OT_kr_name(bpy.types.Operator):
+    """A setting's name in a row with no diamond (Modern): drawn as the keyable rows' names are, so they line up"""
+    bl_idname = "blenda4d.kr_name"
+    bl_label = ""
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def description(cls, context, properties):
+        return ""
+
+    def execute(self, context):
+        return {"CANCELLED"}
+
+
+classes = (BLENDA4D_OT_kr_pick, BLENDA4D_OT_kr_name, BLENDA4D_OT_kr_key, BLENDA4D_OT_kr_anim, BLENDA4D_MT_kr_anim)
 
 
 def register():
