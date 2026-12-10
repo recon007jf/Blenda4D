@@ -1,4 +1,4 @@
-# Headless test: a number slider's stand-in (sliders.py) must never read a setting whose owner was freed. Two ways it
+# Headless test: a Classic number slider's stand-in (sliders_classic.py) must never read a setting whose owner was freed. Two ways it
 # happened: the owner was removed (a modifier deleted), or the object was deleted and another one made at the same
 # address, which the stand-ins are looked up by (select a primitive's Object tab, delete it, add a Cloner: SIGBUS in
 # multiedit._on_update -> sliders.get). Run it under Guard Malloc so a read of freed memory crashes every time:
@@ -10,7 +10,7 @@ import bpy
 
 ROOT = os.environ.get("B4D_ROOT") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-from blenda4d import sliders  # noqa: E402
+from blenda4d import sliders_classic as sliders  # noqa: E402  (Classic's stand-ins)
 
 fails = []
 

@@ -313,9 +313,9 @@ def row(layout, data, prop, kw, field=None, split=0.4):
         if field is not None:
             field(right, i)
         elif i >= 0:
-            right.prop(data, prop, index=i, text="", **kw)
+            right.prop(data, prop, index=i, text="", b4d_label=name, **kw)
         else:
-            right.prop(data, prop, text="", **kw)
+            right.prop(data, prop, text="", b4d_label=name, **kw)
     return True
 
 
