@@ -128,7 +128,7 @@ def _leaves(ob):
 # --- one result object ------------------------------------------------------------------------------------------------
 def _plain(ob):
     """Nothing procedural is left on it: Blenda's kind and its own bookkeeping go."""
-    for key in ("b4d_type", "b4d_kids", "b4d_consumed"):
+    for key in ("b4d_type", "b4d_kids", "b4d_kids_mat", "b4d_consumed"):
         if key in ob:
             del ob[key]
     if ob.type == "MESH":

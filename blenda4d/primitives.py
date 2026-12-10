@@ -1350,6 +1350,30 @@ def _own_mods(ob):
             yield mod
 
 
+def has_material(ob):
+    """Whether the object's own geometry comes out with a material: one in its slots, or one its own generator paints
+    on (a MoText or a primitive with a Material tag keeps it there, not in its slots)."""
+    if any(sl.material for sl in getattr(ob, "material_slots", [])):
+        return True
+    for mod in _own_mods(ob):
+        items = mod.node_group.interface.items_tree
+        sock, use = items.get(MATERIAL_SOCKET), items.get(USE_MATERIAL_SOCKET)
+        if sock is None:
+            continue
+        try:
+            owner, attr = input_slot(mod, sock.identifier)
+            mat = owner.value if attr == "value" else mod.get(sock.identifier)
+            on = True
+            if use is not None:
+                o2, a2 = input_slot(mod, use.identifier)
+                on = bool(o2.value if a2 == "value" else mod.get(use.identifier))
+        except (KeyError, AttributeError):
+            continue
+        if mat is not None and on:
+            return True
+    return False
+
+
 def material_output(ob, mat):
     """The material a generator paints its whole output with."""
     for mod in _own_mods(ob):
@@ -1375,7 +1399,9 @@ def material_output(ob, mat):
             except KeyError:
                 mod.node_group = tree
                 owner, attr = input_slot(mod, use.identifier)
-            want = mat is not None
+            # a Cloner's own material reaches only children without one, inside its tree (moclone_nodes.build_cloner):
+            # painting its whole output would cover the materials its children bring
+            want = mat is not None and ob.get("b4d_type") != "cloner"
             now = owner.value if attr == "value" else mod.get(use.identifier)
             if now is None or bool(now) != want:        # only on a real change: a tag here runs this handler again,
                 set_input(mod, use.identifier, want)    # and a live render (Octane) restarts on every tag

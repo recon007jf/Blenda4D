@@ -54,7 +54,7 @@ STAND_INS = {"b4d_text_plane", "b4d_fractal_size", "b4d_def_grid", "b4d_voxel_si
 
 # Blenda's own notes on an item that are not settings: what a manager has selected, the Object Manager's order,
 # what made or owns an item. A variation never keeps these.
-BOOKKEEPING = {"b4d_mm_sel", "b4d_om_order", "b4d_preview", "b4d_internal", "b4d_owner", "b4d_consumed", "b4d_kids",
+BOOKKEEPING = {"b4d_mm_sel", "b4d_om_order", "b4d_preview", "b4d_internal", "b4d_owner", "b4d_consumed", "b4d_kids", "b4d_kids_mat",
                "b4d_body_i", "b4d_body_of", "b4d_spring_of", "b4d_key", "b4d_asset", "b4d_deformer"}
 
 # how a node sits in the node editor, not how the material looks

@@ -276,6 +276,7 @@ def rebuild(gen):
             except Exception:
                 pass
     gen["b4d_kids"] = [o.name for o in kids]
+    gen["b4d_kids_mat"] = _kids_mat(gen, kids)
     from .moclone_gens import FX_GENS, OWN_SIG
     if k in FX_GENS + OWN_SIG:
         from . import moclone_fx
@@ -297,15 +298,48 @@ def _needs_rebuild(gen):
         from . import moclone_fx
         if list(gen.get("b4d_fx_sig", [])) != moclone_fx.signature(gen):
             return True
-    return list(gen.get("b4d_kids", [])) != [o.name for o in inputs_of(gen)]
+    kids = inputs_of(gen)
+    if list(gen.get("b4d_kids", [])) != [o.name for o in kids]:
+        return True
+    return gen.get("b4d_kids_mat", "") != _kids_mat(gen, kids)    # a child given its first material, or its last taken
+
+
+def _kids_mat(gen, kids):
+    """Which inputs bring their own material, and the generator's own material: a Cloner gives its material (or
+    Clone Color) only to the inputs that have none."""
+    from .primitives import has_material
+    own = next((sl.material.name for sl in gen.material_slots if sl.material), "") if hasattr(gen, "material_slots") else ""
+    # one string: an ID property array holds only numbers (a mixed list raised TypeError and stopped every rebuild)
+    return "".join(str(int(has_material(o))) for o in kids) + "|" + own
 
 
 def _consume(ob):
-    if "b4d_consumed" in ob:
+    was = ob.get("b4d_consumed")
+    if was is not None:
+        if "eye" not in was:                              # used up before inputs were hidden (files from 1.0.2)
+            was["eye"] = int(_eye(ob))
+            _eye(ob, True)
         return
-    ob["b4d_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render)}
+    ob["b4d_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render), "eye": int(_eye(ob))}
     ob.display_type = "WIRE"
     ob.hide_render = True
+    _eye(ob, True)          # as in C4D, a generator's input is not drawn: its wire lay over the first clone
+
+
+def _eye(ob, hide=None):
+    """The object's hide in the viewport (the eye, per view layer). The generator still reads a hidden input, and a
+    variation does not keep this hide (it keeps hide_viewport), so switching never records it."""
+    layers = [vl for sc in bpy.data.scenes if ob.name in sc.objects for vl in sc.view_layers]
+    if hide is None:
+        try:
+            return any(ob.hide_get(view_layer=vl) for vl in layers)
+        except RuntimeError:
+            return False
+    for vl in layers:
+        try:
+            ob.hide_set(hide, view_layer=vl)
+        except RuntimeError:
+            pass
 
 
 def _release(ob):
@@ -315,15 +349,16 @@ def _release(ob):
     # Copy the values out before deleting the property: `was` points into it, and reading it after the delete
     # reads freed memory (it crashed Blender on Linux).
     try:
-        display, render = str(was.get("display", "TEXTURED")), bool(was.get("render", 0))
+        display, render, eye = str(was.get("display", "TEXTURED")), bool(was.get("render", 0)), bool(was.get("eye", 0))
     except (TypeError, AttributeError):
-        display, render = "TEXTURED", False
+        display, render, eye = "TEXTURED", False, False
     del ob["b4d_consumed"]
     try:
         ob.display_type = display
     except TypeError:
         ob.display_type = "TEXTURED"
     ob.hide_render = render
+    _eye(ob, eye)
 
 
 def sync_nodes(scene):
