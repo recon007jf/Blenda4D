@@ -261,7 +261,8 @@ def _tags_read(ob):
     for t in getattr(ob, "b4d_mat_tags", ()):
         st = {}
         for p in t.bl_rna.properties:
-            if p.is_readonly or p.identifier in SKIP or p.type not in ("BOOLEAN", "INT", "FLOAT", "ENUM"):
+            if p.is_readonly or p.identifier in SKIP or p.identifier.startswith("b4d_fill_") \
+                    or p.type not in ("BOOLEAN", "INT", "FLOAT", "ENUM"):
                 continue
             v = plain(getattr(t, p.identifier))
             if v is not MISSING:
@@ -610,7 +611,9 @@ def _links_item(p):
 def _simple(struct, prefix, out, level=0, own_only=False):
     for p in struct.bl_rna.properties:
         ident = p.identifier
-        if ident in SKIP or ident.startswith(("is_", "bl_")) or (own_only and not ident.startswith("b4d_")):
+        # b4d_fill_*: the Attribute Manager's slider stand-ins (sliders.py), on every item; each reads and writes some
+        # other real setting, so keeping one made switching write a stale number into that setting (a light set to 0)
+        if ident in SKIP or ident.startswith(("is_", "bl_", "b4d_fill_")) or (own_only and not ident.startswith("b4d_")):
             continue
         if p.type == "POINTER":
             try:
@@ -1168,6 +1171,22 @@ def _record(scene, v, idb, old, new, allc, b):
     return changed
 
 
+def _born(scene, v, idb, allc, b):
+    """An object made while a variation records belongs to that variation only: Default and every other variation
+    keep it switched off (its Enabled check), this one switches it on. A generator switched off shows its children as
+    they were, so a Cloner added to one version leaves the logo it holds plain in the others. Blenda's own helper
+    objects follow their owner and are left alone."""
+    if v is None or v.uid == DEFAULT or not isinstance(idb, bpy.types.Object) \
+            or idb.get("b4d_internal") or idb.get("b4d_owner"):
+        return False
+    key = make_key(idb, "b4d_enabled")
+    if key is None or category(key) not in scene.b4d_var_what or key in b:
+        return False
+    b[key] = False
+    allc[v.uid][key] = bool(getattr(idb, "b4d_enabled", True))
+    return True
+
+
 def sweep(scene=None):
     """Compare every watched item with its last look and record what changed. Blender reports no update for hidden
     objects or for some edits (a material slot, a switched-off object), so this runs shortly after any edit and
@@ -1190,6 +1209,8 @@ def sweep(scene=None):
             _snap[p] = now
             if old is not None:
                 changed |= _record(scene, v, idb, old, now, allc, b)
+            else:
+                changed |= _born(scene, v, idb, allc, b)
     if changed:
         _put_base(scene, b)
         _put(v, allc[v.uid])
@@ -1233,10 +1254,11 @@ def _on_update(scene, depsgraph):
         now = snapshot(idb)
         old = _snap.get(p)
         _snap[p] = now
-        if old is None:
-            continue
         if allc is None:
             allc, b = _all(scene), base(scene)
+        if old is None:
+            changed |= _born(scene, v, idb, allc, b)                 # made just now: this variation's own
+            continue
         changed |= _record(scene, v, idb, old, now, allc, b)
     _quiet[0] = True
     try:

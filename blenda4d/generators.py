@@ -847,6 +847,60 @@ PROPS = ("b4d_sub_type", "b4d_sub_view", "b4d_sub_render", "b4d_sub_pre", "b4d_s
          "b4d_rm_target", "b4d_rm_density", "b4d_rm_count", "b4d_rm_smooth")
 
 
+# --- settings typed in the Attribute Manager re-run the generator -------------------------------------------------------
+# Blender 5.x keeps a node modifier's inputs in mod.properties.inputs; a value changed there from a panel this add-on
+# draws does not tag the object, so the viewport kept the old result (a Cloner set to 30 copies still showed its first 3)
+# until something else re-ran it. This watches the selected generators' settings and re-runs one when they change.
+_seen_inputs = {}
+
+
+def _input_key(mod):
+    from .primitives import input_slot
+    out = []
+    for it in mod.node_group.interface.items_tree:
+        if it.item_type != "SOCKET" or it.in_out != "INPUT" or it.socket_type == "NodeSocketGeometry":
+            continue
+        try:
+            owner, attr = input_slot(mod, it.identifier)
+            v = getattr(owner, attr) if attr == "value" else mod.get(it.identifier)
+        except Exception:
+            continue
+        if hasattr(v, "__len__") and not isinstance(v, str):
+            v = tuple(round(x, 6) if isinstance(x, float) else x for x in v)
+        elif isinstance(v, float):
+            v = round(v, 6)
+        elif isinstance(v, bpy.types.ID):
+            v = v.name_full
+        out.append(v)
+    return tuple(out)
+
+
+def _watch_inputs():
+    try:
+        obs = list(bpy.context.selected_objects or ())
+        act = bpy.context.view_layer.objects.active
+    except (AttributeError, RuntimeError):
+        return 0.15
+    if act is not None and act not in obs:
+        obs.append(act)
+    for ob in obs:
+        for mod in ob.modifiers:
+            if mod.type != "NODES" or mod.node_group is None or not mod.node_group.name.startswith("Blenda "):
+                continue
+            k = (ob.as_pointer(), mod.name)
+            try:
+                now = _input_key(mod)
+            except ReferenceError:
+                continue
+            old = _seen_inputs.get(k)
+            _seen_inputs[k] = now
+            if old is not None and old != now:
+                ob.update_tag()
+    if len(_seen_inputs) > 512:
+        _seen_inputs.clear()
+    return 0.15
+
+
 def register():
     _props()
     for k in ORDER:
@@ -863,9 +917,13 @@ def register():
         kinds.menu_item("Create", LABELS[k], k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    if not bpy.app.background and not bpy.app.timers.is_registered(_watch_inputs):
+        bpy.app.timers.register(_watch_inputs, first_interval=0.5, persistent=True)
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_watch_inputs):
+        bpy.app.timers.unregister(_watch_inputs)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
     for n in PROPS:
