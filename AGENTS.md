@@ -71,8 +71,12 @@ grey haze in the Rendered viewport were on screen.
 - Look at a screenshot of every UI change before calling it done, and compare it with the approved look below.
   `bpy.ops.screen.screenshot` shows the frame before the latest change: call
   `bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=2)` first. Pop-up menus never appear in it.
-- Build the release zip with Blender's extension builder:
-  `Blender --command extension build --source-dir blenda4d --output-dir dist`, and test installing it into a fresh config.
+- Release ONLY with `tools/release.sh <version>`, from a clean main whose manifest has the new version and with the
+  notes in `dist/notes-<version>.md`. It builds the zip from the commit, tests installing it in fresh Blender 5.3 and
+  5.2, pushes main and the tag, makes the GitHub release, puts the zip on blenda4d.com's update list and deploys it,
+  then checks what people actually get. Never release by hand: Blenda's update check reads
+  https://blenda4d.com/extensions/index.json, not GitHub, so a release that skips the site reaches nobody (1.0.5 did,
+  Dec 10, 2026). `tools/release.sh <version> --check` checks a release at any time.
 
 ## The approved look
 
