@@ -276,7 +276,7 @@ def _tags_read(ob):
     for t in getattr(ob, "b4d_mat_tags", ()):
         st = {}
         for p in t.bl_rna.properties:
-            if p.is_readonly or p.identifier in SKIP or p.identifier in STAND_INS or p.identifier.startswith("b4d_fill_") \
+            if p.is_readonly or p.identifier in SKIP or p.identifier in STAND_INS or p.identifier.startswith(("b4d_fill_", "b4d_num_")) \
                     or p.type not in ("BOOLEAN", "INT", "FLOAT", "ENUM"):
                 continue
             v = plain(getattr(t, p.identifier))
@@ -647,9 +647,10 @@ def _links_item(p):
 def _simple(struct, prefix, out, level=0, own_only=False):
     for p in struct.bl_rna.properties:
         ident = p.identifier
-        # b4d_fill_*: the Attribute Manager's slider stand-ins (sliders.py), on every item; each reads and writes some
-        # other real setting, so keeping one made switching write a stale number into that setting (a light set to 0)
-        if ident in SKIP or ident in STAND_INS or ident.startswith(("is_", "bl_", "b4d_fill_")) \
+        # b4d_fill_* / b4d_num_*: the Attribute Manager's slider stand-ins (sliders_classic.py, sliders.py), on every
+        # item; each reads and writes some other real setting, so keeping one made switching write a stale number into
+        # that setting (a light set to 0)
+        if ident in SKIP or ident in STAND_INS or ident.startswith(("is_", "bl_", "b4d_fill_", "b4d_num_")) \
                 or (own_only and not ident.startswith("b4d_")):
             continue
         if p.type == "POINTER":
