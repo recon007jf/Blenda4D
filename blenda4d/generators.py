@@ -631,6 +631,17 @@ def _on_update(scene, depsgraph=None):
     sync(scene)
 
 
+@bpy.app.handlers.persistent
+def _on_load(*_args):
+    """A file opened: hide each generator's inputs at once. Waiting for the first depsgraph update left the input
+    of a file saved by 1.0.2 drawn as a wire for about two seconds (Joseph, Dec 10)."""
+    for sc in bpy.data.scenes:
+        try:
+            sync(sc)
+        except Exception as e:                      # never stop a file opening
+            print("Blenda: generators on load:", e)
+
+
 def _update(self, context):
     sync_all()
 
@@ -952,6 +963,8 @@ def register():
         kinds.menu_item("Create", LABELS[k], k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    if _on_load not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_on_load)
     if not bpy.app.background and not bpy.app.timers.is_registered(_watch_inputs):
         bpy.app.timers.register(_watch_inputs, first_interval=0.5, persistent=True)
 
@@ -961,6 +974,8 @@ def unregister():
         bpy.app.timers.unregister(_watch_inputs)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)
