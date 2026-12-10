@@ -85,7 +85,7 @@ and five visits after reopen.
 | 5 | Create a camera in A | PASS | |
 | 6 | Duplicate an object in A: the copy is A's only, the original stays on in Default | PASS | |
 | 7 | Make a Cloner in A around an existing object (Logo2): Logo2 stays plain and in place in Default and B | PASS | |
-| 8 | **Delete an object in A** | **FAIL** (design question) | Gone from Default, B and C |
+| 8 | **Delete an object in A** | **FAIL** (by design, as C4D: see below) | Gone from Default, B and C |
 | 9 | Cloner Mode (Linear → Radial) in the Attribute Manager | PASS | |
 | 10 | Cloner Count 3 → 7 | PASS | |
 | 11 | Cloner Position | PASS | |
@@ -129,7 +129,12 @@ a generator, and case 36, if it was selected with other objects.
 
 ## The failures
 
-### 24. Parenting under a generator leaks to every variation
+### 24. Parenting under a generator shows in every variation (by design, as C4D)
+
+  **By design, as C4D (decided Dec 9: follow Maxon's official docs).** Maxon's Take Manager help
+  (https://help.maxon.net/c4d/en-us/Content/html/54507.html) says the Main take holds "the element's relations to one
+  another (allocations, hierarchies, etc.)", takes "only vary properties of existing elements", and "all new elements
+  or models will always be placed in the Main take". A parent is a hierarchy, so it is the scene's own.
 
 - **Steps:**
   1. In Default, make a Cloner (ClonerD) and a cube, Box2, outside it.
@@ -150,7 +155,12 @@ a generator, and case 36, if it was selected with other objects.
     listed.
   - Restoring it also needs the world matrix kept, or the child jumps.
 
-### 29. Editing a render setting that a variation shares with Default leaks into Default
+### 29. Editing a render setting that a variation shares with Default changes it for Default too (by design, as C4D)
+
+  **By design, as C4D.** The same help page gives each take a render setting (its Render Settings column, or
+  Inherit From Parent). It says nothing of overriding values inside a render setting per take, so a render setting
+  is one item shared by every take that picks it. For a different resolution, a variation picks its own render
+  setting (case 26).
 
 - **Steps:**
   1. Default uses the render setting Final (160 px wide).
@@ -303,16 +313,19 @@ today.
 Not tested: `_tags_read()` (264) also puts the Material tag's `tiles_u`/`tiles_v` into an object's Materials value.
 Both are get/set stand-ins (`material_tag.py:396-398`).
 
-### 8. Deleting an object while a variation is active deletes it from every variation (design question)
+### 8. Deleting an object while a variation is active deletes it from every variation (by design, as C4D)
+
+  **By design, as C4D (decided Dec 9: follow Maxon's official docs).** Maxon's Take Manager help
+  (https://help.maxon.net/c4d/en-us/Content/html/54507.html) says the Main take holds "the element's relations to one
+  another (allocations, hierarchies, etc.)", takes "only vary properties of existing elements", and "all new elements
+  or models will always be placed in the Main take". Deleting changes which elements exist, which belongs to the Main take.
 
 - **Steps:** in A, delete the object DelMe. Switch to Default or B.
 - **Expected** (by this audit's definition of a leak): DelMe is still there in Default and B.
 - **Got:** it is gone from every variation, and its stored changes point at nothing.
 - **Cause:** Variations only keep settings of items that exist. `sweep()` and `_on_update()`
   (`variations.py:1201-1210, 1246-1259`) only look at items still in `bpy.data`, and nothing records a removal.
-- **Note:** C4D's Takes behave the same way (deleting removes the object from the document). The options are to keep
-  this, to warn when deleting with a non-Default variation active, or to turn Delete into "switch off in this
-  variation" while recording. Joseph decides.
+- **Decision:** kept as is, following Maxon's docs.
 
 ## Not covered
 
