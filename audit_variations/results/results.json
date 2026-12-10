@@ -1,0 +1,7382 @@
+{
+ "visits": [
+  {
+   "label": "A right after its edits",
+   "variation": "A",
+   "active": "A",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 777.0,
+     "got": 777.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ]
+  },
+  {
+   "label": "C right after its edits",
+   "variation": "C",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      3,
+      3,
+      3
+     ],
+     "got": [
+      3.0,
+      3.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 777.0,
+     "got": 777.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "got": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "C"
+  },
+  {
+   "label": "C as created (inherits A)",
+   "variation": "C",
+   "active": "C",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 777.0,
+     "got": 777.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ]
+  },
+  {
+   "label": "B as created (Default, nothing of A)",
+   "variation": "B",
+   "active": "B",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 160,
+     "got": 160,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ]
+  },
+  {
+   "label": "A edited after C was made",
+   "variation": "A",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "A"
+  },
+  {
+   "label": "1 Default",
+   "variation": "Default",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "Default"
+  },
+  {
+   "label": "2 A",
+   "variation": "A",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "A"
+  },
+  {
+   "label": "3 B",
+   "variation": "B",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0,
+      -3,
+      0
+     ],
+     "got": [
+      0.0,
+      -3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 500.0,
+     "got": 500.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "B"
+  },
+  {
+   "label": "4 A",
+   "variation": "A",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "A"
+  },
+  {
+   "label": "5 Default",
+   "variation": "Default",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "Default"
+  },
+  {
+   "label": "6 C",
+   "variation": "C",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      3,
+      3,
+      3
+     ],
+     "got": [
+      3.0,
+      3.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "got": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "C"
+  },
+  {
+   "label": "7 Default",
+   "variation": "Default",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "Default"
+  },
+  {
+   "label": "reopen (Default shown at save)",
+   "variation": "Default",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "Default"
+  },
+  {
+   "label": "reopen A",
+   "variation": "A",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "got": [
+      1.5,
+      1.5,
+      1.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "got": [
+      1.0,
+      0.2,
+      0.2
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "A"
+  },
+  {
+   "label": "reopen B",
+   "variation": "B",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0,
+      -3,
+      0
+     ],
+     "got": [
+      0.0,
+      -3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 500.0,
+     "got": 500.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "B"
+  },
+  {
+   "label": "reopen C",
+   "variation": "C",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      1,
+      2,
+      0
+     ],
+     "got": [
+      1.0,
+      2.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0,
+      0,
+      0.5
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      3,
+      3,
+      3
+     ],
+     "got": [
+      3.0,
+      3.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Green",
+     "got": "Green",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Fresh",
+     "got": "Fresh",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "got": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      -3,
+      -3,
+      4
+     ],
+     "got": [
+      -3.0,
+      -3.0,
+      4.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2,
+      2,
+      5
+     ],
+     "got": [
+      -2.0,
+      2.0,
+      5.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 888.0,
+     "got": 888.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "got": [
+      0.2,
+      0.2,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Radial",
+     "got": "Radial",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 7,
+     "got": 7,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      7.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "got": [
+      150.0,
+      150.0,
+      150.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 6,
+     "got": 6,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      false,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamB",
+     "got": "CamB",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Preview",
+     "got": "Preview",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 2,
+     "got": 2,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 120,
+     "got": 120,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "ON",
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    }
+   ],
+   "active": "C"
+  },
+  {
+   "label": "reopen Default",
+   "variation": "Default",
+   "rows": [
+    {
+     "key": "Logo.location",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.rotation",
+     "expected": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.scale",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Cube2.material",
+     "expected": "Red",
+     "got": "Red",
+     "ok": true
+    },
+    {
+     "key": "Green.base_color",
+     "expected": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Red.base_color",
+     "expected": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.location",
+     "expected": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "got": [
+      3.0,
+      0.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Fill.location",
+     "expected": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "got": [
+      -2.0,
+      1.0,
+      3.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Key.energy",
+     "expected": 100.0,
+     "got": 100.0,
+     "ok": true
+    },
+    {
+     "key": "Key.color",
+     "expected": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "got": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Mode",
+     "expected": "Linear",
+     "got": "Linear",
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Count",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Position",
+     "expected": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.Scale",
+     "expected": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "got": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "ClonerD.eval_verts",
+     "expected": 3,
+     "got": 3,
+     "ok": true
+    },
+    {
+     "key": "Box.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box3.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "Box2.parent",
+     "expected": "ClonerD",
+     "got": "ClonerD",
+     "ok": true
+    },
+    {
+     "key": "Box2.world_location",
+     "expected": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "got": [
+      -3.0,
+      3.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.world_location",
+     "expected": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "got": [
+      0.0,
+      4.0,
+      0.0
+     ],
+     "ok": true
+    },
+    {
+     "key": "Logo2.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "DelMe.exists",
+     "expected": false,
+     "got": false,
+     "ok": true
+    },
+    {
+     "key": "DupSrc.visibility",
+     "expected": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "got": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "ok": true
+    },
+    {
+     "key": "scene.camera",
+     "expected": "CamD",
+     "got": "CamD",
+     "ok": true
+    },
+    {
+     "key": "scene.render_setting",
+     "expected": "Final",
+     "got": "Final",
+     "ok": true
+    },
+    {
+     "key": "scene.frame_end",
+     "expected": 1,
+     "got": 1,
+     "ok": true
+    },
+    {
+     "key": "scene.resolution_x",
+     "expected": 140,
+     "got": 140,
+     "ok": true
+    },
+    {
+     "key": "NewPrim.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCloner.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewMoText.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewLight.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "NewCam.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      false,
+      false,
+      false
+     ],
+     "ok": true
+    },
+    {
+     "key": "DupSrc.001.visibility",
+     "expected": "OFF",
+     "got": [
+      false,
+      true,
+      true,
+      false
+     ],
+     "ok": true
+    }
+   ],
+   "active": "Default"
+  }
+ ],
+ "notes": [
+  "Cloner inputs: Mode, Clones, Reset Coordinates, Seed, Count, Offset, Linear Mode, Amount, Position, Scale, Rotation, Step Mode, Step Size, Step Rotation, Radial Count, Radius, Plane, Align, Start Angle, End Angle, Radial Offset, Offset Variation, Grid Count X, Grid Count Y, Grid Count Z, Grid Mode, Grid Size, Form, Fill, Form Object, Honeycomb Direction, Honeycomb Offset, Width Count, Height Count, Honeycomb Mode, Width, Height, Honeycomb Plane, Honeycomb Form, Honeycomb Spline, Object, Distribution, Object Count, Align Clone, Particle Size, Velocity Variation, Simulated, Clone Position, Clone Scale, Clone Rotation, Clone Color, Clone Weight, Phong Angle, Angle Limit",
+  "Duplicate made: DupSrc.001"
+ ],
+ "errors": [],
+ "rq": {
+  "app": {
+   "Default": {
+    "file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/Default_0001.png",
+    "res": [
+     140,
+     90
+    ],
+    "frames": [
+     1,
+     1
+    ],
+    "camera": "CamD"
+   },
+   "A": {
+    "file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/A_0001.png",
+    "res": [
+     120,
+     90
+    ],
+    "frames": [
+     1,
+     2
+    ],
+    "camera": "CamB"
+   },
+   "B": {
+    "file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_0001.png",
+    "res": [
+     140,
+     90
+    ],
+    "frames": [
+     1,
+     1
+    ],
+    "camera": "CamD"
+   },
+   "C": {
+    "file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_0001.png",
+    "res": [
+     120,
+     90
+    ],
+    "frames": [
+     1,
+     2
+    ],
+    "camera": "CamB"
+   }
+  },
+  "jobs_probe": [
+   {
+    "_name": "Default",
+    "variation": 0,
+    "variation_default": 0,
+    "camera_default": "CamD",
+    "rset_default": 0,
+    "frames": [
+     1
+    ],
+    "by_variation": {
+     "0": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     },
+     "1": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "3": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "2": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     }
+    },
+    "status": "queue",
+    "message": ""
+   },
+   {
+    "_name": "A",
+    "variation": 1,
+    "variation_default": 0,
+    "camera_default": "CamB",
+    "rset_default": 1,
+    "frames": [
+     1
+    ],
+    "by_variation": {
+     "0": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     },
+     "1": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "3": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "2": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     }
+    },
+    "status": "queue",
+    "message": ""
+   },
+   {
+    "_name": "C",
+    "variation": 3,
+    "variation_default": 0,
+    "camera_default": "CamB",
+    "rset_default": 1,
+    "frames": [
+     1
+    ],
+    "by_variation": {
+     "0": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     },
+     "1": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "3": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "2": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     }
+    },
+    "status": "queue",
+    "message": ""
+   },
+   {
+    "_name": "B",
+    "variation": 2,
+    "variation_default": 0,
+    "camera_default": "CamD",
+    "rset_default": 0,
+    "frames": [
+     1
+    ],
+    "by_variation": {
+     "0": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     },
+     "1": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "3": {
+      "camera_default": "CamB",
+      "rset_default": 1,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/C_",
+      "frames": [
+       1
+      ]
+     },
+     "2": {
+      "camera_default": "CamD",
+      "rset_default": 0,
+      "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/app/B_",
+      "frames": [
+       1
+      ]
+     }
+    },
+    "status": "queue",
+    "message": ""
+   }
+  ],
+  "jobs": [
+   {
+    "name": "Default",
+    "status": "finished",
+    "message": "",
+    "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/Default_",
+    "frames": [
+     1
+    ]
+   },
+   {
+    "name": "A",
+    "status": "finished",
+    "message": "",
+    "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/A_",
+    "frames": [
+     1
+    ]
+   },
+   {
+    "name": "C",
+    "status": "finished",
+    "message": "",
+    "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/C_",
+    "frames": [
+     1
+    ]
+   },
+   {
+    "name": "B",
+    "status": "finished",
+    "message": "",
+    "output": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/B_",
+    "frames": [
+     1
+    ]
+   }
+  ],
+  "compare": {
+   "Default": {
+    "rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/Default_0001.png",
+    "exists": true,
+    "size_app": [
+     140,
+     90
+    ],
+    "size_rq": [
+     140,
+     90
+    ],
+    "mean_diff": 0.0
+   },
+   "A": {
+    "rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/A_0001.png",
+    "exists": true,
+    "size_app": [
+     120,
+     90
+    ],
+    "size_rq": [
+     120,
+     90
+    ],
+    "mean_diff": 0.0
+   },
+   "C": {
+    "rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/C_0001.png",
+    "exists": true,
+    "size_app": [
+     120,
+     90
+    ],
+    "size_rq": [
+     120,
+     90
+    ],
+    "mean_diff": 0.0
+   },
+   "B": {
+    "rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/B_0001.png",
+    "exists": true,
+    "size_app": [
+     140,
+     90
+    ],
+    "size_rq": [
+     140,
+     90
+    ],
+    "mean_diff": 0.0
+   }
+  },
+  "rq_pairwise": {
+   "A-B": "size differs",
+   "A-C": 0.057,
+   "A-Default": "size differs",
+   "B-C": "size differs",
+   "B-Default": 0.0733,
+   "C-Default": "size differs"
+  }
+ },
+ "select": {
+  "before": {
+   "S1": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "S2": [
+    false,
+    true,
+    true,
+    false
+   ]
+  },
+  "A": {
+   "S1": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "S2": [
+    false,
+    true,
+    true,
+    false
+   ]
+  },
+  "Default": {
+   "S1": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "S2": [
+    false,
+    true,
+    true,
+    false
+   ]
+  }
+ },
+ "D0": {
+  "Logo.location": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "Logo.rotation": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "Logo.scale": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "Logo.material": "Red",
+  "Cube2.material": "Red",
+  "Green.base_color": [
+   0.0,
+   1.0,
+   0.0,
+   1.0
+  ],
+  "Red.base_color": [
+   1.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "Key.location": [
+   3.0,
+   0.0,
+   3.0
+  ],
+  "Fill.location": [
+   -2.0,
+   1.0,
+   3.0
+  ],
+  "Key.energy": 100.0,
+  "Key.color": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ClonerD.Mode": "Linear",
+  "ClonerD.Count": 3,
+  "ClonerD.Position": [
+   0.0,
+   50.0,
+   0.0
+  ],
+  "ClonerD.Scale": [
+   100.0,
+   100.0,
+   100.0
+  ],
+  "ClonerD.eval_verts": 3,
+  "Box.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "Box3.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "Box2.parent": "ClonerD",
+  "Box2.world_location": [
+   -3.0,
+   3.0,
+   0.0
+  ],
+  "Logo2.world_location": [
+   0.0,
+   4.0,
+   0.0
+  ],
+  "Logo2.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "DelMe.exists": false,
+  "DupSrc.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "scene.camera": "CamD",
+  "scene.render_setting": "Final",
+  "scene.frame_end": 1,
+  "scene.resolution_x": 140,
+  "NewPrim.visibility": "OFF",
+  "NewCloner.visibility": "OFF",
+  "NewMoText.visibility": "OFF",
+  "NewLight.visibility": "OFF",
+  "NewCam.visibility": "OFF",
+  "DupSrc.001.visibility": "OFF"
+ },
+ "A0": {
+  "Logo.location": [
+   1.0,
+   2.0,
+   0.0
+  ],
+  "Logo.rotation": [
+   0.0,
+   0.0,
+   0.5
+  ],
+  "Logo.scale": [
+   1.5,
+   1.5,
+   1.5
+  ],
+  "Logo.material": "Green",
+  "Cube2.material": "Fresh",
+  "Green.base_color": [
+   0.0,
+   0.0,
+   1.0,
+   1.0
+  ],
+  "Red.base_color": [
+   1.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "Key.location": [
+   -3.0,
+   -3.0,
+   4.0
+  ],
+  "Fill.location": [
+   -2.0,
+   2.0,
+   5.0
+  ],
+  "Key.energy": 777.0,
+  "Key.color": [
+   1.0,
+   0.2,
+   0.2
+  ],
+  "ClonerD.Mode": "Radial",
+  "ClonerD.Count": 7,
+  "ClonerD.Position": [
+   0.0,
+   0.0,
+   7.0
+  ],
+  "ClonerD.Scale": [
+   150.0,
+   150.0,
+   150.0
+  ],
+  "ClonerD.eval_verts": 6,
+  "Box.visibility": [
+   false,
+   true,
+   true,
+   false
+  ],
+  "Box3.visibility": [
+   true,
+   true,
+   false,
+   true
+  ],
+  "Box2.parent": "ClonerD",
+  "Box2.world_location": [
+   -3.0,
+   3.0,
+   0.0
+  ],
+  "Logo2.world_location": [
+   0.0,
+   4.0,
+   0.0
+  ],
+  "Logo2.visibility": [
+   true,
+   true,
+   false,
+   true
+  ],
+  "DelMe.exists": false,
+  "DupSrc.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "scene.camera": "CamB",
+  "scene.render_setting": "Preview",
+  "scene.frame_end": 2,
+  "scene.resolution_x": 120,
+  "NewPrim.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewCloner.visibility": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "NewMoText.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewLight.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewCam.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "DupSrc.001.visibility": [
+   true,
+   true,
+   true,
+   true
+  ]
+ },
+ "B_start": {
+  "Logo.location": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "Logo.rotation": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "Logo.scale": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "Logo.material": "Red",
+  "Cube2.material": "Red",
+  "Green.base_color": [
+   0.0,
+   1.0,
+   0.0,
+   1.0
+  ],
+  "Red.base_color": [
+   1.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "Key.location": [
+   3.0,
+   0.0,
+   3.0
+  ],
+  "Fill.location": [
+   -2.0,
+   1.0,
+   3.0
+  ],
+  "Key.energy": 100.0,
+  "Key.color": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ClonerD.Mode": "Linear",
+  "ClonerD.Count": 3,
+  "ClonerD.Position": [
+   0.0,
+   50.0,
+   0.0
+  ],
+  "ClonerD.Scale": [
+   100.0,
+   100.0,
+   100.0
+  ],
+  "ClonerD.eval_verts": 3,
+  "Box.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "Box3.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "Box2.parent": "ClonerD",
+  "Box2.world_location": [
+   -3.0,
+   3.0,
+   0.0
+  ],
+  "Logo2.world_location": [
+   0.0,
+   4.0,
+   0.0
+  ],
+  "Logo2.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "DelMe.exists": false,
+  "DupSrc.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "scene.camera": "CamD",
+  "scene.render_setting": "Final",
+  "scene.frame_end": 1,
+  "scene.resolution_x": 160,
+  "NewPrim.visibility": [
+   false,
+   true,
+   true,
+   false
+  ],
+  "NewCloner.visibility": [
+   false,
+   true,
+   true,
+   false
+  ],
+  "NewMoText.visibility": [
+   false,
+   true,
+   true,
+   false
+  ],
+  "NewLight.visibility": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "NewCam.visibility": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "DupSrc.001.visibility": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ "C_start": {
+  "Logo.location": [
+   1.0,
+   2.0,
+   0.0
+  ],
+  "Logo.rotation": [
+   0.0,
+   0.0,
+   0.5
+  ],
+  "Logo.scale": [
+   1.5,
+   1.5,
+   1.5
+  ],
+  "Logo.material": "Green",
+  "Cube2.material": "Fresh",
+  "Green.base_color": [
+   0.0,
+   0.0,
+   1.0,
+   1.0
+  ],
+  "Red.base_color": [
+   1.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "Key.location": [
+   -3.0,
+   -3.0,
+   4.0
+  ],
+  "Fill.location": [
+   -2.0,
+   2.0,
+   5.0
+  ],
+  "Key.energy": 777.0,
+  "Key.color": [
+   1.0,
+   0.2,
+   0.2
+  ],
+  "ClonerD.Mode": "Radial",
+  "ClonerD.Count": 7,
+  "ClonerD.Position": [
+   0.0,
+   0.0,
+   7.0
+  ],
+  "ClonerD.Scale": [
+   150.0,
+   150.0,
+   150.0
+  ],
+  "ClonerD.eval_verts": 6,
+  "Box.visibility": [
+   false,
+   true,
+   true,
+   false
+  ],
+  "Box3.visibility": [
+   true,
+   true,
+   false,
+   true
+  ],
+  "Box2.parent": "ClonerD",
+  "Box2.world_location": [
+   -3.0,
+   3.0,
+   0.0
+  ],
+  "Logo2.world_location": [
+   0.0,
+   4.0,
+   0.0
+  ],
+  "Logo2.visibility": [
+   true,
+   true,
+   false,
+   true
+  ],
+  "DelMe.exists": false,
+  "DupSrc.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "scene.camera": "CamB",
+  "scene.render_setting": "Preview",
+  "scene.frame_end": 2,
+  "scene.resolution_x": 120,
+  "NewPrim.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewCloner.visibility": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "NewMoText.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewLight.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "NewCam.visibility": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "DupSrc.001.visibility": [
+   true,
+   true,
+   true,
+   true
+  ]
+ }
+}

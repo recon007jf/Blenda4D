@@ -1,0 +1,150 @@
+[
+ {
+  "case": "1 scale with Transform not recorded",
+  "check": "changes A recorded for P",
+  "expected": [],
+  "got": [],
+  "ok": true
+ },
+ {
+  "case": "1 scale with Transform not recorded",
+  "check": "P.scale in Default",
+  "expected": [
+   1,
+   1,
+   3
+  ],
+  "got": [
+   1.0,
+   1.0,
+   3.0
+  ],
+  "ok": true
+ },
+ {
+  "case": "1 scale with Transform not recorded",
+  "check": "P.scale back in A",
+  "expected": [
+   1,
+   1,
+   3
+  ],
+  "got": [
+   1.0,
+   1.0,
+   3.0
+  ],
+  "ok": true
+ },
+ {
+  "case": "2 remove Scale from A",
+  "check": "changes A recorded for Q",
+  "expected": [
+   "scale"
+  ],
+  "got": [
+   "scale"
+  ],
+  "ok": true
+ },
+ {
+  "case": "2 remove Scale from A",
+  "check": "Q.scale in A right after removing",
+  "expected": [
+   1,
+   1,
+   1
+  ],
+  "got": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ok": true
+ },
+ {
+  "case": "2 remove Scale from A",
+  "check": "Q.scale in A after Default -> A",
+  "expected": [
+   1,
+   1,
+   1
+  ],
+  "got": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ok": true
+ },
+ {
+  "case": "3 remove Rotation from A",
+  "check": "changes A recorded for R",
+  "expected": [
+   "rotation_euler"
+  ],
+  "got": [
+   "rotation_euler"
+  ],
+  "ok": true
+ },
+ {
+  "case": "3 remove Rotation from A",
+  "check": "R.rotation in A after Default -> A",
+  "expected": [
+   0,
+   0,
+   0
+  ],
+  "got": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "ok": true
+ },
+ {
+  "case": "4 text size/align",
+  "check": "changes A recorded for the text's data",
+  "expected": [
+   "align_x",
+   "size"
+  ],
+  "got": [
+   "align_x",
+   "size"
+  ],
+  "ok": true
+ },
+ {
+  "case": "4 text size/align",
+  "check": "T size, align in A after removing",
+  "expected": [
+   1.0,
+   "LEFT"
+  ],
+  "got": [
+   1.0,
+   "LEFT"
+  ],
+  "ok": true
+ },
+ {
+  "case": "5 camera tint opacity",
+  "check": "changes A recorded for the camera's data",
+  "expected": [
+   "passepartout_alpha"
+  ],
+  "got": [
+   "passepartout_alpha"
+  ],
+  "ok": true
+ },
+ {
+  "case": "5 camera tint opacity",
+  "check": "opacity in A after removing",
+  "expected": 0.5,
+  "got": 0.5,
+  "ok": true
+ }
+]

@@ -111,6 +111,26 @@ def render_sets(scene):
     return rs, [r.name for r in rs.sets(scene)], scene.b4d_rs_loaded
 
 
+def inputs_follow(scene):
+    """A generator a variation switched on or off takes or gives back its inputs (hidden from renders while used),
+    as Blenda does after every change; this worker does not run Blenda's handlers, so it is asked once here."""
+    try:
+        g = importlib.import_module(f"{os.path.basename(HERE)}.generators")
+        keep = set()                             # the last step of generators.sync_nodes: its rebuild needs the UI
+        for gen in scene.objects:
+            k = gen.get("b4d_type")
+            if k in g.NODE_KINDS and g.gn.KINDS[k][3] and g.enabled(gen):
+                for o in g.inputs_of(gen):
+                    if o.type == "MESH":
+                        keep.add(o.name)
+                        g._consume(o)
+        for ob in scene.objects:
+            if "b4d_consumed" in ob and ob.name not in keep:
+                g._release(ob)
+    except Exception as ex:                      # an older Blenda, or the generators cannot run here: render as saved
+        print("Blenda 4D render queue: generator inputs not updated:", ex)
+
+
 def variation_list(scene):
     var = blenda("variations")
     if var is None or not hasattr(scene, "b4d_variations"):
@@ -199,10 +219,12 @@ def render():
                   f"{platform.system()} {platform.release()}, {platform.machine()}")
     log("System", f"{os.cpu_count()} threads, Python {platform.python_version()}")
     scene = bpy.context.scene
+    render_sets(scene)                            # registered first: a variation's own render setting is loaded by it
     var, variations, _v = variation_list(scene)
     uid = JOB.get("variation", -1)
     if var is not None and uid is not None and uid >= 0 and any(u == uid for u, _n in variations):
         var.activate(scene, uid)                  # a variation can bring its own camera and render setting
+        inputs_follow(scene)
     rs, names, active = render_sets(scene)
     index = JOB.get("rset", -1)
     if rs is not None and index is not None and 0 <= index < len(names) and index != scene.b4d_rs_loaded:
