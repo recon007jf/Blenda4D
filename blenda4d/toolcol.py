@@ -334,7 +334,8 @@ def _draw():
     boxes = _layout(context.window).get(area.as_pointer(), [])
     bg = _bg(area)
     strip._rect(0, 0, width, region.height, bg)
-    active = bars.active_tool(context)
+    from . import symmetry_draw
+    active = symmetry_draw.shown_tool(bars.active_tool(context))
     runs = []
     for b in boxes:                                       # touching cells share one rounded button
         if runs and abs(runs[-1][-1][1] - b[3]) < 0.5:
