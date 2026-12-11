@@ -144,7 +144,12 @@ def _extra(ob):
 
 # --- drivers ---------------------------------------------------------------------------------------------------------
 
+_SHARE = []          # while an effector's shared node group is built: its tree, its effector, its driven inputs
+
+
 def _driven(nodes, owner, path, expr="var"):
+    if _SHARE and nodes.id_data == _SHARE[-1]["tree"]:
+        return _share_port(owner, path, expr)
     n = nodes.new("ShaderNodeValue")
     d = n.outputs[0].driver_add("default_value").driver
     d.type = "SCRIPTED"
@@ -792,6 +797,60 @@ APPLY = {"fx_plain": _plain, "fx_random": _random, "fx_shader": _shader, "fx_ste
          "fx_spline": _spline, "fx_inherit": _inherit, "fx_sound": _sound}
 
 
+SHARED_KINDS = ("fx_plain", "fx_random", "fx_step", "fx_time")   # bodies that read their effector only through drivers
+SHARED_FROM = ("moclone_fx.py", "gen_caps.py", "primitives.py", "node_arrange.py")
+
+
+def _share_port(owner, path, expr):
+    """Inside a shared effector group, a driven value becomes a group input: each Cloner drives it on its group node."""
+    sh = _SHARE[-1]
+    if owner != sh["effector"]:
+        raise ValueError("a shared effector reads another object")
+    key = f"{path}|{expr}"
+    if key not in sh["ports"]:
+        sh["tree"].interface.new_socket(key, in_out="INPUT", socket_type="NodeSocketFloat")
+        sh["ports"].append(key)
+    return sh["gin"].outputs[2 + sh["ports"].index(key)]
+
+
+def _shared_body(nodes, links, geo, e, w, k):
+    """APPLY[k] as one node group for every effector of this kind in the file: each use is a group node whose inputs
+    are driven by that effector's settings, as the nodes inside were before (about 85 fewer nodes per effector)."""
+    from .node_arrange import _stamp, arrange_later, PARKED, SHARED_PORTS
+    name = f".B4D Fx {EFFECTORS[k][0]} {_stamp(SHARED_FROM)}"
+    inner = bpy.data.node_groups.get(name)
+    if inner is not None and (inner.get(PARKED) or inner.library is not None or SHARED_PORTS not in inner):
+        inner = None
+    if inner is None:
+        inner = bpy.data.node_groups.new(name, "GeometryNodeTree")
+        try:
+            inner.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+            inner.interface.new_socket("Weight", in_out="INPUT", socket_type="NodeSocketFloat")
+            inner.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+            gin = inner.nodes.new("NodeGroupInput"); gout = inner.nodes.new("NodeGroupOutput")
+            _SHARE.append({"tree": inner, "effector": e, "gin": gin, "ports": []})
+            try:
+                res = APPLY[k](inner.nodes, inner.links, gin.outputs[0], None, None, e, gin.outputs[1])
+            finally:
+                ports = _SHARE.pop()["ports"]
+            inner.links.new(res, gout.inputs[0])
+        except Exception:
+            bpy.data.node_groups.remove(inner)
+            raise
+        inner[SHARED_PORTS] = ports
+        arrange_later(inner)
+    node = nodes.new("GeometryNodeGroup"); node.node_tree = inner; node.label = e.name
+    links.new(geo, node.inputs[0])
+    if hasattr(w, "is_output"):
+        links.new(w, node.inputs[1])
+    else:
+        node.inputs[1].default_value = w
+    for n, key in enumerate(inner[SHARED_PORTS]):
+        path, _, expr = key.rpartition("|")
+        links.new(_driven(nodes, e, path, expr), node.inputs[2 + n])
+    return node.outputs[0]
+
+
 def apply_one(nodes, links, geo, gen, i, e, w, depth=0):
     """One effector. Its strength per clone is read once, where the clone is before it moves: the fields would
     otherwise be read again after the move, and a clone pushed out of a field would lose the rest of the effect."""
@@ -804,7 +863,13 @@ def apply_one(nodes, links, geo, gen, i, e, w, depth=0):
         return _group(nodes, links, geo, gen, i, e, w, depth)
     if k == "fx_reeffector":
         return _reeffector(nodes, links, geo, gen, i, e, w, depth)
-    geo = APPLY[k](nodes, links, geo, gen, i, e, w)
+    shared = None
+    if k in SHARED_KINDS:
+        try:
+            shared = _shared_body(nodes, links, geo, e, w, k)
+        except (ValueError, TypeError, AttributeError, KeyError):
+            shared = None
+    geo = shared if shared is not None else APPLY[k](nodes, links, geo, gen, i, e, w)
     for step in AFTER:
         geo = step(nodes, links, geo, e, w)
     return geo
