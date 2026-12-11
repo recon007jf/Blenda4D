@@ -88,8 +88,8 @@ def build(h, scene):
     b.put(dent.inputs["Offset"], b.vmath("SCALE", b.new("GeometryNodeInputNormal").outputs["Normal"],
                                          scale=b.math("MULTIPLY", si.outputs[0], b.driven(h, "b4d_hm_depth", "-var * 0.01"))))
     b.l.new(dent.outputs[0], go.inputs[0])
-    from .particles_nodes import _arrange
-    _arrange(tree)
+    from .node_arrange import arrange_later
+    arrange_later(tree, "grid")                       # laid out when a Node Editor shows it, or before saving
     return tree
 
 

@@ -501,9 +501,22 @@ def _merged_color(m):
     nt.links.new(mx.outputs[2], bsdf.inputs["Base Color"])
 
 
+SHARED_FROM = ("moclone_nodes.py", "gen_caps.py", "primitives.py", "node_arrange.py")
+
+
+def shared_points(nodes, links, o, label="Cloner Points"):
+    """clone_points as one node group shared by every Cloner and Matrix in the file: it reads only their settings, so
+    each one needs just a group node (about 400 fewer nodes to make in Python for each, on every rebuild)."""
+    from .node_arrange import shared
+    try:
+        return shared(nodes.id_data, label, o, clone_points, SHARED_FROM)
+    except (ValueError, KeyError):
+        return clone_points(nodes, links, o)
+
+
 def build_cloner(nodes, links, o, kids, effect=None):
     """kids: [(child object, geometry in the Cloner's space)]. effect(geo) -> geo applies the effectors."""
-    geo = clone_points(nodes, links, o)
+    geo = shared_points(nodes, links, o)
     if effect is not None:
         geo = effect(nodes, links, geo)
     for step in POINT_STEPS:
@@ -557,7 +570,7 @@ def build_matrix(nodes, links, o, kids, effect=None):
     """The Matrix: the clone points, drawn as small cubes in the viewport (and in renders only with Show in Render)."""
     o = dict(o)
     o.setdefault("Clones", 0)
-    geo = clone_points(nodes, links, o)
+    geo = shared_points(nodes, links, o, "Matrix Points")
     if effect is not None:
         geo = effect(nodes, links, geo)
     cube = nodes.new("GeometryNodeMeshCube")

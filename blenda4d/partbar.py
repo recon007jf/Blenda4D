@@ -108,7 +108,7 @@ def _picture(kind):
         return style.pic_path(icon_map.KIND.get(kind))
     icon = particles.ICONS.get(kind)
     p = os.path.join(icons.DIR, f"{icon.lower()}__particles.png") if icon else None
-    return p if p and os.path.exists(p) else None
+    return p if p and style.file_exists(p) else None
 
 
 def _back(area):

@@ -80,6 +80,14 @@ def _mesh_only(key):
 
 
 def add(context, ob, key):
+    try:
+        return _add(context, ob, key)
+    finally:
+        from . import managers
+        managers.tags_changed()
+
+
+def _add(context, ob, key):
     if key in HOOKS:
         return HOOKS[key][1](context, ob, key)
     if _mesh_only(key) and ob.type != "MESH":
@@ -125,6 +133,14 @@ def add(context, ob, key):
 
 
 def remove(context, ob, key):
+    try:
+        return _remove(context, ob, key)
+    finally:
+        from . import managers
+        managers.tags_changed()
+
+
+def _remove(context, ob, key):
     if key in HOOKS:
         return HOOKS[key][2](context, ob, key)
     if key in CON:

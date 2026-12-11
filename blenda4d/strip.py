@@ -17,7 +17,7 @@ import bpy
 import gpu
 from gpu_extras.batch import batch_for_shader
 
-from . import bars, icons, roles, switch
+from . import bars, icons, roles, style, switch
 
 CELL = 48              # px at UI scale 1: as big as the tools column's buttons
 SIDE = 4               # px between the strip's edge and the cells (Blender's own buttons sit 10 px in)
@@ -98,7 +98,7 @@ def _round_rect(x0, y0, x1, y1, r, color):
 def _texture(path):
     """A picture icon as a GPU texture (loaded once, pixels kept, the image removed from the file)."""
     tex = _tex.get(path)
-    if tex is None and os.path.exists(path):
+    if tex is None and style.file_exists(path):
         import numpy as np
         img = bpy.data.images.load(path, check_existing=False)
         w, h = img.size
@@ -126,7 +126,7 @@ def _sized_texture(path, px):
     GPU's own sampling of a 128 px picture drawn at 20 px skips pixels and looks jagged."""
     key = (path, px)
     tex = _tex.get(key)
-    if tex is None and os.path.exists(path):
+    if tex is None and style.file_exists(path):
         import numpy as np
         img = bpy.data.images.load(path, check_existing=False)
         w, h = img.size
@@ -168,7 +168,7 @@ def _icon(path, x, y, size, alpha=1.0):
 # --- the column ----------------------------------------------------------------------------------------------------
 def _icon_path(name, icon, members):
     p = os.path.join(icons.DIR, f"{icon.lower()}__{name}.png")
-    if os.path.exists(p):
+    if style.file_exists(p):
         return p
     first = members[0][1]                                 # a member without its own picture: the group's first one
     return os.path.join(icons.DIR, f"{first.lower()}__{name}.png")

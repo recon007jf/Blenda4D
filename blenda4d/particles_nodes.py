@@ -2046,7 +2046,8 @@ def _show(b, group_ob, tree, go, sim_geo, sim_out, clu=None):
         b.l.new(final, fj.inputs[0])
         final = fj.outputs[0]
     b.l.new(final, go.inputs[0])
-    _arrange(tree)
+    from .node_arrange import arrange_later
+    arrange_later(tree, "grid")                       # laid out when a Node Editor shows it, or before saving
     return tree
 
 
@@ -2181,7 +2182,3 @@ def smoke(b, group_ob, pts, shown):
     return sw.outputs[0]
 
 
-def _arrange(tree):
-    """Spread the nodes left to right in the order they were made, so the tree can be read if opened."""
-    for i, node in enumerate(tree.nodes):
-        node.location = ((i // 12) * 220.0, -(i % 12) * 160.0)

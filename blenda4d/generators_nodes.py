@@ -706,7 +706,7 @@ def make_group(name, kind, kids, owner):
     nodes, links = tree.nodes, tree.links
     gin = nodes.new("NodeGroupInput"); gout = nodes.new("NodeGroupOutput")
     o = dict((sock.name, sock) for sock in gin.outputs)
-    from .node_arrange import stage, arrange
+    from .node_arrange import stage, arrange_later
     _settings = stage(tree, "Settings"); _settings.__enter__()
     for sname, items in menus.items():
         ms = nodes.new("GeometryNodeMenuSwitch"); ms.data_type = "INT"; ms.enum_items.clear()
@@ -752,7 +752,7 @@ def make_group(name, kind, kids, owner):
         out = rm.outputs[0]
     _hard.__exit__(None, None, None)
     links.new(out, gout.inputs["Geometry"])
-    arrange(tree)                                                # readable in the node editor, not a pile
+    arrange_later(tree)                                          # readable in the node editor, tidied when shown or saved
     return tree
 
 

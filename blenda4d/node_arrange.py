@@ -418,6 +418,85 @@ class BLENDA4D_OT_node_arrange(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# --- tidying later -------------------------------------------------------------------------------------------------
+# Tidying a big tree takes far longer than building it (a Cloner: 0.65 s of 1.05 s on an M5 Max, two to four seconds
+# on some PCs), and every change to a Cloner's children rebuilds its tree. Nobody sees the layout until a Node Editor
+# shows the tree, so a rebuilt tree is only marked, and tidied the moment a Node Editor shows it, or before the file
+# is saved (so it opens tidy in plain Blender too).
+LATER = "b4d_arrange_later"
+_draw_handle = []
+
+
+def arrange_later(tree, how="arrange"):
+    """how: "arrange" (the full layout) or "grid" (nodes in rows of 12 in the order made: the particle world)."""
+    if tree is not None:
+        tree[LATER] = how
+
+
+def arrange_pending(trees=None):
+    """Tidy the marked trees (all of them, or those given). Returns how many were tidied."""
+    done = 0
+    for t in list(trees if trees is not None else bpy.data.node_groups):
+        try:
+            if t is None or not t.get(LATER):
+                continue
+            if t.get(PARKED):                             # an old tree waiting to be freed: never shown again
+                del t[LATER]
+                continue
+            how = t[LATER]
+            del t[LATER]
+            if how == "grid":
+                grid(t)
+            else:
+                arrange(t, scale=bpy.context.preferences.system.ui_scale)    # drawn nodes report scaled sizes
+            done += 1
+        except ReferenceError:                            # freed in the meantime
+            continue
+    return done
+
+
+def grid(tree):
+    """Spread the nodes left to right in the order they were made, so the tree can be read if opened."""
+    for i, node in enumerate(tree.nodes):
+        node.location = ((i // 12) * 220.0, -(i % 12) * 160.0)
+
+
+_shown = []                                               # trees a Node Editor drew, tidied right after the draw
+
+
+def _tidy_shown():
+    trees, _shown[:] = list(_shown), []
+    try:
+        if arrange_pending(trees):
+            for w in bpy.context.window_manager.windows:
+                for a in w.screen.areas:
+                    if a.type == "NODE_EDITOR":
+                        a.tag_redraw()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    return None
+
+
+def _node_editor_drawn():
+    """A draw may not change data: a marked tree on screen is tidied by a timer right after it."""
+    sp = bpy.context.space_data
+    path = getattr(sp, "path", None)
+    if not path:
+        return
+    for p in path:
+        t = p.node_tree
+        if t is not None and t.get(LATER) and t not in _shown:
+            _shown.append(t)
+    if _shown and not bpy.app.timers.is_registered(_tidy_shown):
+        bpy.app.timers.register(_tidy_shown, first_interval=0.0)
+
+
+@bpy.app.handlers.persistent
+def _before_save(*_):
+    arrange_pending()
+
+
 def _header(self, context):
     if context.space_data is not None and context.space_data.edit_tree is not None:
         self.layout.operator(BLENDA4D_OT_node_arrange.bl_idname, text="Auto Arrange", icon="NODETREE")
@@ -426,12 +505,21 @@ def _header(self, context):
 def register():
     bpy.utils.register_class(BLENDA4D_OT_node_arrange)
     bpy.types.NODE_HT_header.append(_header)
+    _draw_handle.append(bpy.types.SpaceNodeEditor.draw_handler_add(_node_editor_drawn, (), "WINDOW", "POST_PIXEL"))
+    if _before_save not in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.append(_before_save)
 
 
 def unregister():
     if bpy.app.timers.is_registered(_free_parked):
         bpy.app.timers.unregister(_free_parked)
     bpy.types.NODE_HT_header.remove(_header)
+    while _draw_handle:
+        bpy.types.SpaceNodeEditor.draw_handler_remove(_draw_handle.pop(), "WINDOW")
+    if _before_save in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.remove(_before_save)
+    if bpy.app.timers.is_registered(_tidy_shown):
+        bpy.app.timers.unregister(_tidy_shown)
     bpy.utils.unregister_class(BLENDA4D_OT_node_arrange)
 
 
@@ -499,7 +587,7 @@ def subgroup(tree, label, fn):
         inner.interface.new_socket(s.name or f"Result {k + 1}", in_out="OUTPUT",
                                    socket_type=_SOCKET_TYPE.get(s.type, "NodeSocketFloat"))
         inner.links.new(s, gout.inputs[len([1 for j in range(k) if j not in keep])])
-    arrange(inner)
+    arrange_later(inner)                                  # tidied when shown or saved (arrange_later)
     node = tree.nodes.new("GeometryNodeGroup" if tree.bl_idname == "GeometryNodeTree" else "ShaderNodeGroup")
     node.node_tree = inner
     node.label = label
@@ -513,6 +601,60 @@ def subgroup(tree, label, fn):
             back.append(node.outputs[o])
             o += 1
     return tuple(back) if many else back[0]
+
+
+SHARED_PORTS = "b4d_ports"
+_stamps = {}
+
+
+def _stamp(files):
+    """A short fingerprint of the source files a shared group is built from: a Blenda that builds it differently
+    makes a new group (old files keep theirs)."""
+    key = tuple(files)
+    if key not in _stamps:
+        import hashlib, os
+        h = hashlib.sha1()
+        for f in files:
+            with open(os.path.join(os.path.dirname(__file__), f), "rb") as fh:
+                h.update(fh.read())
+        _stamps[key] = h.hexdigest()[:8]
+    return _stamps[key]
+
+
+def shared(tree, label, o, fn, files):
+    """Like subgroup, but one node group for every tree that builds the same stage: built the first time, then only
+    a group node and its wires. fn(nodes, links, o) must read the tree only through the sockets in `o` (by name)
+    and return one socket. files: the source files fn's result depends on (their fingerprint is in the name)."""
+    name = f".B4D {label} {_stamp(files)}"
+    inner = bpy.data.node_groups.get(name)
+    if inner is not None and (inner.get(PARKED) or inner.library is not None or SHARED_PORTS not in inner):
+        inner = None
+    if inner is None:
+        inner = bpy.data.node_groups.new(name, tree.bl_idname)
+        by_ptr = {sock.as_pointer(): key for key, sock in o.items() if hasattr(sock, "is_output")}
+        links = _PortLinks(inner)
+        inner.nodes.new("NodeGroupOutput")
+        res = fn(inner.nodes, links, o)
+        gout = next(n for n in inner.nodes if n.bl_idname == "NodeGroupOutput")
+        inner.interface.new_socket(res.name or "Result", in_out="OUTPUT", socket_type=_SOCKET_TYPE.get(res.type, "NodeSocketFloat"))
+        inner.links.new(res, gout.inputs[0])
+        ports = []
+        for sock, _i in links.ports:
+            key = by_ptr.get(sock.as_pointer())
+            if key is None:                                # a wire from outside the settings: cannot be shared
+                bpy.data.node_groups.remove(inner)
+                raise ValueError(f"shared stage {label} reads a socket that is not one of its settings")
+            ports.append(key)
+        for item, key in zip([i for i in inner.interface.items_tree if i.item_type == "SOCKET" and i.in_out == "INPUT"], ports):
+            item.name = key                                # named after the setting, so later trees wire by name
+        inner[SHARED_PORTS] = ports
+        arrange_later(inner)
+    node = tree.nodes.new("GeometryNodeGroup")
+    node.node_tree = inner
+    node.label = label
+    for i, key in enumerate(inner[SHARED_PORTS]):
+        tree.links.new(o[key], node.inputs[i])
+    return node.outputs[0]
 
 
 def drop_parts(tree_name):
@@ -535,6 +677,8 @@ def park(g):
         if key in g:
             del g[key]
     g[PARKED] = True
+    if LATER in g:
+        del g[LATER]
     g.name = ".b4d old " + g.name                         # a dot: Blender's lists leave it out
     if not bpy.app.timers.is_registered(_free_parked):
         bpy.app.timers.register(_free_parked, first_interval=1.0)

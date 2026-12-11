@@ -167,12 +167,24 @@ def pic(name):
     return p.icon_id if p is not None else None
 
 
+_exists = {}                 # path -> is the file there (the add-on's own pictures stay put while Blender runs)
+
+
+def file_exists(path):
+    """os.path.exists, remembered. Toolbars ask for their pictures on every redraw, and on Windows each check of the
+    disk costs far more than on a Mac."""
+    there = _exists.get(path)
+    if there is None:
+        there = _exists[path] = os.path.exists(path)
+    return there
+
+
 def pic_path(name):
     """The file of picture `name` from the Modern icon set, for icons drawn on the GPU, or None. None in Classic."""
     if not _modern[0] or not name:
         return None
     path = os.path.join(SET, name.lower() + ".png")
-    return path if os.path.exists(path) else None
+    return path if file_exists(path) else None
 
 
 def pic_kw(name, **fallback):

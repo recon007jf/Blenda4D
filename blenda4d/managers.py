@@ -409,7 +409,17 @@ def visible_rows(context):
     return out
 
 
+_apart = []          # while the Object Manager draws: {screen pointer: head apart}, asked once per draw, not per row
+
+
 def head_apart(screen):
+    memo = _apart[-1] if _apart else None
+    if memo is not None:
+        key = screen.as_pointer()
+        got = memo.get(key)
+        if got is None:
+            got = memo[key] = any(roles.role(a) == "OM_HEAD" for a in screen.areas)
+        return got
     return any(roles.role(a) == "OM_HEAD" for a in screen.areas)
 
 
@@ -1108,8 +1118,41 @@ class BLENDA4D_OT_om_rename(bpy.types.Operator):
         return {"RUNNING_MODAL"}                       # keys typed into the name do nothing else
 
 
+_tag_cache = {}                  # object pointer -> its tags; the rows ask about 19 times per object per redraw
+_tag_time = [0.0]
+
+
+def tags_changed(*_args):
+    """Forget the remembered tags: something other than an object's place changed."""
+    _tag_cache.clear()
+
+
+@bpy.app.handlers.persistent
+def _tags_after_update(scene, depsgraph):
+    for u in depsgraph.updates:                  # moving objects keeps the tags; any other change forgets them
+        if not (isinstance(u.id, bpy.types.Object) and u.is_updated_transform
+                and not u.is_updated_geometry and not u.is_updated_shading):
+            _tag_cache.clear()
+            return
+
+
 def _tags(ob):
-    """The icons after an object's row: one per material, plus smoothing and modifiers."""
+    """The icons after an object's row: one per material, plus smoothing and modifiers (remembered between redraws)."""
+    now = time.monotonic()
+    if now - _tag_time[0] > 1.0:                  # a change made without telling Blender shows within a second
+        _tag_cache.clear()
+        _tag_time[0] = now
+    try:
+        key = ob.as_pointer()
+    except ReferenceError:
+        return []
+    got = _tag_cache.get(key)
+    if got is None:
+        got = _tag_cache[key] = _tags_now(ob)
+    return got
+
+
+def _tags_now(ob):
     out = []
     for i, slot in enumerate(getattr(ob, "material_slots", [])):
         if slot.material:
@@ -1290,6 +1333,17 @@ def divider_x(context, region, rows=None):
     """Where the Object Manager's column divider sits, in region pixels: the dots, check and tags start right after
     it (C4D). Dragged by the user (b4d_om_divider, in row units, so it keeps its place at any Size), or just past the
     longest name until then."""
+    memo = _apart[-1] if _apart else None              # while drawing: worked out once, not per row and cell
+    if memo is not None:
+        key = ("divider", region.as_pointer(), None if rows is None else len(rows))
+        got = memo.get(key)
+        if got is None:
+            got = memo[key] = _divider_x(context, region, rows)
+        return got
+    return _divider_x(context, region, rows)
+
+
+def _divider_x(context, region, rows=None):
     import blf
     rows = visible_rows(context) if rows is None else rows
     u = _unit(region)
@@ -2526,6 +2580,10 @@ def register():
     _add_keymap()
     if _switch_refresh not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_switch_refresh)
+    for hs, fn in ((bpy.app.handlers.depsgraph_update_post, _tags_after_update), (bpy.app.handlers.undo_post, tags_changed),
+                   (bpy.app.handlers.redo_post, tags_changed), (bpy.app.handlers.load_post, tags_changed)):
+        if fn not in hs:
+            hs.append(fn)
     from . import multiedit, fontpick
     multiedit.register()
     fontpick.register()
@@ -2537,6 +2595,14 @@ _draw = []
 
 
 def _draw_rows():
+    _apart.append({})                          # the layout cannot change while one area draws
+    try:
+        return _draw_rows_now()
+    finally:
+        _apart.pop()
+
+
+def _draw_rows_now():
     """Row highlights in the Object Manager (selected, active, drop target), like Blender's own lists."""
     context = bpy.context
     if roles.role(context.area) != "OBJECTS":
@@ -3036,6 +3102,11 @@ def _add_keymap():
 def unregister():
     if _switch_refresh in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_switch_refresh)
+    for hs, fn in ((bpy.app.handlers.depsgraph_update_post, _tags_after_update), (bpy.app.handlers.undo_post, tags_changed),
+                   (bpy.app.handlers.redo_post, tags_changed), (bpy.app.handlers.load_post, tags_changed)):
+        if fn in hs:
+            hs.remove(fn)
+    _tag_cache.clear()
     from . import multiedit, fontpick, inline_edit
     multiedit.unregister()
     fontpick.unregister()
