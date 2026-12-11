@@ -21,9 +21,11 @@ def _cloners():
 
 
 def _live(self, context):
-    """A changed value reaches the clones now (the drivers read it on the next update)."""
+    """A changed value reaches the clones now (the drivers read it on the next update): the Cloners that use it."""
+    owner = getattr(self, "id_data", None)
     for g in _cloners():
-        g.update_tag()
+        if owner is None or not isinstance(owner, bpy.types.Object) or _reaches(g, owner):
+            g.update_tag()
     from . import deformers, moclone_deform
     for o in bpy.data.objects:                         # and the objects effectors deform
         if deformers.kind_of(o) == moclone_deform.FX_KIND:
@@ -31,10 +33,30 @@ def _live(self, context):
                 t.update_tag()
 
 
+def _reaches(gen, ob):
+    """Whether ob is gen or sits in its effector lists, nested lists or their fields: a change to ob can reshape gen."""
+    seen, todo = set(), [gen]
+    while todo:
+        o = todo.pop()
+        if o is None or o.name in seen:
+            continue
+        if o == ob:
+            return True
+        seen.add(o.name)
+        for lst in fx.LISTS + ("b4d_field_list",):
+            todo += [e.obj for e in getattr(o, lst, ())]
+        for tag in getattr(o, "b4d_ftags", ()):                 # fields in the Cloner's field tags
+            todo += [f.obj for f in getattr(tag, "fields", ())]
+    return False
+
+
 def _restructure(self, context):
-    """A changed list or linked object changes the Cloner's nodes: the generators' sync rebuilds them."""
+    """A changed list or linked object changes the Cloner's nodes: the generators' sync rebuilds them. Only the
+    Cloners that use the changed object are marked (each rebuild costs time, so a scene of many Cloners stays quick)."""
+    owner = getattr(self, "id_data", None)
     for g in _cloners():
-        g["b4d_fx_sig"] = []
+        if owner is None or not isinstance(owner, bpy.types.Object) or _reaches(g, owner):
+            g["b4d_fx_sig"] = []
     from . import generators
     generators.sync_all()
 

@@ -422,8 +422,7 @@ def _shader(nodes, links, geo, gen, i, e, w):
     noise = nodes.new("ShaderNodeTexNoise")
     links.new(gc.vmath(nodes, links, "SCALE", uv, scale=_driven(nodes, e, "b4d_fx_noise_scale", "var*0.05")), noise.inputs["Vector"])
     img = nodes.new("GeometryNodeImageTexture")
-    if e.b4d_fx_image is not None:
-        img.inputs["Image"].default_value = e.b4d_fx_image
+    _ref(nodes, links, img.inputs["Image"], e, "b4d_fx_image")
     links.new(uv, img.inputs["Vector"])
     src = _math(nodes, "GREATER_THAN", _driven(nodes, e, "b4d_fx_shader_source"), 0.5, links)
     col = gc.switch(nodes, links, "RGBA", src, noise.outputs["Color"], img.outputs["Color"])
@@ -458,8 +457,7 @@ def _time(nodes, links, geo, gen, i, e, w):
 
 def _target(nodes, links, geo, gen, i, e, w):
     info = nodes.new("GeometryNodeObjectInfo"); info.transform_space = "RELATIVE"
-    if e.b4d_fx_target is not None:
-        info.inputs["Object"].default_value = e.b4d_fx_target
+    _ref(nodes, links, info.inputs["Object"], e, "b4d_fx_target")
     cam = nodes.new("GeometryNodeInputActiveCamera")
     ci = nodes.new("GeometryNodeObjectInfo"); ci.transform_space = "RELATIVE"; links.new(cam.outputs[0], ci.inputs["Object"])
     where = gc.switch(nodes, links, "VECTOR", _math(nodes, "GREATER_THAN", _driven(nodes, e, "b4d_fx_target_mode"), 0.5, links),
@@ -564,11 +562,12 @@ def _formula(nodes, links, geo, gen, i, e, w):
 def _volume(nodes, links, geo, gen, i, e, w):
     """Works only on the clones inside the Volume Object: a ray from the clone leaves through the inside of a face."""
     vol = e.b4d_fx_volume
-    if vol is None or vol.type not in ("MESH", "CURVE", "SURFACE", "META", "FONT"):
+    shared = bool(_SHARE) and nodes.id_data == _SHARE[-1]["tree"]     # no object or no surface: no hits, same as 0
+    if not shared and (vol is None or vol.type not in ("MESH", "CURVE", "SURFACE", "META", "FONT")):
         inside = 0.0
     else:
         info = nodes.new("GeometryNodeObjectInfo"); info.transform_space = "RELATIVE"
-        info.inputs["Object"].default_value = vol
+        _ref(nodes, links, info.inputs["Object"], e, "b4d_fx_volume")
         real = nodes.new("GeometryNodeRealizeInstances"); links.new(info.outputs["Geometry"], real.inputs["Geometry"])
         votes = 0.0
         for d in ((0.0, 0.0, 1.0), (0.577, 0.577, -0.577), (-0.707, 0.0, -0.707)):     # three rays outvote a seam
@@ -797,8 +796,26 @@ APPLY = {"fx_plain": _plain, "fx_random": _random, "fx_shader": _shader, "fx_ste
          "fx_spline": _spline, "fx_inherit": _inherit, "fx_sound": _sound}
 
 
-SHARED_KINDS = ("fx_plain", "fx_random", "fx_step", "fx_time")   # bodies that read their effector only through drivers
+SHARED_KINDS = ("fx_plain", "fx_random", "fx_step", "fx_time", "fx_shader", "fx_target", "fx_delay", "fx_volume",
+                "fx_pushapart")   # bodies whose nodes do not depend on settings: read only through drivers and _ref
 SHARED_FROM = ("moclone_fx.py", "gen_caps.py", "primitives.py", "node_arrange.py")
+
+
+def _ref(nodes, links, socket, e, attr):
+    """Point socket at the effector's object or image (attr). Inside a shared group it becomes a group input that each
+    Cloner sets on its group node, so one group serves effectors aimed at different objects."""
+    if _SHARE and nodes.id_data == _SHARE[-1]["tree"]:
+        sh = _SHARE[-1]
+        key = "@" + attr
+        if key not in sh["ports"]:
+            kind = "NodeSocketImage" if socket.type == "IMAGE" else "NodeSocketObject"
+            sh["tree"].interface.new_socket(key, in_out="INPUT", socket_type=kind)
+            sh["ports"].append(key)
+        links.new(sh["gin"].outputs[2 + sh["ports"].index(key)], socket)
+        return
+    value = getattr(e, attr)
+    if value is not None:
+        socket.default_value = value
 
 
 def _share_port(owner, path, expr):
@@ -846,6 +863,9 @@ def _shared_body(nodes, links, geo, e, w, k):
     else:
         node.inputs[1].default_value = w
     for n, key in enumerate(inner[SHARED_PORTS]):
+        if key.startswith("@"):
+            node.inputs[2 + n].default_value = getattr(e, key[1:])
+            continue
         path, _, expr = key.rpartition("|")
         links.new(_driven(nodes, e, path, expr), node.inputs[2 + n])
     return node.outputs[0]

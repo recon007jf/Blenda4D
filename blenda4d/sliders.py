@@ -182,7 +182,8 @@ def _icon(cell):
 def _find(px, s_min=0.6):
     """{code: [(x0, y_low, y_high, scale, strength)]} of the coded pictures in the region's pixels (rows from the bottom): where
     each is, and which of its rows are in view. A greyed row's pictures are drawn faded into the page; how much is
-    read from the magenta band against the page just left of the picture."""
+    read from the magenta band against the page just left of the picture.
+    Every candidate row is read at once (numpy), not one by one: this runs on every redraw of the page."""
     import numpy as np
     q = px[..., :3].astype(np.int16)
     r, g, b = q[..., 0], q[..., 1], q[..., 2]
@@ -190,44 +191,42 @@ def _find(px, s_min=0.6):
     h, w = mag.shape
     start = mag.copy()
     start[:, 1:] &= ~mag[:, :-1]                    # magenta with no magenta just left of it
+    last = mag.copy()
+    last[:, :-1] &= ~mag[:, 1:]                     # magenta with no magenta just right of it
     ys, xs = np.nonzero(start)
+    _ye, xe = np.nonzero(last)                       # (row by row, each run's end pairs with its start)
     found = {}
+    if not len(ys):
+        return found
+    n = xe - xs + 1
+    sc = n / 4.0
+    ok = (sc >= s_min) & (xs >= 2)
+    ys, xs, sc = ys[ok], xs[ok], sc[ok]
+    page = q[ys, xs - 2].astype(np.float64)
+    m = q[ys, (xs + 2 * sc).astype(np.int64)].astype(np.float64)
+    alpha = (m[:, 0] - page[:, 0]) / np.maximum(255.0 - page[:, 0], 1.0)
+    ok = alpha >= 0.25
     k = len(COLOURS)
-    for y, x in zip(ys.tolist(), xs.tolist()):
-        run = mag[y, x:]
-        n = int(np.argmin(run)) if not run.all() else len(run)
-        s = n / 4.0
-        if s < s_min or x < 2:
-            continue
-        page = q[y, x - 2]
-        m = q[y, int(x + 2 * s)]
-        alpha = (float(m[0]) - float(page[0])) / max(255.0 - float(page[0]), 1.0)
-        if alpha < 0.25:
-            continue
-        code = 0
-        for off in (6, 10, 14):                      # the middles of the three colour bands
-            xx = int(x + off * s)
-            if xx >= w:
-                code = -1
-                break
-            c = (q[y, xx] - page * (1.0 - alpha)) / alpha       # the picture's own colour, the page taken out
-            if np.any(np.abs(np.clip(c, 0, 255) - np.where(c > 127, 255, 0)) > 70):
-                code = -1                            # not a clean band colour: not ours
-                break
-            col = tuple(int(v > 127) for v in c)
-            if col not in COLOURS:
-                code = -1
-                break
-            code = code * k + COLOURS.index(col)
-        if code < 0:
-            continue
-        spots = found.setdefault(code, [])
+    code = np.zeros(len(ys), dtype=np.int64)
+    lookup = {col: i for i, col in enumerate(COLOURS)}
+    for off in (6, 10, 14):                          # the middles of the three colour bands
+        xx = (xs + off * sc).astype(np.int64)
+        ok &= xx < w
+        c = (q[ys, np.minimum(xx, w - 1)] - page * (1.0 - alpha)[:, None]) / np.where(alpha > 0, alpha, 1.0)[:, None]
+        ok &= ~np.any(np.abs(np.clip(c, 0, 255) - np.where(c > 127, 255, 0)) > 70, axis=1)   # a clean band colour
+        bits = c > 127
+        idx = np.array([lookup.get((int(b0), int(b1), int(b2)), -1) for b0, b1, b2 in bits.tolist()], dtype=np.int64) \
+            if len(bits) else np.zeros(0, dtype=np.int64)
+        ok &= idx >= 0
+        code = code * k + np.maximum(idx, 0)
+    for y, x, s, a, cd in zip(ys[ok].tolist(), xs[ok].tolist(), sc[ok].tolist(), alpha[ok].tolist(), code[ok].tolist()):
+        spots = found.setdefault(cd, [])
         for sp in spots:
             if abs(sp[0] - x) <= 2 and sp[1] - 2 <= y <= sp[2] + 2:
                 sp[1], sp[2] = min(sp[1], y), max(sp[2], y)
                 break
         else:
-            spots.append([x, y, y, s, alpha])
+            spots.append([x, y, y, s, a])
     return {code: [tuple(sp) for sp in spots if sp[2] - sp[1] + 1 >= 3]       # a few rows: not a stray dot
             for code, spots in found.items()}
 

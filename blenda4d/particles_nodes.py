@@ -10,6 +10,7 @@ through drivers on Value nodes; only adding, removing or reordering stages, or c
 
 The step is split into separate functions (emit, forces, mappers, integrate) that only read and write those
 attributes, so another back end (a GPU viewport preview) could run the same stages later."""
+import contextlib
 import math
 
 import os
@@ -19,11 +20,41 @@ import bpy
 AXIS = (0.0, 1.0, 0.0)
 
 
+_SOCKET_TYPES = {"VALUE": "NodeSocketFloat", "INT": "NodeSocketInt", "BOOLEAN": "NodeSocketBool",
+                 "VECTOR": "NodeSocketVector", "RGBA": "NodeSocketColor", "ROTATION": "NodeSocketRotation",
+                 "MATRIX": "NodeSocketMatrix", "STRING": "NodeSocketString", "GEOMETRY": "NodeSocketGeometry",
+                 "OBJECT": "NodeSocketObject", "COLLECTION": "NodeSocketCollection", "IMAGE": "NodeSocketImage",
+                 "MATERIAL": "NodeSocketMaterial"}
+
+
+class _Links:
+    """b.l: links.new that may cross a stage group's edge (B.link)."""
+
+    def __init__(self, b):
+        self.b = b
+
+    def new(self, a, c, *_args):
+        return self.b.link(a, c)
+
+
+def remove_stages(tree):
+    """The stage groups an earlier build of tree made (no longer used once its nodes are cleared)."""
+    for name in list(tree.get("b4d_stage_groups", [])):
+        g = bpy.data.node_groups.get(name)
+        if g is not None and g.get("b4d_stage_of") == tree.name and g.users == 0:
+            bpy.data.node_groups.remove(g)
+    tree["b4d_stage_groups"] = []
+
+
 class B:
     """A node tree under construction, with small helpers that take sockets or plain numbers."""
 
     def __init__(self, tree, scene):
-        self.t, self.n, self.l, self.scene = tree, tree.nodes, tree.links, scene
+        self.t, self.n, self.scene = tree, tree.nodes, scene
+        self.l = _Links(self)   # links.new works across stage groups (see stage)
+        self.root = tree
+        self.subs = {}          # stage group (by pointer) -> its boundary: group node, its inputs and outputs so far
+        self.stage_groups = []  # names of the stage groups made, removed on the next build
         self.needs = set()
         self.push = []          # [(mesh of loose vertices with b4d_push, [body names])] from Collide stages
         self.mask = None        # while a stage under Conditions is built: 1 for the particles they pass
@@ -37,6 +68,61 @@ class B:
         self.members = None     # its cluster (particles.cluster), the first simulating them all; else None
         self.handout = []       # new particles a Spawn puts into another group, leaving with the group's geometry
 
+    # --- stages in their own node groups ------------------------------------------------------------------------
+    # Every node made or linked in a tree costs time that grows with the tree (Blender updates the whole tree each
+    # time), so one tree of a thousand nodes took seconds to build. Each stage (an emitter, a force) is built in its own
+    # small group instead, and a link that crosses into or out of one becomes a group input or output of it, made as
+    # it is first needed. The nodes, and so the results, are the same; the world tree holds a group node per stage.
+
+    @contextlib.contextmanager
+    def stage(self, label):
+        if self.t != self.root:                         # (stages do not nest: an inner one is part of the outer)
+            yield
+            return
+        g = bpy.data.node_groups.new(f".B4D Particle Stage", "GeometryNodeTree")
+        g["b4d_stage_of"] = self.root.name
+        self.stage_groups.append(g.name)
+        node = self.root.nodes.new("GeometryNodeGroup")
+        node.node_tree = g
+        node.label = label
+        self.subs[g.as_pointer()] = {"tree": g, "node": node, "gi": g.nodes.new("NodeGroupInput"),
+                                     "go": g.nodes.new("NodeGroupOutput"), "ins": {}, "outs": {}}
+        self.t, self.n = g, g.nodes
+        try:
+            yield
+        finally:
+            self.t, self.n = self.root, self.root.nodes
+        from .node_arrange import arrange_later
+        arrange_later(g, "grid")
+
+    def _port(self, sub, sock, in_out):
+        """The group socket sock crosses by: an input fed from the world tree, or an output of a socket inside."""
+        key = sock.as_pointer()
+        seen = sub["ins" if in_out == "INPUT" else "outs"]
+        if key in seen:
+            return seen[key]
+        kind = _SOCKET_TYPES.get(sock.type)
+        if kind is None:
+            raise TypeError(f"a {sock.type} socket cannot cross into a stage group")
+        item = sub["tree"].interface.new_socket(sock.name or "Value", in_out=in_out, socket_type=kind)
+        node, ident = sub["node"], item.identifier
+        if in_out == "INPUT":
+            self.root.links.new(sock, next(x for x in node.inputs if x.identifier == ident))
+            seen[key] = next(x for x in sub["gi"].outputs if x.identifier == ident)
+        else:
+            sub["tree"].links.new(sock, next(x for x in sub["go"].inputs if x.identifier == ident))
+            seen[key] = next(x for x in node.outputs if x.identifier == ident)
+        return seen[key]
+
+    def link(self, a, c):
+        ta, tc = a.id_data, c.id_data
+        if ta != tc:
+            if ta != self.root:                         # out of the stage a was made in
+                a = self._port(self.subs[ta.as_pointer()], a, "OUTPUT")
+            if tc != self.root:                         # into the stage c is in
+                a = self._port(self.subs[tc.as_pointer()], a, "INPUT")
+        return tc.links.new(a, c)
+
     def new(self, typ, **attrs):
         node = self.n.new(typ)
         for k, v in attrs.items():
@@ -45,7 +131,7 @@ class B:
 
     def put(self, sock, value):
         if hasattr(value, "is_output"):
-            self.l.new(value, sock)
+            self.link(value, sock)
         else:
             sock.default_value = value
 
@@ -1813,11 +1899,19 @@ def build(group_ob, stages, scene, members=None):
     if tree is None:
         tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
     tree.nodes.clear()
+    remove_stages(tree)
     tree.interface.clear()
     tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     tree["b4d_owner"] = group_ob.name
     b = B(tree, scene)
+    try:
+        return _build(b, tree, group_ob, stages, scene, members)
+    finally:
+        tree["b4d_stage_groups"] = b.stage_groups
+
+
+def _build(b, tree, group_ob, stages, scene, members):
     b.group = group_ob
     b.members = members
     b.followers = []
@@ -1902,29 +1996,31 @@ def build(group_ob, stages, scene, members=None):
             geo = scene_gravity(b, geo, dt)              # the project's Gravity: before Collide, as the forces are
             continue
         if kind in ("pt_emitter", "pt_meshemitter", "pt_splineemitter"):
-            gi_ = members.index(ob.b4d_pe_group) if members and ob.b4d_pe_group in members else 0
-            ff = 0
-            if ob.b4d_pe_ff and ob.b4d_pe_fluid is not None and fluid_flow(ob.b4d_pe_fluid, scene) is not None:
-                b.followers.append(ob)
-                ff = len(b.followers)
-            if gi_ or ff:                                # its new particles get tagged: which group, which fluid
-                geo = b.store(geo, "b4d_old", "BOOLEAN", True)
-            geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
-            new = b.math("SUBTRACT", 1.0, b.attr("b4d_old", "FLOAT")) if gi_ or ff else None
-            if gi_:
-                geo = b.store(geo, "b4d_grp", "INT", gi_, selection=new)
-            if ff:
-                geo = b.store(geo, "b4d_ff", "INT", ff, selection=new)
+            with b.stage(ob.name):
+                gi_ = members.index(ob.b4d_pe_group) if members and ob.b4d_pe_group in members else 0
+                ff = 0
+                if ob.b4d_pe_ff and ob.b4d_pe_fluid is not None and fluid_flow(ob.b4d_pe_fluid, scene) is not None:
+                    b.followers.append(ob)
+                    ff = len(b.followers)
+                if gi_ or ff:                                # its new particles get tagged: which group, which fluid
+                    geo = b.store(geo, "b4d_old", "BOOLEAN", True)
+                geo, next_id = emit(b, geo, next_id, ob, frame_dt)          # (a whole frame's worth, once per frame)
+                new = b.math("SUBTRACT", 1.0, b.attr("b4d_old", "FLOAT")) if gi_ or ff else None
+                if gi_:
+                    geo = b.store(geo, "b4d_grp", "INT", gi_, selection=new)
+                if ff:
+                    geo = b.store(geo, "b4d_ff", "INT", ff, selection=new)
         elif STAGES.get(kind):
-            conds = conditions_above(ob)
-            from .particles import _owner_group
-            owner = _owner_group(ob) if members else None
-            extra = _in_group(b, members.index(owner)) if owner in (members or ()) else None
-            if conds or extra is not None:
-                geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide",
-                             extra=extra)
-            else:
-                geo = STAGES[kind](b, geo, ob, dt)
+            with b.stage(ob.name):
+                conds = conditions_above(ob)
+                from .particles import _owner_group
+                owner = _owner_group(ob) if members else None
+                extra = _in_group(b, members.index(owner)) if owner in (members or ()) else None
+                if conds or extra is not None:
+                    geo = within(b, geo, conds, lambda g, kind=kind, ob=ob: STAGES[kind](b, g, ob, dt), split=kind == "pt_collide",
+                                 extra=extra)
+                else:
+                    geo = STAGES[kind](b, geo, ob, dt)
     for k, e in enumerate(b.followers, 1):            # Follow Fluid: carried by the fluid's flow
         geo = follow_fluid(b, geo, e, k)
     geo = integrate(b, geo, dt)

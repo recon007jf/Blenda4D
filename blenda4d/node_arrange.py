@@ -424,6 +424,7 @@ class BLENDA4D_OT_node_arrange(bpy.types.Operator):
 # shows the tree, so a rebuilt tree is only marked, and tidied the moment a Node Editor shows it, or before the file
 # is saved (so it opens tidy in plain Blender too).
 LATER = "b4d_arrange_later"
+GRIDDED = "b4d_gridded"                                   # laid out in rows at save; the full tidy is still to come
 _draw_handle = []
 
 
@@ -431,6 +432,8 @@ def arrange_later(tree, how="arrange"):
     """how: "arrange" (the full layout) or "grid" (nodes in rows of 12 in the order made: the particle world)."""
     if tree is not None:
         tree[LATER] = how
+        if GRIDDED in tree:
+            del tree[GRIDDED]
 
 
 def arrange_pending(trees=None):
@@ -445,6 +448,8 @@ def arrange_pending(trees=None):
                 continue
             how = t[LATER]
             del t[LATER]
+            if GRIDDED in t:
+                del t[GRIDDED]
             if how == "grid":
                 grid(t)
             else:
@@ -457,8 +462,13 @@ def arrange_pending(trees=None):
 
 def grid(tree):
     """Spread the nodes left to right in the order they were made, so the tree can be read if opened."""
-    for i, node in enumerate(tree.nodes):
-        node.location = ((i // 12) * 220.0, -(i % 12) * 160.0)
+    n = len(tree.nodes)
+    flat = [v for i in range(n) for v in ((i // 12) * 220.0, -(i % 12) * 160.0)]
+    try:
+        tree.nodes.foreach_set("location", flat)          # one change, not one tree update per node
+    except (TypeError, AttributeError, RuntimeError):
+        for i, node in enumerate(tree.nodes):
+            node.location = flat[2 * i:2 * i + 2]
 
 
 _shown = []                                               # trees a Node Editor drew, tidied right after the draw
@@ -493,8 +503,28 @@ def _node_editor_drawn():
 
 
 @bpy.app.handlers.persistent
+def _before_load(*_):
+    """The trees waiting for a tidy belong to the file being closed: never touch them after it is gone."""
+    _shown.clear()
+    _groups_seen[0] = -1
+
+
+@bpy.app.handlers.persistent
 def _before_save(*_):
-    arrange_pending()
+    """Saving must stay quick: a full tidy costs up to a second per tree. An untidied tree is laid out in plain rows
+    (a few milliseconds), so it reads in plain Blender too, and keeps its mark: Blenda tidies it fully when shown."""
+    for t in list(bpy.data.node_groups):
+        try:
+            how = t.get(LATER)
+            if not how or t.get(PARKED) or t.get(GRIDDED):
+                continue
+            grid(t)
+            if how == "grid":
+                del t[LATER]
+            else:
+                t[GRIDDED] = 1
+        except ReferenceError:
+            continue
 
 
 def _header(self, context):
@@ -508,6 +538,8 @@ def register():
     _draw_handle.append(bpy.types.SpaceNodeEditor.draw_handler_add(_node_editor_drawn, (), "WINDOW", "POST_PIXEL"))
     if _before_save not in bpy.app.handlers.save_pre:
         bpy.app.handlers.save_pre.append(_before_save)
+    if _before_load not in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.append(_before_load)
 
 
 def unregister():
@@ -518,6 +550,8 @@ def unregister():
         bpy.types.SpaceNodeEditor.draw_handler_remove(_draw_handle.pop(), "WINDOW")
     if _before_save in bpy.app.handlers.save_pre:
         bpy.app.handlers.save_pre.remove(_before_save)
+    if _before_load in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.remove(_before_load)
     if bpy.app.timers.is_registered(_tidy_shown):
         bpy.app.timers.unregister(_tidy_shown)
     bpy.utils.unregister_class(BLENDA4D_OT_node_arrange)
@@ -670,6 +704,34 @@ def drop_parts(tree_name):
 # group is parked: renamed out of the way (its name is free for the new one at once), marked, and freed by a one-shot
 # timer once the update is over. Unfreed, it is a zero-user group Blender does not save.
 PARKED = "b4d_parked"
+_groups_seen = [-1]
+
+
+def merge_shared_copies():
+    """Appending a Cloner from another file brings its shared groups along; where this file has the same one (same
+    name, so built by the same code), Blender names the newcomer ".001". Point its users at the one already here and
+    drop it, so the file keeps one of each. Cheap when nothing was added: it only looks when the group count changes."""
+    groups = bpy.data.node_groups
+    if len(groups) == _groups_seen[0]:
+        return 0
+    merged = 0
+    for g in list(groups):
+        name = g.name
+        if not name.startswith(".B4D ") or g.library is not None or SHARED_PORTS not in g:
+            continue
+        base_name, dot, num = name.rpartition(".")
+        if not dot or not num.isdigit() or len(num) != 3:
+            continue
+        base = groups.get(base_name)
+        if base is None or base.library is not None or base.get(PARKED) or SHARED_PORTS not in base:
+            continue
+        if list(base[SHARED_PORTS]) != list(g[SHARED_PORTS]):
+            continue
+        g.user_remap(base)
+        groups.remove(g)
+        merged += 1
+    _groups_seen[0] = len(groups)
+    return merged
 
 
 def park(g):

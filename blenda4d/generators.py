@@ -581,6 +581,8 @@ def sync(scene):
         return
     _busy[0] = True
     try:
+        from .node_arrange import merge_shared_copies
+        merge_shared_copies()
         sync_nodes(scene)
         sync_modifiers(scene)
     finally:
