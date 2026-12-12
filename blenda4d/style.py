@@ -213,6 +213,29 @@ def _switch_icon(on):
     return p.icon_id if p is not None else 0
 
 
+SWITCH_SCALE_X = 0.85    # a button about as wide as its icon, so the two halves meet with no gap (0.8 dims the second)
+
+
+def _switch_halves(on):
+    """The left and right halves of the full-size switch (GH #82: one icon-sized switch looked tiny beside the fields)."""
+    ic = _icons()
+    a, b = ic.get("switch_%s_l" % ("on" if on else "off")), ic.get("switch_%s_r" % ("on" if on else "off"))
+    return (a.icon_id, b.icon_id) if a is not None and b is not None else None
+
+
+def _draw_switch(layout, data, prop, on, **kw):
+    """The switch itself: two icon-wide halves side by side (either one flips it), or the one small picture when the
+    halves are missing."""
+    halves = _switch_halves(on)
+    if halves is None:
+        layout.prop(data, prop, text="", icon_value=_switch_icon(on), emboss=False, **kw)
+        return
+    sub = layout.row(align=True)
+    sub.scale_x = SWITCH_SCALE_X
+    for iv in halves:
+        sub.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)
+
+
 # --- switches: an on/off setting as a two-state picture button in Modern, a checkbox in Classic --------------------
 _PASS = {"icon", "icon_value", "toggle", "expand", "index", "icon_only", "invert_checkbox", "emboss", "slider"}
 
@@ -260,14 +283,16 @@ def switch(layout, data, prop, text=None, **kw):
         name_label(sp.row(align=True), text)
         sw = sp.row(align=True)
         sw.alignment = "LEFT"
-        sw.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)
+        _draw_switch(sw, data, prop, bool(value), **kw)
         if layout.use_property_decorate:
             row.prop_decorator(data, prop)
     elif text == "":                                 # no name (a list row's on/off): the switch alone, at its own
-        layout.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)    # width, so the row's name keeps its room
+        row = layout.row(align=True)                 # width, so the row's name keeps its room
+        row.alignment = "LEFT"
+        _draw_switch(row, data, prop, bool(value), **kw)
     else:                                            # a row of its own: the switch, then the name
         row = layout.row(align=True)
-        row.prop(data, prop, text="", icon_value=iv, emboss=False, **kw)
+        _draw_switch(row, data, prop, bool(value), **kw)
         row.label(text=text)
     return True
 

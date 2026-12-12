@@ -276,6 +276,7 @@ def rebuild(gen):
             except Exception:
                 pass
     gen["b4d_kids"] = [o.name for o in kids]
+    gen["b4d_kids_mat"] = _kids_mat(gen, kids)
     from .moclone_gens import FX_GENS, OWN_SIG
     if k in FX_GENS + OWN_SIG:
         from . import moclone_fx
@@ -297,15 +298,48 @@ def _needs_rebuild(gen):
         from . import moclone_fx
         if list(gen.get("b4d_fx_sig", [])) != moclone_fx.signature(gen):
             return True
-    return list(gen.get("b4d_kids", [])) != [o.name for o in inputs_of(gen)]
+    kids = inputs_of(gen)
+    if list(gen.get("b4d_kids", [])) != [o.name for o in kids]:
+        return True
+    return gen.get("b4d_kids_mat", "") != _kids_mat(gen, kids)    # a child given its first material, or its last taken
+
+
+def _kids_mat(gen, kids):
+    """Which inputs bring their own material, and the generator's own material: a Cloner gives its material (or
+    Clone Color) only to the inputs that have none."""
+    from .primitives import has_material
+    own = next((sl.material.name for sl in gen.material_slots if sl.material), "") if hasattr(gen, "material_slots") else ""
+    # one string: an ID property array holds only numbers (a mixed list raised TypeError and stopped every rebuild)
+    return "".join(str(int(has_material(o))) for o in kids) + "|" + own
 
 
 def _consume(ob):
-    if "b4d_consumed" in ob:
+    was = ob.get("b4d_consumed")
+    if was is not None:
+        if "eye" not in was:                              # used up before inputs were hidden (files from 1.0.2)
+            was["eye"] = int(_eye(ob))
+            _eye(ob, True)
         return
-    ob["b4d_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render)}
+    ob["b4d_consumed"] = {"display": ob.display_type, "render": int(ob.hide_render), "eye": int(_eye(ob))}
     ob.display_type = "WIRE"
     ob.hide_render = True
+    _eye(ob, True)          # as in C4D, a generator's input is not drawn: its wire lay over the first clone
+
+
+def _eye(ob, hide=None):
+    """The object's hide in the viewport (the eye, per view layer). The generator still reads a hidden input, and a
+    variation does not keep this hide (it keeps hide_viewport), so switching never records it."""
+    layers = [vl for sc in bpy.data.scenes if ob.name in sc.objects for vl in sc.view_layers]
+    if hide is None:
+        try:
+            return any(ob.hide_get(view_layer=vl) for vl in layers)
+        except RuntimeError:
+            return False
+    for vl in layers:
+        try:
+            ob.hide_set(hide, view_layer=vl)
+        except RuntimeError:
+            pass
 
 
 def _release(ob):
@@ -315,15 +349,16 @@ def _release(ob):
     # Copy the values out before deleting the property: `was` points into it, and reading it after the delete
     # reads freed memory (it crashed Blender on Linux).
     try:
-        display, render = str(was.get("display", "TEXTURED")), bool(was.get("render", 0))
+        display, render, eye = str(was.get("display", "TEXTURED")), bool(was.get("render", 0)), bool(was.get("eye", 0))
     except (TypeError, AttributeError):
-        display, render = "TEXTURED", False
+        display, render, eye = "TEXTURED", False, False
     del ob["b4d_consumed"]
     try:
         ob.display_type = display
     except TypeError:
         ob.display_type = "TEXTURED"
     ob.hide_render = render
+    _eye(ob, eye)
 
 
 def sync_nodes(scene):
@@ -598,6 +633,17 @@ def _on_update(scene, depsgraph=None):
     sync(scene)
 
 
+@bpy.app.handlers.persistent
+def _on_load(*_args):
+    """A file opened: hide each generator's inputs at once. Waiting for the first depsgraph update left the input
+    of a file saved by 1.0.2 drawn as a wire for about two seconds (Joseph, Dec 10)."""
+    for sc in bpy.data.scenes:
+        try:
+            sync(sc)
+        except Exception as e:                      # never stop a file opening
+            print("Blenda: generators on load:", e)
+
+
 def _update(self, context):
     sync_all()
 
@@ -849,6 +895,60 @@ PROPS = ("b4d_sub_type", "b4d_sub_view", "b4d_sub_render", "b4d_sub_pre", "b4d_s
          "b4d_rm_target", "b4d_rm_density", "b4d_rm_count", "b4d_rm_smooth")
 
 
+# --- settings typed in the Attribute Manager re-run the generator -------------------------------------------------------
+# Blender 5.x keeps a node modifier's inputs in mod.properties.inputs; a value changed there from a panel this add-on
+# draws does not tag the object, so the viewport kept the old result (a Cloner set to 30 copies still showed its first 3)
+# until something else re-ran it. This watches the selected generators' settings and re-runs one when they change.
+_seen_inputs = {}
+
+
+def _input_key(mod):
+    from .primitives import input_slot
+    out = []
+    for it in mod.node_group.interface.items_tree:
+        if it.item_type != "SOCKET" or it.in_out != "INPUT" or it.socket_type == "NodeSocketGeometry":
+            continue
+        try:
+            owner, attr = input_slot(mod, it.identifier)
+            v = getattr(owner, attr) if attr == "value" else mod.get(it.identifier)
+        except Exception:
+            continue
+        if hasattr(v, "__len__") and not isinstance(v, str):
+            v = tuple(round(x, 6) if isinstance(x, float) else x for x in v)
+        elif isinstance(v, float):
+            v = round(v, 6)
+        elif isinstance(v, bpy.types.ID):
+            v = v.name_full
+        out.append(v)
+    return tuple(out)
+
+
+def _watch_inputs():
+    try:
+        obs = list(bpy.context.selected_objects or ())
+        act = bpy.context.view_layer.objects.active
+    except (AttributeError, RuntimeError):
+        return 0.15
+    if act is not None and act not in obs:
+        obs.append(act)
+    for ob in obs:
+        for mod in ob.modifiers:
+            if mod.type != "NODES" or mod.node_group is None or not mod.node_group.name.startswith("Blenda "):
+                continue
+            k = (ob.as_pointer(), mod.name)
+            try:
+                now = _input_key(mod)
+            except ReferenceError:
+                continue
+            old = _seen_inputs.get(k)
+            _seen_inputs[k] = now
+            if old is not None and old != now:
+                ob.update_tag()
+    if len(_seen_inputs) > 512:
+        _seen_inputs.clear()
+    return 0.15
+
+
 def register():
     _props()
     for k in ORDER:
@@ -865,11 +965,19 @@ def register():
         kinds.menu_item("Create", LABELS[k], k)
     if _on_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_update)
+    if _on_load not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_on_load)
+    if not bpy.app.background and not bpy.app.timers.is_registered(_watch_inputs):
+        bpy.app.timers.register(_watch_inputs, first_interval=0.5, persistent=True)
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_watch_inputs):
+        bpy.app.timers.unregister(_watch_inputs)
     if _on_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_update)
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
     for n in PROPS:
         if hasattr(bpy.types.Object, n):
             delattr(bpy.types.Object, n)

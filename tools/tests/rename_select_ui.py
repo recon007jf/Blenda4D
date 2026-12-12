@@ -203,6 +203,8 @@ def run():
     bpy.context.window_manager.b4d_mm_px = 128           # tiles wide enough to show the whole name
     yield from wait(12)
     ma, mr = area("MATERIALS")
+    mr.tag_redraw()                                      # drawn again at its settled scroll: the tiles' places known
+    yield from wait(3)
     with bpy.context.temp_override(window=win(), area=ma, region=mr):
         x0, y0, x1, _y1 = matman.tile_rect(bpy.context, mr, 0)
     unit = 20 * bpy.context.preferences.system.ui_scale

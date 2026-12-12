@@ -205,7 +205,9 @@ def run():
     redraw()
     yield from wait(3)
     yield from scan_am()
-    ep = next((p for p in MAP if p.endswith("energy")), None)
+    from blenda4d import sliders_classic as SC        # Intensity is drawn with a slider: its stand-in shows energy
+    ep = next((p for p in MAP if p.endswith("energy")), None) or next(
+        (p for p in MAP if (SC.real_of(lamp.data, p) or (None, ""))[1] == "energy"), None)
     check("the light's Intensity field is found in Attributes", ep is not None, ep)
     if ep is None:
         return

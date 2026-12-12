@@ -248,6 +248,11 @@ class BLENDA4D_OT_om_delete(bpy.types.Operator):
             for a in context.screen.areas:
                 a.tag_redraw()
             return {"FINISHED"}
+        if context.window_manager.b4d_am_subject.startswith("OTAG:"):   # a tag's page is shown but that tag is gone:
+            context.window_manager.b4d_am_subject = ""                # Delete meant the tag, so it never falls through
+            for a in context.screen.areas:                            # to deleting the objects (issue #80)
+                a.tag_redraw()
+            return {"CANCELLED"}
         context.window_manager.b4d_am_subject = ""
         from . import editable                            # the objects and everything under them (C4D)
         if not editable.delete_branches(context, [o for o in context.view_layer.objects if o.select_get()]):

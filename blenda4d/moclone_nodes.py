@@ -514,6 +514,11 @@ def shared_points(nodes, links, o, label="Cloner Points"):
         return clone_points(nodes, links, o)
 
 
+def cloner_material(gen):
+    """The material on the Cloner itself (its Material tag), or None."""
+    return next((sl.material for sl in getattr(gen, "material_slots", []) if sl.material), None) if gen else None
+
+
 def build_cloner(nodes, links, o, kids, effect=None):
     """kids: [(child object, geometry in the Cloner's space)]. effect(geo) -> geo applies the effectors."""
     geo = shared_points(nodes, links, o)
@@ -522,7 +527,12 @@ def build_cloner(nodes, links, o, kids, effect=None):
     for step in POINT_STEPS:
         geo = step(nodes, links, o, geo)
     shapes = []
-    bare = clone_color_material()
+    # Materials, as C4D's help has them (Material Tag; Cloner > Transform > Color): a child with its own material keeps
+    # it on every clone; a child without one wears the Cloner's material (a parent's tag reaches children that have
+    # none); with neither, each clone shows its Clone Color. A Cloner material with the clone-colour shader gives
+    # every clone its own colour.
+    gen = bpy.data.objects.get(nodes.id_data.get("b4d_owner", ""))
+    bare = cloner_material(gen) or clone_color_material()
     for child, rel in kids:
         # Reset Coordinates: each clone is the child as it is in its own space; off: the child keeps its offset from the Cloner
         own = nodes.new("GeometryNodeObjectInfo"); own.transform_space = "ORIGINAL"
@@ -532,8 +542,9 @@ def build_cloner(nodes, links, o, kids, effect=None):
         place.inputs["Object"].default_value = child
         turned = gc.move(nodes, links, own.outputs["Geometry"], rotation=place.outputs["Rotation"], scale=place.outputs["Scale"])
         shape = gc.switch(nodes, links, "GEOMETRY", o["Reset Coordinates"], rel, turned)
-        if not any(sl.material for sl in getattr(child, "material_slots", [])):
-            # a child with no material wears Clone Color: each clone shows its own colour in Material and Render view
+        from .primitives import has_material
+        if not has_material(child):
+            # a child with no material wears the Cloner's material, or Clone Color when the Cloner has none
             sm = nodes.new("GeometryNodeSetMaterial"); links.new(shape, sm.inputs["Geometry"])
             sm.inputs["Material"].default_value = bare
             shape = sm.outputs["Geometry"]

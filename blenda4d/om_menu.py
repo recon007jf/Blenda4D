@@ -226,7 +226,8 @@ class BLENDA4D_MT_om_tags_remove(bpy.types.Menu):
     bl_description = "Take a tag off the selected objects"
 
     def draw(self, context):
-        found = [k for k in TAGS if any(has(ob, k) for ob in context.selected_objects)]
+        found = [k for k in TAGS if not k.startswith("GSEL|")         # a generator's own selections go with the part
+                 and any(has(ob, k) for ob in context.selected_objects)]
         for k in found:
             pic = tag_icon(k)
             o = self.layout.operator("blenda4d.om_tag", text=TAGS[k][1], **({"icon_value": pic} if isinstance(pic, int) else {"icon": pic}))

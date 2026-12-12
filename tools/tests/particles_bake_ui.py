@@ -65,6 +65,11 @@ def build():
     redraw()
 
 
+def hover(x, y):
+    """The pointer brought to (x, y) first: a tab takes a click once the pointer has come to rest on it."""
+    return lambda: ui.ev("MOUSEMOVE", "NOTHING", x, W().height - y)
+
+
 def click(x, y):
     """A left click at (x, y) in screenshot pixels (from the window's top left), as the pointer gives it."""
     def go():
@@ -76,7 +81,7 @@ def click(x, y):
 
 
 GROUP_TAB = (1571, 573)                                 # (the Group tab, in the harness's 1700 x 1000 window)
-BAKE = tuple(int(v) for v in os.environ.get("B4D_BAKE_AT", "1541,727").split(","))   # (the Bake button)
+BAKE = tuple(int(v) for v in os.environ.get("B4D_BAKE_AT", "1541,749").split(","))   # (the Bake button)
 
 
 def bake():
@@ -113,7 +118,7 @@ def finish():
     print("B4D RESULT", "all passed" if not FAIL else f"{len(FAIL)} failed: {FAIL}", flush=True)
 
 
-ui.PLAN += [build] + [lambda: None] * 3 + [click(*GROUP_TAB)] + [lambda: None] * 2 + [lambda: ui.shot("bake_1_page_before")]
+ui.PLAN += [build] + [lambda: None] * 3 + [hover(*GROUP_TAB)] + [lambda: None] * 2 + [click(*GROUP_TAB)] + [lambda: None] * 2 + [lambda: ui.shot("bake_1_page_before")]
 ui.PLAN += [lambda: ui.ev("MOUSEMOVE", "NOTHING", BAKE[0], W().height - BAKE[1]) if BAKE != (0, 0) else None]
 ui.PLAN += [lambda: None] * 2 + [bake] + [lambda: None] * 12 + [after_bake] + [lambda: None] * 2 + [lambda: ui.shot("bake_2_page_after")]
 ui.PLAN += [play(f) for f in range(1, 46)] + [lambda: None] + [lambda: ui.shot("bake_3_frame45")]

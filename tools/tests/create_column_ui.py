@@ -43,7 +43,7 @@ def area(role):
 
 def want():
     from blenda4d import build
-    return build.px(build.CREATE_PX)
+    return build.px(build.create_px())                 # Modern's is as narrow as the tools column (GH #82)
 
 
 def right_width():

@@ -249,9 +249,9 @@ def turn_sun():
 # it up, open it, click its Sphere button and then Keep Inside, as a user would (image y counts from the top).
 COLORS_HEAD = (1415, 830)
 SHAPE_HEAD = (1415, 674)
-CUT_HEAD = (1415, 822)
-SPHERE_BTN = (1430, 844)
-KEEP_BTN = (1600, 892)
+CUT_HEAD = (1415, 835)                              # last of nine group headers (Glow ... Animation came later)
+SPHERE_BTN = (1430, 857)
+KEEP_BTN = (1600, 905)
 
 
 def click(xy):

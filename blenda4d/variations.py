@@ -27,7 +27,9 @@ MISSING = object()
 KINDS = {"OB": "objects", "LA": "lights", "CA": "cameras", "CU": "curves", "MA": "materials", "WO": "worlds",
          "CO": "collections", "SC": "scenes", "IM": "images", "NT": "node_groups", "AC": "actions"}
 WATCHED = ("OB", "LA", "CA", "CU", "MA", "WO", "CO", "SC")      # what Record Changes looks at
-OBJECT_PROPS = ("location", "rotation_euler", "scale", "hide_viewport", "hide_render", "visible_camera", "color")
+OBJECT_PROPS = ("location", "rotation_euler", "scale", "hide_viewport", "hide_render", "visible_camera", "color",
+                "pass_index", "visible_diffuse", "visible_glossy", "visible_transmission", "visible_volume_scatter",
+                "show_only_shape_key")
 SCENE_PROPS = ("frame_start", "frame_end", "world")
 SCENE_PATHS = []               # [fn(scene) -> paths]: more of the scene's settings a variation can keep (layers.py)
 # the Attribute Manager's fields that show a Blender setting another way: a change is kept on the setting itself
@@ -37,9 +39,22 @@ SKIP = {"name", "name_full", "users", "use_fake_user", "use_extra_user", "is_eva
         "show_expanded", "is_active", "is_override_data", "rna_type", "b4d_om_closed", "b4d_trace_index",
         "b4d_vor_source_index", "b4d_pos", "b4d_rot", "b4d_scale", "b4d_size", "wired"}
 
+# the Attribute Manager's stand-ins: fields that read and write some other setting (scale shown as a size, a
+# rotation shown as a plane, a camera's shift in percent, a tag field that shows a modifier's setting). The real
+# setting is kept instead, so a stand-in is never kept: keeping one wrote a second, stale copy of that setting on
+# every switch, and under Record filed it under the wrong heading (a scale kept as a Setting). Some read what the
+# Attribute Manager is showing, so their value changed with the selection.
+STAND_INS = {"b4d_text_plane", "b4d_fractal_size", "b4d_def_grid", "b4d_voxel_size", "b4d_sculpt_freeze",
+             "b4d_flow_density", "b4d_flow_temp", "b4d_flow_fuel", "b4d_liquid_mode", "b4d_flow_mode", "b4d_flow_add",
+             "b4d_vc_picked", "b4d_tint_on", "b4d_tint_opacity", "b4d_offset_x", "b4d_offset_y", "b4d_align",
+             "b4d_height", "b4d_neb_star_count", "b4d_neb_star_brightness", "b4d_neb_star_size",
+             "b4d_neb_star_spread", "comp_rays", "comp_buffer", "comp_buffer_id", "bool_hide", "bool_quality",
+             "vib_pos_amp_y", "vib_scl_amp_y", "vib_rot_amp_y", "mcam_pos_amp_y", "mcam_rot_amp_y", "path_axis",
+             "pc_play", "mg_play", "pm_mode", "tiles_u", "tiles_v"}
+
 # Blenda's own notes on an item that are not settings: what a manager has selected, the Object Manager's order,
 # what made or owns an item. A variation never keeps these.
-BOOKKEEPING = {"b4d_mm_sel", "b4d_om_order", "b4d_preview", "b4d_internal", "b4d_owner", "b4d_consumed", "b4d_kids",
+BOOKKEEPING = {"b4d_mm_sel", "b4d_om_order", "b4d_preview", "b4d_internal", "b4d_owner", "b4d_consumed", "b4d_kids", "b4d_kids_mat",
                "b4d_body_i", "b4d_body_of", "b4d_spring_of", "b4d_key", "b4d_asset", "b4d_deformer"}
 
 # how a node sits in the node editor, not how the material looks
@@ -261,7 +276,8 @@ def _tags_read(ob):
     for t in getattr(ob, "b4d_mat_tags", ()):
         st = {}
         for p in t.bl_rna.properties:
-            if p.is_readonly or p.identifier in SKIP or p.type not in ("BOOLEAN", "INT", "FLOAT", "ENUM"):
+            if p.is_readonly or p.identifier in SKIP or p.identifier in STAND_INS or p.identifier.startswith(("b4d_fill_", "b4d_num_")) \
+                    or p.type not in ("BOOLEAN", "INT", "FLOAT", "ENUM"):
                 continue
             v = plain(getattr(t, p.identifier))
             if v is not MISSING:
@@ -318,6 +334,25 @@ def read(idb, path):
     return plain(v)
 
 
+def _enabled_write(ob, value):
+    """The object's check, written to this object only. The check's own setter carries a selected object's value to
+    every selected object, which would give one object's variation value to objects that do not own it. Also works
+    where the check is not registered (the render queue)."""
+    try:
+        from . import managers
+    except ImportError:
+        return False
+    managers._enabling[0] = True
+    try:
+        managers._enabled_set(ob, bool(value))
+    except (AttributeError, ReferenceError, RuntimeError, TypeError) as ex:
+        print("Blenda variations: Enabled:", ex)
+        return False
+    finally:
+        managers._enabling[0] = False
+    return True
+
+
 def write(idb, path, value):
     if isinstance(value, dict) and "id" in value:
         value = lookup(value["id"]) if value["id"] else None
@@ -329,6 +364,8 @@ def write(idb, path, value):
         except (AttributeError, TypeError, ValueError, RuntimeError) as ex:
             print("Blenda variations: materials:", ex)
             return False
+    if path == "b4d_enabled" and isinstance(idb, bpy.types.Object):
+        return _enabled_write(idb, value)
     parent_path, last = _split(path)
     try:
         parent = idb.path_resolve(parent_path) if parent_path else idb
@@ -610,7 +647,11 @@ def _links_item(p):
 def _simple(struct, prefix, out, level=0, own_only=False):
     for p in struct.bl_rna.properties:
         ident = p.identifier
-        if ident in SKIP or ident.startswith(("is_", "bl_")) or (own_only and not ident.startswith("b4d_")):
+        # b4d_fill_* / b4d_num_*: the Attribute Manager's slider stand-ins (sliders_classic.py, sliders.py), on every
+        # item; each reads and writes some other real setting, so keeping one made switching write a stale number into
+        # that setting (a light set to 0)
+        if ident in SKIP or ident in STAND_INS or ident.startswith(("is_", "bl_", "b4d_fill_", "b4d_num_")) \
+                or (own_only and not ident.startswith("b4d_")):
             continue
         if p.type == "POINTER":
             try:
@@ -670,6 +711,9 @@ def paths_of(idb):
                         out.append('%s["%s"]' % (pre, it.identifier))
             else:
                 _simple(m, pre + ".", out, 1)
+                for sub in ("domain_settings", "flow_settings", "effector_settings"):    # a fluid's own settings
+                    if m.type == "FLUID" and getattr(m, sub, None) is not None:
+                        _simple(getattr(m, sub), "%s.%s." % (pre, sub), out, 2)
         for c in idb.constraints:
             _simple(c, 'constraints["%s"].' % _esc(c.name), out, 1)
         out.append(ANIM)
@@ -696,6 +740,8 @@ def paths_of(idb):
             out.extend(fn(idb))
     else:
         _simple(idb, "", out, 1)
+        if getattr(idb, "use_auto_texspace", False):      # Blender works the texture space out itself
+            out[:] = [q for q in out if q not in ("texspace_location", "texspace_size")]
         _custom(idb, out)
         if anim_holder(idb) is not None:
             out.append(ANIM)
@@ -1107,6 +1153,14 @@ def keys_of_button(context):
     if ptr is None or prop is None:
         return None
     idb = ptr.id_data
+    from . import sliders_classic
+    real = sliders_classic.real_of(idb, prop.identifier)   # a number drawn with a slider: the setting it shows
+    if real is not None:
+        ptr, attr, _index = real
+        idb = ptr.id_data
+        prop = ptr.bl_rna.properties.get(attr)
+        if prop is None:
+            return None
     if idb is None or kind_of(idb) is None:
         return None
     if isinstance(ptr, bpy.types.ID):
@@ -1168,6 +1222,22 @@ def _record(scene, v, idb, old, new, allc, b):
     return changed
 
 
+def _born(scene, v, idb, allc, b):
+    """An object made while a variation records belongs to that variation only: Default and every other variation
+    keep it switched off (its Enabled check), this one switches it on. A generator switched off shows its children as
+    they were, so a Cloner added to one version leaves the logo it holds plain in the others. Blenda's own helper
+    objects follow their owner and are left alone."""
+    if v is None or v.uid == DEFAULT or not isinstance(idb, bpy.types.Object) \
+            or idb.get("b4d_internal") or idb.get("b4d_owner"):
+        return False
+    key = make_key(idb, "b4d_enabled")
+    if key is None or category(key) not in scene.b4d_var_what or key in b:
+        return False
+    b[key] = False
+    allc[v.uid][key] = bool(getattr(idb, "b4d_enabled", True))
+    return True
+
+
 def sweep(scene=None):
     """Compare every watched item with its last look and record what changed. Blender reports no update for hidden
     objects or for some edits (a material slot, a switched-off object), so this runs shortly after any edit and
@@ -1190,6 +1260,8 @@ def sweep(scene=None):
             _snap[p] = now
             if old is not None:
                 changed |= _record(scene, v, idb, old, now, allc, b)
+            else:
+                changed |= _born(scene, v, idb, allc, b)
     if changed:
         _put_base(scene, b)
         _put(v, allc[v.uid])
@@ -1233,10 +1305,11 @@ def _on_update(scene, depsgraph):
         now = snapshot(idb)
         old = _snap.get(p)
         _snap[p] = now
-        if old is None:
-            continue
         if allc is None:
             allc, b = _all(scene), base(scene)
+        if old is None:
+            changed |= _born(scene, v, idb, allc, b)                 # made just now: this variation's own
+            continue
         changed |= _record(scene, v, idb, old, now, allc, b)
     _quiet[0] = True
     try:

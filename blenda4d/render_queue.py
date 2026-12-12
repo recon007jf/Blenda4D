@@ -1551,7 +1551,6 @@ def _basic(layout, context, j):
         lab = sp.row()
         lab.alignment = style.names()
         lab.label(text=title)
-        from . import style
         sw = style._switch_icon(bool(getattr(props, attr))) if attr == "auto_rename" and style.is_modern() else 0
         if sw:                                       # Modern: a switch, its button the width of the cell
             sp.prop(props, attr, text=" ", icon_value=sw, emboss=False)

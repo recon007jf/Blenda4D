@@ -670,6 +670,9 @@ class Fill:
             def make(*a, **kw):
                 out = attr(*a, **kw)
                 if isinstance(out, tuple):               # panel(): (header, body)
+                    if name == "panel" and isinstance(out[0], bpy.types.UILayout):
+                        from . import pin                # drawn for real: open or not, for the page scrolled (pin.py)
+                        pin.remember_panel(a[0] if a else kw.get("idname"), out[1] is not None)
                     return tuple(Fill(o) if o is not None else None for o in out)
                 return Fill(out)
             return make

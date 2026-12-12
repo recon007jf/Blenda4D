@@ -1,0 +1,70 @@
+/Users/josephlf/Documents/AI_Experiemnts/Blenda4D_release/audit_variations/leak_audit.py:250: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+AUDIT sockets {'Mode': 'Mode', 'Count': 'Count', 'Position': 'Position', 'Scale': 'Scale'}
+AUDIT Default snapshot {"Logo.location": [0.0, 0.0, 0.0], "Logo.rotation": [0.0, 0.0, 0.0], "Logo.scale": [1.0, 1.0, 1.0], "Logo.material": "Red", "Cube2.material": "Red", "Green.base_color": [0.0, 1.0, 0.0, 1.0], "Red.base_color": [1.0, 0.0, 0.0, 1.0], "Key.location": [3.0, 0.0, 3.0], "Fill.location": [-2.0, 1.0, 3.0], "Key.energy": 100.0, "Key.color": [1.0, 1.0, 1.0], "ClonerD.Mode": "Linear", "ClonerD.Count": 3, "ClonerD.Position": [0.0, 50.0, 0.0], "ClonerD.Scale": [100.0, 100.0, 100.0], "ClonerD.eval_verts": 3, "Box.visibility": [true, true, true, true], "Box3.visibility": [true, true, true, true], "Box2.parent": null, "Box2.world_location": [-3.0, 3.0, 0.0], "Logo2.world_location": [0.0, 4.0, 0.0], "Logo2.visibility": [true, true, true, true], "DelMe.exists": true, "DupSrc.visibility": [true, true, true, true], "scene.camera": "CamD", "scene.render_setting": "Final", "scene.frame_end": 1, "scene.resolution_x": 160, "NewPrim.visibility": "OFF", "NewCloner.visibility": "OFF", "NewMoText.visibility": "OFF", "NewLight.visibility": "OFF", "NewCam.visibility": "OFF", "DupSrc.001.visibility": "OFF"}
+Warning: 2 × Draw window and swap: 44.0300 ms, average: 22.01497900 ms
+AUDIT A active, recording: True
+/Users/josephlf/Documents/AI_Experiemnts/Blenda4D_release/audit_variations/leak_audit.py:431: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  fresh = bpy.data.materials.new("Fresh"); fresh.use_nodes = True
+Warning: 2 × Draw window and swap: 50.8921 ms, average: 25.44604150 ms
+Warning: 2 × Draw window and swap: 59.9540 ms, average: 29.97700001 ms
+AUDIT VISIT C right after its edits (C, shows C): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+AUDIT VISIT A edited after C was made (A, shows A): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+AUDIT VISIT 1 Default (Default, shows Default): 31 ok, 3 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+AUDIT    FAIL scene.resolution_x: expected 160 got 140
+Warning: 2 × Draw window and swap: 52.2426 ms, average: 26.12131250 ms
+AUDIT VISIT 2 A (A, shows A): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+Warning: 2 × Draw window and swap: 50.2251 ms, average: 25.11256249 ms
+AUDIT VISIT 3 B (B, shows B): 32 ok, 2 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+Warning: 2 × Draw window and swap: 53.5448 ms, average: 26.77237500 ms
+AUDIT VISIT 4 A (A, shows A): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+Warning: 2 × Draw window and swap: 49.8582 ms, average: 24.92910399 ms
+AUDIT VISIT 5 Default (Default, shows Default): 31 ok, 3 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+AUDIT    FAIL scene.resolution_x: expected 160 got 140
+Warning: 2 × Draw window and swap: 53.2095 ms, average: 26.60475000 ms
+AUDIT VISIT 6 C (C, shows C): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+Warning: 2 × Draw window and swap: 50.6803 ms, average: 25.34014599 ms
+AUDIT VISIT 7 Default (Default, shows Default): 31 ok, 3 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+AUDIT    FAIL scene.resolution_x: expected 160 got 140
+01:19.498  blend            | Read blend: "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/audit.blend"
+Warning: 2 × Draw window and swap: 50.6759 ms, average: 25.33793749 ms
+Info: Saved as "audit.blend"
+AUDIT VISIT reopen (Default shown at save) (Default, shows Default): 31 ok, 3 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+AUDIT    FAIL scene.resolution_x: expected 160 got 140
+AUDIT VISIT reopen A (A, shows A): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+Warning: 2 × Draw window and swap: 51.5222 ms, average: 25.76110451 ms
+AUDIT VISIT reopen B (B, shows B): 32 ok, 2 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+Warning: 2 × Draw window and swap: 52.9621 ms, average: 26.48106251 ms
+AUDIT VISIT reopen C (C, shows C): 33 ok, 1 fail
+AUDIT    FAIL NewCloner.visibility: expected ON got [True, True, True, False]
+Warning: 2 × Draw window and swap: 48.4218 ms, average: 24.21087501 ms
+AUDIT VISIT reopen Default (Default, shows Default): 31 ok, 3 fail
+AUDIT    FAIL Box2.parent: expected None got ClonerD
+AUDIT    FAIL DelMe.exists: expected True got False
+AUDIT    FAIL scene.resolution_x: expected 160 got 140
+Warning: 2 × Draw window and swap: 51.6153 ms, average: 25.80766649 ms
+Info: Saved "audit.blend"
+AUDIT RQ compare {"Default": {"rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/Default_0001.png", "exists": true, "size_app": [140, 90], "size_rq": [140, 90], "mean_diff": 0.0}, "A": {"rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/A_0001.png", "exists": true, "size_app": [120, 90], "size_rq": [140, 90]}, "C": {"rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/C_0001.png", "exists": true, "size_app": [120, 90], "size_rq": [140, 90]}, "B": {"rq_file": "/private/tmp/claude-501/s/296599388934/scratchpad/varaudit/out/rq_out/B_0001.png", "exists": true, "size_app": [140, 90], "size_rq": [140, 90], "mean_diff": 0.0}} {"A-B": 0.0874, "A-C": 0.0642, "A-Default": 0.0686, "B-C": 0.1191, "B-Default": 0.0733, "C-Default": 0.0986}
+AUDIT selection part {"before": {"S1": [true, true, true, true], "S2": [false, true, true, false]}, "A": {"S1": [false, true, true, false], "S2": [false, true, true, false]}, "Default": {"S1": [true, true, true, true], "S2": [true, true, true, true]}}
+AUDIT DONE
+11:47.352  blend            | Saved session recovery to "/var/folders/_8/r058zfsx73n1nz2xby1dmzwc0000gn/T/quit.blend"
+
+Blender quit

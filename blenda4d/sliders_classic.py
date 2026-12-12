@@ -101,7 +101,65 @@ def _families():
         yield f"s{i}", float, top, -top             # a value that may go below zero: the fill starts at -top
 
 
+STAND_IN = ("b4d_fill_", "b4d_num_")
+
+
+def real_of(block, ident):
+    """(owner, attribute, index) of the real setting a slider stand-in or twin on this data-block reads and writes
+    (here or in sliders.py), or None: keys, Variations and the right-click menu act on that one, not the stand-in."""
+    if block is None or not isinstance(ident, str) or not ident.startswith(STAND_IN):
+        return None
+    from . import sliders
+    for mod in (__import__(__name__, fromlist=["_targets"]), sliders):
+        t = mod._targets.get((block.as_pointer(), ident))
+        if t is not None:
+            try:
+                return mod._owner(block, t)
+            except (AttributeError, ReferenceError, TypeError, ValueError, KeyError):
+                return None
+    return None
+
+
+class BLENDA4D_OT_key_stand_in(bpy.types.Operator):
+    """I (Alt+I) over a number drawn with a slider: the key goes on (comes off) the real setting it shows"""
+    bl_idname = "blenda4d.key_stand_in"
+    bl_label = "Key the Setting"
+    bl_options = {"INTERNAL", "UNDO"}
+    delete: bpy.props.BoolProperty(options={"SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        found = getattr(context, "property", None)
+        if not found or len(found) != 3:
+            return {"PASS_THROUGH"}
+        owner, ident, _index = found
+        real = real_of(getattr(owner, "id_data", None), ident)
+        if real is None:
+            return {"PASS_THROUGH"}
+        owner, attr, index = real
+        try:
+            if self.delete:
+                owner.keyframe_delete(attr, index=index)
+            else:
+                owner.keyframe_insert(attr, index=index)
+        except (RuntimeError, TypeError):
+            return {"CANCELLED"}
+        for a in context.screen.areas:
+            a.tag_redraw()
+        return {"FINISHED"}
+
+
+_keymaps = []
+
+
 def register():
+    bpy.utils.register_class(BLENDA4D_OT_key_stand_in)
+    kc = bpy.context.window_manager.keyconfigs.addon
+    if kc:
+        km = kc.keymaps.new(name="User Interface", space_type="EMPTY")     # over any button, before Blender's own
+        _keymaps.append((km, km.keymap_items.new(BLENDA4D_OT_key_stand_in.bl_idname, "I", "PRESS", head=True)))
+        kmi = km.keymap_items.new(BLENDA4D_OT_key_stand_in.bl_idname, "I", "PRESS", alt=True, head=True)
+        kmi.properties.delete = True
+        _keymaps.append((km, kmi))
     for fam, kind, top, low in _families():
         for n in range(SLOTS):
             name = f"b4d_fill_{fam}_{n}"
@@ -116,6 +174,16 @@ def register():
 
 
 def unregister():
+    for km, kmi in _keymaps:
+        try:
+            km.keymap_items.remove(kmi)
+        except (ReferenceError, RuntimeError):
+            pass
+    _keymaps.clear()
+    try:
+        bpy.utils.unregister_class(BLENDA4D_OT_key_stand_in)
+    except RuntimeError:
+        pass
     for name in _names:
         try:
             delattr(bpy.types.ID, name)

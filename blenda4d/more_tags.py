@@ -1393,7 +1393,7 @@ class B4DXTag(bpy.types.PropertyGroup):
     vib_rot_amp_y: P.FloatVectorProperty(name="Amplitude", size=3, min=0.0, subtype="EULER", get=_shown("vib_rot_amp")[0], set=_shown("vib_rot_amp")[1],
                                          description="How far the object shakes around each axis")
     vib_rot_freq: P.FloatProperty(name="Frequency", default=1.0, min=0.01, soft_max=30.0, update=_vib, description="Swings per second")
-    seed: P.IntProperty(name="Seed", default=12345, min=0, update=lambda s, c: (_vibrate(s.id_data), _motion_camera(s.id_data)),
+    seed: P.IntProperty(name="Seed", default=12345, min=0, update=lambda s, c: (_vibrate(s.id_data), _motion_camera(s.id_data)) and None,
                         description="Another number gives another, equally random, motion")
 
     mcam_on: P.BoolProperty()

@@ -829,6 +829,7 @@ class BLENDA4D_OT_mm_drag(bpy.types.Operator):
     def _box(self, context):
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))
         y0, y1 = sorted((_drag["box"][1], _drag["box"][3]))
+        cap = _cap(context, self.region)           # 1.0.1 crashed here: cap was never set (#81)
         if cap is not None:
             y0, y1 = min(y0, cap), min(y1, cap)
         hit = []
@@ -972,6 +973,14 @@ def add_tags(context, ob, mats):
         a.tag_redraw()
 
 
+def _cap(context, region):
+    """Height above which the fixed top of the panel sits; None when the panel is not scrolled."""
+    from . import pin
+    if region is not None and pin.offset_of(region) > 0:
+        return region.height - (GRID_TOP + _tool_scale[0] - 1.25) * 20 * context.preferences.system.ui_scale
+    return None
+
+
 def _draw_drag():
     context = bpy.context
     if not _drag or roles.role(context.area) != "MATERIALS":
@@ -981,9 +990,7 @@ def _draw_drag():
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     from . import pin
     region = context.region
-    cap = None                                      # the fixed top is never drawn over (Joseph, Dec 8)
-    if region is not None and pin.offset_of(region) > 0:
-        cap = region.height - (GRID_TOP + _tool_scale[0] - 1.25) * 20 * context.preferences.system.ui_scale
+    cap = _cap(context, region)                     # the fixed top is never drawn over (Joseph, Dec 8)
     gpu.state.blend_set("ALPHA")
     if "box" in _drag:
         x0, x1 = sorted((_drag["box"][0], _drag["box"][2]))

@@ -146,6 +146,31 @@ _VALUES = {"scale_x": 1.0, "scale_y": 1.0, "ui_units_x": 0.0, "ui_units_y": 0.0,
            "activate_init": False}
 
 
+_open = {}                   # (region pointer, fold-out section idname) -> open, as last drawn (remember_panel)
+
+
+def remember_panel(idname, is_open):
+    """A fold-out section drawn for real: whether it is open, so the same section scrolled up under the pinned top is
+    counted at its full height (an open one left out as one row made the page shorter, and the scroll stopped short)."""
+    region = bpy.context.region
+    if region is not None:
+        _open[(region.as_pointer(), idname)] = is_open
+
+
+def _is_open(name, a, kw):
+    if name == "panel_prop":                             # its open state is the property it names
+        try:
+            data, prop = (list(a) + [kw.get("data"), kw.get("property")])[:2]
+            return bool(getattr(data, prop))
+        except (AttributeError, TypeError):
+            return False
+    idname = a[0] if a else kw.get("idname")
+    closed = a[1] if len(a) > 1 else kw.get("default_closed", False)
+    region = bpy.context.region
+    got = _open.get((region.as_pointer(), idname)) if region is not None else None
+    return (not closed) if got is None else got
+
+
 class _Sink:
     """Takes everything drawn into an item scrolled up under the pinned top, draws none of it, and counts its rows."""
     __slots__ = ("_kids", "_across", "_scale")
@@ -162,15 +187,21 @@ class _Sink:
     def __getattr__(self, name):
         if name in _VALUES:
             return _VALUES[name]
+        if name.startswith("_"):                            # not a layout call: a stand-in looking for the layout under
+            raise AttributeError(name)                      # it (sliders.prop) finds none, and draws into this sink
 
         def call(*_a, **kw):
             if name in _MAKERS:
                 sub = _Sink(across=name in _ACROSS)
                 self._kids.append(sub)
                 return sub
-            if name in ("panel", "panel_prop"):             # a fold-out section: counted as its header, closed
+            if name in ("panel", "panel_prop"):             # a fold-out section: its header, and its body when open
                 self._kids.append(1)
-                return _Sink(), None
+                if not _is_open(name, _a, kw):
+                    return _Sink(), None
+                body = _Sink()
+                self._kids.append(body)
+                return _Sink(), body
             if name == "separator":
                 self._kids.append(0.3 * kw.get("factor", _a[0] if _a else 1.0))
                 return None

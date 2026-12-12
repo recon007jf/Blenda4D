@@ -11,6 +11,12 @@ Licence: on 4 December 2026 (Discord DM, 3:57 PM PT) Bluerei wrote "I agree to t
 GPL-3.0-or-later." He was told beforehand that 93 icons in `source/blenda/` were drawn after his style, and his
 agreement covers his set and those icons. The screenshot is kept with the Blenda 4D project records.
 
+Public domain: on 9 December 2026 (Discord DM, 10:35 AM PT) Bluerei was asked whether his icon set, plus the 93 icons
+drawn in his style, could be released under CC0 so anyone can use them freely, and he replied "yep go for it". So
+everything in this folder (his set, the icons drawn after his style, and the switch pictures) is released as Public
+Domain (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/). Credit to Bluerei is kept here and in the
+listing as thanks. The screenshot is kept with the Blenda 4D project records.
+
 Three of his deformer icons share a name with another of his icons, so their PNGs are named `deformer_camera`,
 `deformer_mesh` and `deformer_spline`.
 

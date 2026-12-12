@@ -81,7 +81,8 @@ def gen():
             found.setdefault(p.rpartition(".")[2], y)
     print("FIELDS", found, flush=True)
     check("the Spline field is found by hovering it", "b4d_pe_spline" in found)
-    check("a setting that is not an object field is found too", "b4d_pe_thick" in found)
+    number = next((k for k in found if k == "b4d_pe_thick" or k.startswith("b4d_fill_")), None)   # numbers are drawn
+    check("a setting that is not an object field is found too", number is not None)        # with sliders (sliders.py)
     if "b4d_pe_spline" not in found:
         return
 
@@ -100,7 +101,7 @@ def gen():
     check("a mesh is refused by the Spline field", em.b4d_pe_spline is None)
     check("nothing moved in the hierarchy", me.parent is None and sp.parent is None)
     # the spline onto Thickness: nothing changes
-    drag("Spline", found["b4d_pe_thick"])
+    drag("Spline", found[number])
     yield 1.0
     check("let go on a number field: nothing changes", em.b4d_pe_spline is None and sp.parent is None)
     # the spline onto the Spline field: it is filled

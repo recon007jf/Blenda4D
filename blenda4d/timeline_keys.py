@@ -36,6 +36,13 @@ def target(context):
     block = getattr(owner, "id_data", None)
     if block is None or not prop:
         return None
+    from . import sliders_classic
+    real = sliders_classic.real_of(block, prop)          # a number drawn with a slider: the setting it shows
+    if real is not None:
+        owner, prop, index = real
+        block = getattr(owner, "id_data", None)
+        if block is None:
+            return None
     if prop in SHOWN and isinstance(owner, bpy.types.Object):
         return owner, SHOWN[prop], SWAP[index] if 0 <= index < 3 else -1
     try:
