@@ -168,9 +168,9 @@ def retime(context, saved, fn):
 def drop_overlaid(saved):
     """Keys moved onto others replace them, as one key per frame is all a curve can hold."""
     for fc in {t[0] for t in saved}:
-        moved = {round(kp.co.x) for kp in fc.keyframe_points if kp.select_control_point}
-        for kp in reversed(list(fc.keyframe_points)):
-            if not kp.select_control_point and round(kp.co.x) in moved:
+        moved = {round(kp.co.x, 3) for kp in fc.keyframe_points if kp.select_control_point}
+        for kp in reversed(list(fc.keyframe_points)):              # the same frame, not just the same whole frame:
+            if not kp.select_control_point and round(kp.co.x, 3) in moved:   # 10.25 stays by 10
                 fc.keyframe_points.remove(kp, fast=True)
 
 

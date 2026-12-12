@@ -124,10 +124,11 @@ def stop_all():
 
 
 def run_steps(gen, done=None):
-    """Run a generator one step per redraw; a step that fails while the window is not ready is retried."""
+    """Run a generator one step per redraw. A step that fails ends the layout (a generator cannot go on after an
+    error): it is reported, the curtain over a whole build is lifted at once, and done() is not called as if the
+    layout had been built."""
     from . import magnify
     magnify.leave_all()                                    # areas are split and joined: plain views only
-    state = {"retries": 20}
     _active[0] += 1
     epoch = _epoch[0]
 
@@ -143,14 +144,13 @@ def run_steps(gen, done=None):
                 done()
             return None
         except RuntimeError as ex:
-            state["retries"] -= 1
-            if state["retries"] > 0:
-                return 0.25
             _active[0] -= 1
-            print("Blenda 4D: layout step gave up:", ex)
+            curtain(False)
+            print("Blenda 4D: layout step failed, the layout was not finished:", ex)
             return None
         except Exception:
             _active[0] -= 1
+            curtain(False)
             raise
     bpy.app.timers.register(tick)
 

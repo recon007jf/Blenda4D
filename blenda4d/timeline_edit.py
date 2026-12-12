@@ -1015,8 +1015,10 @@ class BLENDA4D_OT_tl_command(bpy.types.Operator):
     @staticmethod
     def _unused(context, curves):
         A.new_token()
-        dead = [fc for fc in curves if not len(fc.keyframe_points) or (
-            not len(fc.modifiers) and len({round(kp.co.y, 6) for kp in fc.keyframe_points}) == 1 and BLENDA4D_OT_tl_command._flat(fc))]
+        # Only a track with nothing in it at all: no key, no modifier (Noise too) and no baked sample. A track that holds
+        # one value the whole time is kept: it is the user's, not unused (Joseph, Dec 11 2026).
+        dead = [fc for fc in curves
+                if not len(fc.keyframe_points) and not len(fc.modifiers) and not len(fc.sampled_points)]
         from bpy_extras import anim_utils
         n = 0
         for fc in dead:
@@ -1029,10 +1031,6 @@ class BLENDA4D_OT_tl_command(bpy.types.Operator):
         A.update(context, [])
         return n
 
-    @staticmethod
-    def _flat(fc):
-        return all(abs(kp.handle_left[1] - kp.co.y) < 1e-6 and abs(kp.handle_right[1] - kp.co.y) < 1e-6
-                   or kp.interpolation != "BEZIER" for kp in fc.keyframe_points)
 
 
 class _OnKeys:

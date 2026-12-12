@@ -387,6 +387,11 @@ def gravity_vector(scene):
     return g
 
 
+def owns_gravity(scene):
+    """Blenda sets the scene's gravity only where its dynamics are in use."""
+    return bool(getattr(scene, "b4d_dyn_gravity", 0.0) or gravities(scene) or any(tagged(o) for o in scene.objects))
+
+
 def sync_gravity(scene):
     g = gravity_vector(scene)
     if not scene.use_gravity:
@@ -421,8 +426,10 @@ def frame_range(scene):
 
 
 def sync_world(scene):
-    """The project's Simulation settings into Blender's Rigid Body World (every cloth reads them in _sync_cloth)."""
-    sync_gravity(scene)
+    """The project's Simulation settings into Blender's Rigid Body World (every cloth reads them in _sync_cloth). The
+    gravity only where Blenda's dynamics own it: a plain Blender rigid-body scene keeps its own."""
+    if owns_gravity(scene):
+        sync_gravity(scene)
     w = world(scene)
     w.enabled = True
     w.time_scale = scene.b4d_dyn_time_scale
@@ -1875,8 +1882,10 @@ classes = (B4DBody, BLENDA4D_OT_dyn_bake, BLENDA4D_OT_dyn_initial, BLENDA4D_OT_d
 
 @bpy.app.handlers.persistent
 def _on_update(scene, depsgraph=None):
-    """A Gravity object added, turned, changed or deleted: the bodies' gravity follows."""
-    if _busy[0] or scene.rigidbody_world is None and not any(tagged(o) for o in scene.objects):
+    """A Gravity object added, turned, changed or deleted: the bodies' gravity follows. Only in a scene Blenda's
+    dynamics own (a Blenda body, a Gravity object or the project Gravity): a plain Blender rigid-body scene keeps the
+    gravity it was given."""
+    if _busy[0] or not owns_gravity(scene):
         return
     g = gravity_vector(scene)
     if (Vector(scene.gravity) - g).length > 1e-6 or not scene.use_gravity:
