@@ -12,6 +12,10 @@ These are Blender's own interface icons, recoloured for Blenda 4D's colour hiera
   and Remove buttons; `done__queue.png`, Blender's check mark in green, and `rendering__queue.png`,
   `failed__queue.png`, `waiting__queue.png`, plain dots drawn by the script, for the queue's Status column.
 - `phong__om.png`: the Object Manager's Phong tag, drawn for Blenda 4D.
+- `lay_active_on__layers.png`, `lay_active_off__layers.png`, `lay_mute__layers.png`, `lay_reset__layers.png`,
+  `lay_select_active__layers.png`, `lay_solo_active__layers.png`, `lay_solo_prev__layers.png`,
+  `lay_solo_next__layers.png` and `lay_states__layers.png`: the Layer Manager toolbar's utility buttons, drawn for
+  Blenda 4D in the grey and orange of the other `lay_*` icons.
 
 Blender is free software under the GNU General Public License (see Blender's `COPYING`); these recoloured copies are
 distributed under the same terms as the rest of this add-on (GPL-3.0-or-later). They are made by `tools/tint_icons.py`.

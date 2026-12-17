@@ -147,10 +147,13 @@ class BLENDA4D_OT_render_still(bpy.types.Operator):
         from .render_settings import prime_simulations
         prime_simulations(scene, scene.frame_current)
         viewer.begin(scene, scene.frame_current, scene.frame_current, False)
+        from . import render_tokens
+        render_tokens.expand_for_render(scene)               # resolve the $tokens before the render starts
         try:
             return bpy.ops.render.render("INVOKE_DEFAULT", use_viewport=self.use_viewport, write_still=True)
         except RuntimeError as ex:
             viewer.failed()
+            render_tokens.restore_after_render(scene)        # the render never started; put the tokens back
             self.report({"ERROR"}, str(ex))
             return {"CANCELLED"}
 

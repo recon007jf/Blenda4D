@@ -20,10 +20,10 @@ HOSTS = ("ATTRIBUTES", "MATERIALS", "ASSETS")         # one area each: a page ca
 GUESTS = ("MATERIALS", "ASSETS", "VARIATIONS", "RENDER", "RENDER_QUEUE")   # what can be a tab of another manager
 #        (Render Settings and the Render Queue come from the viewport's tab row: viewtabs.py)
 TITLES = {"ATTRIBUTES": "Attributes", "MATERIALS": "Materials", "ASSETS": "Asset Browser", "VARIATIONS": "Variations",
-          "LAYERS": "Layers",
+          "LAYERS": "Layers", "LAYER_STATES": "Layer States",
           "OBJECTS": "Objects", "RENDER_QUEUE": "Render Queue", "RENDER": "Render Settings"}
 HOME = {"ATTRIBUTES": ["VARIATIONS"]}                 # the groups until something is moved
-OWN = {"ATTRIBUTES": ("LAYERS",)}                     # pages a host always shows as tabs after its guests (not movable)
+OWN = {"ATTRIBUTES": ("LAYERS", "LAYER_STATES")}      # pages a host always shows as tabs after its guests (not movable)
 
 
 ORDER = "b4d_tab_order"                               # on the workspace: {row: [names]}, a row's tabs as you put them
@@ -61,8 +61,11 @@ def reorder(where, row, names, name, before):
 
 
 def own_pages(host):
-    """The host's fixed tabs: the Layer Manager in the Attribute Manager while layers are on (layers_ui.py)."""
-    return [n for n in OWN.get(host, ()) if n != "LAYERS" or hasattr(bpy.types.Scene, "b4d_layers")]
+    """The host's fixed tabs: the Layer Manager and the Layer States Manager in the Attribute Manager, while
+    their modules are on (layers_ui.py, layer_states.py)."""
+    return [n for n in OWN.get(host, ())
+            if (n != "LAYERS" or hasattr(bpy.types.Scene, "b4d_layers"))
+            and (n != "LAYER_STATES" or hasattr(bpy.types.Scene, "b4d_layer_states"))]
 KEY = "b4d_tabs"                                      # on the workspace: {host: [guest, ...]}
 ON = "b4d_tab_on"                                     # on the workspace: {host: the guest shown}; none: the host's own page
 
@@ -421,6 +424,9 @@ def draw_page(layout, context, name):
         managers.draw_variations(layout, context)
     elif name == "LAYERS":
         layout.separator(factor=0.2)                       # layers_ui draws the Layer Manager under the tab row
+    elif name == "LAYER_STATES":
+        from . import layer_states
+        layer_states.draw(layout, context)
     elif name == "MATERIALS":
         managers.materials_page(layout, context)
     elif name == "ASSETS":

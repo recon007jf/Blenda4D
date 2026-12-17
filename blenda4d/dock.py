@@ -65,7 +65,7 @@ def set_side(window, name, where):
 
 def movable(name):
     from . import tabs
-    return name in HOME or name in tabs.GUESTS or name == "PV" or name == "LAYERS"   # Layers: split off only (splitpage.py)
+    return name in HOME or name in tabs.GUESTS or name == "PV" or name in ("LAYERS", "LAYER_STATES")   # the Attribute Manager's own pages: split off only (splitpage.py)
 
 
 # --- where a drop would land ----------------------------------------------------------------------------------------
@@ -101,10 +101,10 @@ def target(window, x, y, name=None):
             return a, "SPLIT"                              # its lower part: the page gets a section of its own there
         if r is not None and _title_hit(r, y) and name is not None and splitpage.page_of(window, host) == name:
             return a, "TAB"                                # a split-off page back onto its host's tab row
-        if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host or name in ("LAYERS", "ATTRIBUTES"):
+        if r is None or not _title_hit(r, y) or name in (None, host) or tabs.host_of(window, name) == host or name in ("LAYERS", "LAYER_STATES", "ATTRIBUTES"):
             return None
         return a, "TAB"
-    if name == "LAYERS":
+    if name in ("LAYERS", "LAYER_STATES"):
         return None
     if name in viewtabs.GUESTS:                            # Render Settings, the Render Queue: home to the viewport's row
         return viewtabs.target(window, x, y, name)
