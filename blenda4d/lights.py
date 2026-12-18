@@ -10,6 +10,7 @@ import os
 import bpy
 
 from . import kinds
+from . import shading
 
 # kind -> (Blender light type, name, icon, tooltip)
 KINDS = {
@@ -28,8 +29,9 @@ BASE = {"POINT": "light", "SPOT": "spot_light", "AREA": "area_light", "SUN": "in
 ENERGY = {"POINT": 1000.0, "SPOT": 1000.0, "AREA": 500.0, "SUN": 3.0}
 HEIGHT = 3.0                                   # new lights sit this far above the origin
 LABEL = "Light Object"
-TABS = [("OBJECT", "General"), ("DETAILS", "Details"), ("SHADOW", "Shadow")]
-TITLES = {"OBJECT": "General", "DETAILS": "Details", "SHADOW": "Shadow", "PROFILE": "Profile"}
+TABS = [("OBJECT", "General"), ("DETAILS", "Details"), ("SHADOW", "Shadow"), ("LIGHT_LINKING", "Light Linking")]
+TITLES = {"OBJECT": "General", "DETAILS": "Details", "SHADOW": "Shadow", "LIGHT_LINKING": "Light Linking",
+          "PROFILE": "Profile"}
 FALLOFF_NODE, MULTIPLY_NODE = "B4D Falloff", "B4D Profile Strength"
 
 
@@ -429,7 +431,7 @@ def _page(rows_fn):
 
 
 PAGES = {"OBJECT": _page(rows_general), "DETAILS": _page(rows_details), "SHADOW": _page(rows_shadow),
-         "PROFILE": _page(rows_profile)}
+         "PROFILE": _page(rows_profile), "LIGHT_LINKING": shading.page}
 
 
 def rows(ob, tab):

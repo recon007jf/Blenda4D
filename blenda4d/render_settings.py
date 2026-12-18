@@ -99,6 +99,10 @@ TRACK = (
     ("cycles", "texture_limit_render"), ("render", "preview_pixel_size"),
     ("eevee", "use_shadows"), ("eevee", "shadow_ray_count"), ("eevee", "shadow_step_count"),
     ("eevee", "use_raytracing"), ("eevee", "use_fast_gi"),
+    # EEVEE Light Paths: clamping and light strength
+    ("eevee", "clamp_surface_direct"), ("eevee", "clamp_surface_indirect"),
+    ("eevee", "clamp_volume_direct"), ("eevee", "clamp_volume_indirect"),
+    ("eevee", "direct_light_intensity"), ("eevee", "indirect_light_intensity"),
     ("display.shading", "light"), ("display.shading", "color_type"), ("display.shading", "show_backface_culling"),
     ("display.shading", "show_xray"), ("display.shading", "show_shadows"), ("display.shading", "show_cavity"),
     ("display.shading", "show_object_outline"), ("display.shading", "show_specular_highlight"),
@@ -1337,6 +1341,14 @@ def draw_engine(col, scene):
         _auto(col, ee, "shadow_step_count", "Shadow Steps")
         _auto(col, ee, "use_raytracing", "Raytracing")
         _auto(col, ee, "use_fast_gi", "Fast GI")
+        _group(col, "Light Paths")
+        _auto(col, ee, "clamp_surface_direct", "Clamp Surface Direct")
+        _auto(col, ee, "clamp_surface_indirect", "Clamp Surface Indirect")
+        _auto(col, ee, "clamp_volume_direct", "Clamp Volume Direct")
+        _auto(col, ee, "clamp_volume_indirect", "Clamp Volume Indirect")
+        _group(col, "GI Intensity")
+        _auto(col, ee, "direct_light_intensity", "Direct Intensity")
+        _auto(col, ee, "indirect_light_intensity", "Indirect Intensity")
         _group(col, "Volumes")
         for attr, label in (("volumetric_tile_size", "Resolution"), ("volumetric_samples", "Steps"),
                             ("volumetric_sample_distribution", "Distribution"), ("volumetric_start", "Start"),

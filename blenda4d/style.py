@@ -199,6 +199,13 @@ def pic_kw(name, **fallback):
     return {"icon_value": iv} if iv else fallback
 
 
+def pic_any_kw(name, **fallback):
+    """Layout keywords: the set's picture `name` in both styles, so a control whose meaning no built-in icon
+    carries shows the same clear glyph in Classic as in Modern. Falls back when the picture is missing."""
+    p = _icons().get("set/" + name.lower()) if name else None
+    return {"icon_value": p.icon_id} if p is not None else fallback
+
+
 def modern_icon(name):
     """icon_value of Modern's picture for icon `name` (any case), or None: then the Classic icon is used. Always None
     in Classic."""

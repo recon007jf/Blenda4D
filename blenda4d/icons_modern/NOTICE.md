@@ -32,6 +32,11 @@ his file the same name in `icon_map.py`.
 ## Other pictures
 
 - `switch_on.png`, `switch_off.png`: the on/off switch, drawn for Blenda 4D by `tools/modern_icons.py`.
+- `hierarchy.png`: the tree glyph (trunk, top stub, two branches, two node blocks) the Shading tab's Children toggle
+  shows, drawn for Blenda 4D on 17 December 2026 by `tools/modern_hierarchy.py`. Replaced 17 December 2026 (evening)
+  by the user-supplied icon `BUILDS/Shading Tab/icon-ref-04.png` (512x512, box-downscaled to 128x128, same #909090
+  grey): a trunk with three branches ending in hollow node blocks. `tools/modern_hierarchy.py` no longer generates
+  the shipped picture.
 
 ## Rules
 
