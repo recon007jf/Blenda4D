@@ -45,7 +45,7 @@ def _reaches(gen, ob):
         seen.add(o.name)
         for lst in fx.LISTS + ("b4d_field_list",):
             todo += [e.obj for e in getattr(o, lst, ())]
-        for tag in getattr(o, "b4d_ftags", ()):                 # fields in the Cloner's field tags
+        for tag in (*getattr(o, "b4d_ftags", ()), getattr(o, "b4d_ms_stack", None)):    # in its field tags, its Multi Shader
             todo += [f.obj for f in getattr(tag, "fields", ())]
     return False
 
@@ -222,6 +222,8 @@ def create(context, k):
     else:
         for e in [o for o in sel if fx.is_effector(o) or _particle_force(o)]:   # a selected effector or force takes the field
             add_field(e, ob)
+        for fn in FIELD_HOMES:
+            fn(context, ob, sel)
         subject = getattr(context.window_manager, "b4d_am_subject", "")
         if subject.startswith("OTAG:"):                                     # made from a tag's page: it joins that page's list
             name, _s, key = subject[5:].rpartition(":")
@@ -397,6 +399,7 @@ def _list(col, ob, which):
 
 
 FIELD_ROWS = []      # fn(left, right, effector, index, entry) -> True when it drew the row's name (moclone_field_layers.py)
+FIELD_HOMES = []     # fn(context, new field, what was selected): more lists a new field joins (moclone_multishader.py)
 FIELD_EXTRAS = []    # fn(layout, effector): more under the fields list
 
 

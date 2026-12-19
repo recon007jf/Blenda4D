@@ -7,13 +7,11 @@ own file under `blenda4d/` and plugs in through `kinds.py`, so most items touch 
 1. **Cloning tools (MoClone)**, the rest (`moclone*.py`): the Cloner, Matrix, Fracture, Voronoi Fracture, MoText,
    MoExtrude, PolyFX, MoSpline, Tracer and MoInstance are in, with the first seven effectors plus Formula, Inheritance,
    Push Apart, ReEffector, Sound, Spline, Volume and Group, nine fields, clone physics, the field tags, and the Blend
-   and Sort clone modes with Modify Clone on the effectors (`moclone_modify.py`).
-   Still to come: more field layers (the stack, blend modes, Remap, Curve, Step and Time are in,
-   `moclone_field_layers.py`): Delay, Decay and Freeze, which remember earlier frames, and the stack in the field tags'
-   lists, which still take the strongest field; Weight Paint and the Selection tool for clones; a cache for the Matrix,
-   Fracture and the other MoClone generators (the Cloner's Cache is in, `moclone_cache.py`); Multi Shader modes that
-   follow a field or Modify Clone (the Multi Shader is in, `moclone_multishader.py`, dealing materials by Iterate,
-   Random or Along); more than one of each field tag per object; a random Modify Clone per clone from the Random
+   and Sort clone modes with Modify Clone on the effectors (`moclone_modify.py`). The Multi Shader
+   (`moclone_multishader.py`) deals materials by Iterate, Random, Along, Fields or Modify Clone.
+   Still to come: more field layers (the stack, blend modes, Remap, Curve, Step and Time are in, for effectors and the
+   field tags, `moclone_field_layers.py`): Delay, Decay and Freeze, which remember earlier frames; Weight Paint and the Selection tool for clones; a cache for the Matrix,
+   Fracture and the other MoClone generators (the Cloner's Cache is in, `moclone_cache.py`); more than one of each field tag per object; a random Modify Clone per clone from the Random
    effector (today every effector moves the value by its strength alone).
 
 ## Timeline (`timeline.py`, `timeline_edit.py`, `timeline_pages.py`, `timeline_keys.py`)
