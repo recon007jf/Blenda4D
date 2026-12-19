@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The effector's Fields list as a layer stack.
+"""The Fields list as a layer stack: an effector's, and a field tag's (field_tags.py).
 
 The list is read from the bottom up: the value starts at none (or at full strength when the list has no field object)
 and each entry, from the lowest to the top, changes it. Every entry has a Blend mode and its Opacity:
@@ -13,7 +13,10 @@ Besides field objects the stack takes layers, which change the value below them:
   Step   the value in a number of equal steps
   Time   what is below fades in from a start frame to an end frame (Loop: again and again)
 Layer settings are drawn under the list for the layer clicked. Values reach the clones live (drivers); adding,
-removing or moving entries rebuilds the Cloner's nodes, as for fields."""
+removing or moving entries rebuilds the Cloner's nodes, as for fields. value_at() is the same stack worked out in Python
+for one point (the Field Driver tag)."""
+import math
+
 import bpy
 
 from . import gen_caps as gc, moclone_fx as fx, moclone_fx_ui as ui
@@ -49,9 +52,9 @@ def _blend(nodes, links, v, x, a, mode):
         mix(_math(nodes, "MULTIPLY", v, x, links)), mix(_math(nodes, "MINIMUM", v, x, links)), mix(x)])
 
 
-def _layer(nodes, links, eff, j, it, v):
+def _layer(nodes, links, owner, path, it, v):
     def d(prop, expr="var"):
-        return fx._driven(nodes, eff, f"b4d_field_list[{j}].{prop}", expr)
+        return fx._driven(nodes, owner, f"{path}.{prop}", expr)
     k = it.b4d_kind
     if k == "REMAP":
         lo, hi = d("b4d_lo", "var*0.01"), d("b4d_hi", "var*0.01")
@@ -82,27 +85,91 @@ def _layer(nodes, links, eff, j, it, v):
     return v
 
 
-def stack(nodes, links, eff):
-    """The list from the bottom up. None when it is empty: the effector works at full strength, as before."""
-    entries = list(getattr(eff, "b4d_field_list", []))
-    used = [(j, it) for j, it in enumerate(entries) if (fx.is_field(it.obj) and not is_layer(it)) or is_layer(it)]
+def _used(entries):
+    return [(j, it) for j, it in enumerate(entries) if is_layer(it) or fx.is_field(it.obj)]
+
+
+def _start(used):
+    """What the bottom of the list begins with: none, or full strength when there are only layers."""
+    return 0.0 if any(not is_layer(it) for _j, it in used) else 1.0
+
+
+def stack_of(nodes, links, owner, path, entries):
+    """The list at owner.path from the bottom up. None when it is empty."""
+    used = _used(entries)
     if not used:
         return None
     start = nodes.new("ShaderNodeValue")                      # a socket: the blends mix two sockets
-    start.outputs[0].default_value = 0.0 if any(not is_layer(it) for _j, it in used) else 1.0
+    start.outputs[0].default_value = _start(used)
     v = start.outputs[0]
     for j, it in reversed(used):
-        a = _math(nodes, "MULTIPLY", fx._driven(nodes, eff, f"b4d_field_list[{j}].on"),
-                  fx._driven(nodes, eff, f"b4d_field_list[{j}].opacity", "var*0.01"), links)
-        mode = fx._driven(nodes, eff, f"b4d_field_list[{j}].b4d_blend")
-        x = _layer(nodes, links, eff, j, it, v) if is_layer(it) else fx.field_value(nodes, links, it.obj)
+        at = f"{path}[{j}]"
+        a = _math(nodes, "MULTIPLY", fx._driven(nodes, owner, at + ".on"),
+                  fx._driven(nodes, owner, at + ".opacity", "var*0.01"), links)
+        mode = fx._driven(nodes, owner, at + ".b4d_blend")
+        x = _layer(nodes, links, owner, at, it, v) if is_layer(it) else fx.field_value(nodes, links, it.obj)
         v = _blend(nodes, links, v, x, a, mode)
     return v
 
 
+def stack(nodes, links, eff):
+    """The effector's list. None when it is empty: the effector works at full strength, as before."""
+    return stack_of(nodes, links, eff, "b4d_field_list", getattr(eff, "b4d_field_list", []))
+
+
+def sig_of(j, it):
+    return f"L{j}:{it.b4d_kind}:{it.b4d_curve.name if it.b4d_curve else ''}"
+
+
 def signature(eff, pad):
-    return [f"{pad}  L{j}:{it.b4d_kind}:{it.b4d_curve.name if it.b4d_curve else ''}"
-            for j, it in enumerate(getattr(eff, "b4d_field_list", [])) if is_layer(it)]
+    return [f"{pad}  {sig_of(j, it)}" for j, it in enumerate(getattr(eff, "b4d_field_list", [])) if is_layer(it)]
+
+
+# --- the same in Python -------------------------------------------------------------------------------------------------------
+def _clamp01(v):
+    return min(max(v, 0.0), 1.0)
+
+
+def _layer_at(it, v, frame):
+    k = it.b4d_kind
+    if k == "REMAP":
+        lo, span = it.b4d_lo * 0.01, (it.b4d_hi - it.b4d_lo) * 0.01
+        out = _clamp01((v - lo) / (span if abs(span) >= 1e-4 else 1e-4))      # Start at End: a hard step, as in the nodes
+        return 1.0 - out if it.b4d_invert else out
+    if k == "STEP":
+        n = max(it.b4d_steps, 1)
+        return math.floor(_clamp01(v) * n) / n
+    if k == "TIME":
+        length = max(it.b4d_end - it.b4d_start, 1)
+        gone = frame - it.b4d_start
+        return v * ((gone % length) / length if it.b4d_loop else _clamp01(gone / length))
+    if k == "CURVE" and it.b4d_curve is not None and CURVE_NODE in it.b4d_curve.nodes:
+        m = it.b4d_curve.nodes[CURVE_NODE].mapping
+        m.initialize()
+        return m.evaluate(m.curves[0], v)
+    return v
+
+
+def value_at(entries, field, frame):
+    """The list worked out for one point: field(object) gives a field's strength there. 0 when it is empty."""
+    used = _used(entries)
+    if not used:
+        return 0.0
+    v = _start(used)
+    for _j, it in reversed(used):
+        a = it.opacity * 0.01 if it.on else 0.0
+        x = _layer_at(it, v, frame) if is_layer(it) else field(it.obj)
+        mode = it.b4d_blend
+        if mode == "MAX":
+            v = max(v, x * a)
+        elif mode == "ADD":
+            v += x * a
+        elif mode == "SUBTRACT":
+            v -= x * a
+        else:
+            to = v * x if mode == "MULTIPLY" else min(v, x) if mode == "MIN" else x
+            v += (to - v) * a
+    return v
 
 
 def curve_tree():
@@ -120,7 +187,7 @@ def curve_tree():
 
 
 def own_curves(*_args):
-    """A duplicated effector (or a copied entry) points at the same curve: give every Curve layer after the first a
+    """A duplicated effector or tagged object (or a copied entry) points at the same curve: give every Curve layer after the first a
     copy of its own, so editing one curve leaves the other alone. Not while a render runs: no new data then."""
     if bpy.app.is_job_running("RENDER"):
         return
@@ -128,7 +195,7 @@ def own_curves(*_args):
     for ob in sorted(bpy.data.objects, key=lambda o: (o.library is not None, o.name)):
         if ob.library is not None:
             continue
-        for it in getattr(ob, "b4d_field_list", ()):
+        for it in [*getattr(ob, "b4d_field_list", ()), *(f for tag in getattr(ob, "b4d_ftags", ()) for f in tag.fields)]:
             t = it.b4d_curve if getattr(it, "b4d_kind", "") == "CURVE" else None
             if t is None:
                 continue
@@ -158,7 +225,11 @@ def extras(col, eff):
     i = eff.b4d_field_index
     if not 0 <= i < len(eff.b4d_field_list) or not is_layer(eff.b4d_field_list[i]):
         return
-    it = eff.b4d_field_list[i]
+    settings(col, eff.b4d_field_list[i])
+
+
+def settings(col, it):
+    """The settings of one layer."""
     label, icon, _tip = LAYERS[it.b4d_kind]
     col.separator()
     col.label(text=f"{label} Layer", icon=icon)
@@ -181,6 +252,16 @@ def extras(col, eff):
         c.template_curve_mapping(it.b4d_curve.nodes[CURVE_NODE], "mapping")
 
 
+def new_layer(entries, kind):
+    """A layer on top of the list: it works on everything below."""
+    it = entries.add()
+    it.b4d_kind = kind
+    it.b4d_blend = "OVER"
+    if kind == "CURVE":
+        it.b4d_curve = curve_tree()
+    entries.move(len(entries) - 1, 0)
+
+
 class BLENDA4D_OT_layer_add(bpy.types.Operator):
     bl_idname = "blenda4d.field_layer_add"
     bl_label = "Add Layer"
@@ -196,12 +277,7 @@ class BLENDA4D_OT_layer_add(bpy.types.Operator):
         eff = bpy.data.objects.get(self.owner) or context.active_object
         if eff is None or not fx.is_effector(eff):
             return {"CANCELLED"}
-        it = eff.b4d_field_list.add()
-        it.b4d_kind = self.kind
-        it.b4d_blend = "OVER"
-        if self.kind == "CURVE":
-            it.b4d_curve = curve_tree()
-        eff.b4d_field_list.move(len(eff.b4d_field_list) - 1, 0)     # on top: it works on everything below
+        new_layer(eff.b4d_field_list, self.kind)
         eff.b4d_field_index = 0
         ui._restructure(None, context)
         return {"FINISHED"}
@@ -235,21 +311,22 @@ class BLENDA4D_MT_layer_add(bpy.types.Menu):
 
 
 # --- registration -----------------------------------------------------------------------------------------------------------
-def _props():
+def _props(live=ui._live):
+    """What an entry of a Fields list needs to be in a stack; live: what runs when a value changes."""
     P = bpy.props
     return {
         "b4d_kind": P.EnumProperty(name="Kind", items=KINDS, default="FIELD", description="A field object, or a layer"),
-        "b4d_blend": P.EnumProperty(name="Blend", items=BLENDS, default="MAX", update=ui._live,
+        "b4d_blend": P.EnumProperty(name="Blend", items=BLENDS, default="MAX", update=live,
                                     description="How this entry joins what is below it in the list"),
-        "b4d_lo": P.FloatProperty(name="Start", default=0.0, soft_min=0.0, soft_max=100.0, subtype="PERCENTAGE", update=ui._live,
+        "b4d_lo": P.FloatProperty(name="Start", default=0.0, soft_min=0.0, soft_max=100.0, subtype="PERCENTAGE", update=live,
                                   description="The value below that becomes none"),
-        "b4d_hi": P.FloatProperty(name="End", default=100.0, soft_min=0.0, soft_max=100.0, subtype="PERCENTAGE", update=ui._live,
+        "b4d_hi": P.FloatProperty(name="End", default=100.0, soft_min=0.0, soft_max=100.0, subtype="PERCENTAGE", update=live,
                                   description="The value below that becomes full"),
-        "b4d_invert": P.BoolProperty(name="Invert", default=False, update=ui._live, description="Full becomes none and none full"),
-        "b4d_steps": P.IntProperty(name="Steps", default=4, min=1, max=1000, update=ui._live, description="How many steps"),
-        "b4d_start": P.IntProperty(name="Start Frame", default=1, update=ui._live, description="Where the fade begins"),
-        "b4d_end": P.IntProperty(name="End Frame", default=50, update=ui._live, description="Where the fade reaches full"),
-        "b4d_loop": P.BoolProperty(name="Loop", default=False, update=ui._live, description="Fade in again after each end frame"),
+        "b4d_invert": P.BoolProperty(name="Invert", default=False, update=live, description="Full becomes none and none full"),
+        "b4d_steps": P.IntProperty(name="Steps", default=4, min=1, max=1000, update=live, description="How many steps"),
+        "b4d_start": P.IntProperty(name="Start Frame", default=1, update=live, description="Where the fade begins"),
+        "b4d_end": P.IntProperty(name="End Frame", default=50, update=live, description="Where the fade reaches full"),
+        "b4d_loop": P.BoolProperty(name="Loop", default=False, update=live, description="Fade in again after each end frame"),
         "b4d_curve": P.PointerProperty(name="Curve", type=bpy.types.NodeTree, description="The curve's own small node group"),
     }
 
