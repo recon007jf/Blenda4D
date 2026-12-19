@@ -56,7 +56,7 @@ def _restructure(self, context):
     owner = getattr(self, "id_data", None)
     for g in _cloners():
         if owner is None or not isinstance(owner, bpy.types.Object) or _reaches(g, owner):
-            g["b4d_fx_sig"] = []
+            g["b4d_fx_sig"] = fx.STALE
     from . import generators
     generators.sync_all()
 

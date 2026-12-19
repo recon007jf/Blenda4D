@@ -270,7 +270,8 @@ def _build(ob):
 def _touch(ob):
     ob.pop("b4d_ftag_sig", None)
     if ob.get("b4d_type") == "cloner":                  # the Cloner's nodes read its MoClone tags
-        ob["b4d_fx_sig"] = []
+        from . import moclone_fx
+        ob["b4d_fx_sig"] = moclone_fx.STALE
         from . import generators
         generators.sync_all()
     _sync(bpy.context.scene)

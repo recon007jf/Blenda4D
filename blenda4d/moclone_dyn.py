@@ -60,8 +60,9 @@ def _simulated(gen, value):
 
 
 def _clones(gen):
-    """[(child, matrix in world, colour)] for each clone as it is now."""
-    from . import generators as g
+    """[(child, matrix in world, colour, its Multi Shader material or None)] for each clone as it is now."""
+    from . import generators as g, moclone_multishader, moclone_nodes
+    moclone_multishader.ready(gen)
     _simulated(gen, False)
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
@@ -72,23 +73,25 @@ def _clones(gen):
     pc = geo.instances_pointcloud() if geo is not None else None
     kids = g.kids_of(gen)
     if pc is not None and kids:
-        tf, ref, col = pc.attributes.get("instance_transform"), pc.attributes.get(".reference_index"), pc.attributes.get("b4d_color")
+        tf, ref, col = pc.attributes.get("instance_transform"), pc.attributes.get(moclone_nodes.PICK), pc.attributes.get("b4d_color")
         sel = pc.attributes.get("b4d_sel")
         reset = bool(g.gval(gen, "Reset Coordinates"))
         for i in range(len(pc.points)):
-            child = kids[min(max(ref.data[i].value if ref else 0, 0), len(kids) - 1)]
+            k, mat = moclone_multishader.picked(gen, ref.data[i].value if ref else 0, len(kids))
+            child = kids[k]
             m = Matrix([list(r) for r in tf.data[i].value]) if tf is not None else Matrix.Identity(4)
             rel = gen.matrix_world.inverted() @ child.matrix_world
             if reset:
                 rel = Matrix.LocRotScale(None, rel.to_quaternion(), rel.to_scale())
-            out.append((child, gen.matrix_world @ m @ rel, tuple(col.data[i].color) if col is not None else (1, 1, 1, 1)))
+            out.append((child, gen.matrix_world @ m @ rel, tuple(col.data[i].color) if col is not None else (1, 1, 1, 1), mat))
             gen_sel.append(sel.data[i].value > 0.5 if sel is not None else True)
     _simulated(gen, on(gen))
     return out
 
 
-def _shape_mesh(child, cache):
-    m = cache.get(child.name)
+def _shape_mesh(child, cache, mat=None):
+    key = (child.name, mat.name if mat else None)
+    m = cache.get(key)
     if m is None:
         dg = bpy.context.evaluated_depsgraph_get()
         m = bpy.data.meshes.new_from_object(child.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
@@ -99,7 +102,10 @@ def _shape_mesh(child, cache):
         if not m.materials:
             from .moclone_nodes import clone_color_material
             m.materials.append(clone_color_material())
-        cache[child.name] = m
+        if mat is not None:
+            from . import moclone_multishader
+            moclone_multishader.wear(m, mat)
+        cache[key] = m
     return m
 
 
@@ -429,8 +435,8 @@ def rebuild(gen):
         have = have[:len(clones)]
         cache = {}
         new = []
-        for i, (child, mw, col) in enumerate(clones):
-            shape = _shape_mesh(child, cache)
+        for i, (child, mw, col, mat) in enumerate(clones):
+            shape = _shape_mesh(child, cache, mat)
             if i < len(have):
                 ob = have[i]
                 if ob.data != shape:
@@ -494,8 +500,8 @@ def _signature(gen):
             obs += [f.obj for f in e.obj.b4d_field_list if f.obj is not None]
             vals.append(str([round(getattr(e.obj, p), 4) if isinstance(getattr(e.obj, p), float) else str(tuple(getattr(e.obj, p))) if hasattr(getattr(e.obj, p), "__len__") else str(getattr(e.obj, p))
                              for p in ("b4d_fx_strength", "b4d_fx_pos", "b4d_fx_scale", "b4d_fx_rot", "b4d_fx_pos_on", "b4d_fx_seed")]))
-    from . import field_tags
-    vals += field_tags.signature(gen)
+    from . import field_tags, moclone_multishader
+    vals += field_tags.signature(gen) + moclone_multishader.state(gen)
     for _i, t in field_tags.entries(gen):
         obs += [f.obj for f in t.fields if f.obj is not None]
         vals.append(str(round(t.threshold, 3)))

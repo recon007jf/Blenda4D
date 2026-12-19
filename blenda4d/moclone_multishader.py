@@ -31,6 +31,36 @@ def materials(gen):
     return [e.material for e in gen.b4d_ms_list if e.material is not None]
 
 
+def ready(gen):
+    """Before the clones' picks are read: the Cloner's nodes are up to date, and keep the picks."""
+    from . import generators
+    mod = generators.gen_mod(gen)
+    if mod is not None and mod.node_group is not None and not mn.stores_pick(mod.node_group):
+        gen["b4d_fx_sig"] = fx.STALE
+    generators.sync_all()
+
+
+def picked(gen, ref, n):
+    """What a clone's pick (moclone_nodes.PICK) means: (its child's number, of n; the material it wears or None). With a
+    Multi Shader the Cloner holds one copy of each child per material (shapes_step), else just the children."""
+    mats = materials(gen)
+    child, k = divmod(max(ref, 0), len(mats)) if mats else (max(ref, 0), 0)
+    return min(child, n - 1), mats[k] if mats else None
+
+
+def wear(me, mat):
+    """The whole mesh in one material, as the Cloner's Set Material gives it."""
+    me.materials.clear()
+    me.materials.append(mat)
+    me.polygons.foreach_set("material_index", [0] * len(me.polygons))
+
+
+def state(gen):
+    """The settings that decide which clone wears what, as text (clone physics makes its bodies again on a change)."""
+    mats = materials(gen)
+    return [f"ms:{[m.name for m in mats]}:{gen.b4d_ms_mode}:{gen.b4d_ms_seed}"] if mats else []
+
+
 # --- nodes ------------------------------------------------------------------------------------------------------------------
 def shapes_step(nodes, links, o, shapes, pick):
     """Each child once per material; the clone's child and its material pick the copy (child x count + material)."""

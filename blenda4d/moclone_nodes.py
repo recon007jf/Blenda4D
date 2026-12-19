@@ -514,6 +514,14 @@ def shared_points(nodes, links, o, label="Cloner Points"):
         return clone_points(nodes, links, o)
 
 
+PICK = "b4d_pick"     # each clone's shape: its number in shapes (clone physics and Make Editable read it, picks())
+
+
+def stores_pick(tree):
+    """Whether the Cloner's nodes keep each clone's pick (nodes from older files do not)."""
+    return any(n.bl_idname == "GeometryNodeStoreNamedAttribute" and n.inputs["Name"].default_value == PICK for n in tree.nodes)
+
+
 def cloner_material(gen):
     """The material on the Cloner itself (its Material tag), or None."""
     return next((sl.material for sl in getattr(gen, "material_slots", []) if sl.material), None) if gen else None
@@ -577,6 +585,8 @@ def build_cloner(nodes, links, o, kids, effect=None):
     pick = _pick(nodes, links, o, len(shapes), geo)
     for step in SHAPE_STEPS:
         shapes, pick = step(nodes, links, o, shapes, pick)
+    geo = _store(nodes, links, geo, PICK, "INT", pick)           # Blender numbers the instances anew when some shape is unused
+    pick = _attr(nodes, PICK, "INT")
     g2i = nodes.new("GeometryNodeGeometryToInstance")
     for g in reversed(shapes):                                   # the socket keeps the last link first
         links.new(g, g2i.inputs[0])
