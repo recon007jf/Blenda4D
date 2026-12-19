@@ -896,6 +896,7 @@ def apply_one(nodes, links, geo, gen, i, e, w, depth=0):
 
 
 AFTER = []           # fn(nodes, links, geo, effector, w) -> geo, after each effector (moclone_modify.py: Modify Clone)
+EFFECTED = []        # fn(nodes, links, gen, geo) -> geo, after all of them, in every generator (moclone_cache.py: a Bake node)
 
 
 
@@ -917,6 +918,12 @@ def effect_fn(gen, lst="b4d_fx_list", drop_hidden=True):
     """geo -> geo through the Cloner's effectors in list order; hidden clones go at the end (drop_hidden False: they
     keep b4d_hidden = 1, for generators that hide pieces themselves)."""
     def effect(nodes, links, geo):
+        geo = _effect(nodes, links, geo)
+        for step in EFFECTED:
+            geo = step(nodes, links, gen, geo)
+        return geo
+
+    def _effect(nodes, links, geo):
         items = effectors_of(gen, lst)
         from . import field_tags
         geo = field_tags.clone_tags(nodes, links, gen, geo)            # MoClone Weightmap and Selection
