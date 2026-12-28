@@ -81,19 +81,33 @@ ROTATION_MODES = (("XYZ", "XYZ"), ("XZY", "XZY"), ("YXZ", "YXZ"), ("YZX", "YZX")
 def _assign(ob, loc=None, rot=None, scale=None):
     """Write the given parts back in the chosen space, keeping the others as they are.
 
-    In Object Mode with a pivot other than Object Origin, the rotation and scale are applied around that pivot:
-    the matrix is translated so the pivot sits at the origin, transformed, and translated back.
+    With a pivot other than Object Origin and no explicit position, a rotation or
+    scale edit is applied as the CHANGE from the current value around the pivot
+    point, so re-entering the same value is a no-op and the object does not drift.
+    An explicit position wins over the pivot (the Update button passes all three
+    parts): the object ends exactly at the given values.
     """
     l0, r0, s0 = _parts(ob)
-    m = Matrix.LocRotScale(loc if loc is not None else l0,
-                           rot if rot is not None else r0,
-                           scale if scale is not None else s0)
     space = _space()
-    pivot = _pivot()
-    if pivot != "ORIGIN" and (rot is not None or scale is not None):
-        p = _pivot_world(ob)
-        if p is not None:
-            m = Matrix.Translation(p) @ m @ Matrix.Translation(-p)
+    p = _pivot_space(ob) if (loc is None and _pivot() != "ORIGIN"
+                             and (rot is not None or scale is not None)) else None
+    if p is None:
+        m = Matrix.LocRotScale(loc if loc is not None else l0,
+                               rot if rot is not None else r0,
+                               scale if scale is not None else s0)
+    else:
+        # Delta around the pivot: rotation by (requested @ current^-1), scale by the
+        # per-axis factor along the final rotation's axes. The linear part stays a
+        # clean rotation @ scale, so the getters read the requested values back.
+        delta = Matrix.Identity(4)
+        if scale is not None:
+            factors = tuple(t / c if abs(c) > 1e-9 else 1.0 for t, c in zip(scale, s0))
+            if factors != (1.0, 1.0, 1.0):
+                rm = (rot if rot is not None else r0).to_matrix().to_4x4()
+                delta = rm @ Matrix.Diagonal((*factors, 1.0)) @ rm.inverted()
+        if rot is not None:
+            delta = delta @ (rot @ r0.inverted()).to_matrix().to_4x4()
+        m = Matrix.Translation(p) @ delta @ Matrix.Translation(-p) @ Matrix.LocRotScale(l0, r0, s0)
     if space == "WORLD":
         ob.matrix_world = m
     elif space == "PARENT":
@@ -112,6 +126,25 @@ def _pivot_world(ob):
         if obs:
             return sum((o.matrix_world.translation for o in obs), Vector()) / len(obs)
     return None
+
+
+def _pivot_space(ob):
+    """The Object Mode pivot point in the chosen space, or None if there is none.
+
+    For an unparented object every chosen space is world space, so the world point
+    is used directly (this also avoids reading a possibly stale matrix_world in
+    headless runs). With a parent, the point is converted into the parent-relative
+    space the chosen matrix lives in.
+    """
+    p = _pivot_world(ob)
+    if p is None:
+        return None
+    space = _space()
+    if space == "WORLD" or ob.parent is None:
+        return p
+    if space == "PARENT":
+        return ob.parent.matrix_world.inverted() @ p
+    return (ob.parent.matrix_world @ ob.matrix_parent_inverse).inverted() @ p
 
 
 # --- Edit Mode: the selection as a set of vertices ----------------------------------------------------------------
@@ -192,6 +225,9 @@ def _pivot_local(ob, verts):
 # moment of the first edit, so the Apply button can push them as one step. Applying
 # an unchanged value is a no-op (P translates by zero, R rotates by zero, S scales
 # by one, Size matches the current dimensions), so capturing all four is safe.
+# They belong to the object (and the Object/Edit Mode) they were captured from:
+# any other object's fields show that object's actual values, and Update stays
+# disabled until the pending object is active again.
 
 def _auto_apply():
     wm = _wm()
@@ -203,6 +239,21 @@ def _has_pending():
     return getattr(wm, "b4d_cm_has_pending", False) if wm is not None else False
 
 
+def _pending_for(ob):
+    """Whether the pending values belong to this object in its current mode.
+
+    The values are captured per object (and per Object/Edit Mode): any other
+    object's fields show that object's actual values, and Update stays disabled
+    until the object the values belong to is active again.
+    """
+    wm = _wm()
+    if wm is None or not getattr(wm, "b4d_cm_has_pending", False):
+        return False
+    if getattr(wm, "b4d_cm_pending_object", None) is not ob:
+        return False
+    return (ob.mode == "EDIT") == getattr(wm, "b4d_cm_pending_edit", False)
+
+
 def _store_pending(ob, prop, value):
     """Capture all four properties as pending, with the edited one set to value."""
     wm = _wm()
@@ -212,11 +263,13 @@ def _store_pending(ob, prop, value):
     wm.b4d_cm_pending_rot = tuple(value) if prop == "rot" else _get_rot(ob)
     wm.b4d_cm_pending_scale = tuple(value) if prop == "scale" else _get_scale(ob)
     wm.b4d_cm_pending_size = tuple(value) if prop == "size" else _get_size(ob)
+    wm.b4d_cm_pending_object = ob
+    wm.b4d_cm_pending_edit = ob.mode == "EDIT"
     wm.b4d_cm_has_pending = True
 
 
 def _get_pos(self):
-    if not _auto_apply() and _has_pending():
+    if not _auto_apply() and _pending_for(self):
         return tuple(_wm().b4d_cm_pending_pos)
     verts, _bm = _edit_verts(self)
     if verts:
@@ -246,7 +299,7 @@ def _set_pos(self, value):
 
 
 def _get_rot(self):
-    if not _auto_apply() and _has_pending():
+    if not _auto_apply() and _pending_for(self):
         return tuple(_wm().b4d_cm_pending_rot)
     verts, _bm = _edit_verts(self)
     if verts:
@@ -280,7 +333,7 @@ def _set_rot(self, value):
 
 
 def _get_scale(self):
-    if not _auto_apply() and _has_pending():
+    if not _auto_apply() and _pending_for(self):
         return tuple(_wm().b4d_cm_pending_scale)
     verts, _bm = _edit_verts(self)
     if verts:
@@ -312,7 +365,7 @@ def _set_scale(self, value):
 
 
 def _get_size(self):
-    if not _auto_apply() and _has_pending():
+    if not _auto_apply() and _pending_for(self):
         return tuple(_wm().b4d_cm_pending_size)
     verts, _bm = _edit_verts(self)
     if verts:
@@ -368,10 +421,9 @@ class BLENDA4D_OT_cm_apply(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         wm = context.window_manager
-        return (not getattr(wm, "b4d_cm_auto_apply", True)
-                and getattr(wm, "b4d_cm_has_pending", False)
-                and context.view_layer is not None
-                and context.view_layer.objects.active is not None)
+        ob = context.view_layer.objects.active if context.view_layer is not None else None
+        return (ob is not None and not getattr(wm, "b4d_cm_auto_apply", True)
+                and _pending_for(ob))
 
     def execute(self, context):
         wm = context.window_manager
@@ -652,6 +704,10 @@ def register():
                                                              "off stores them as pending until Update is pressed")
     W.b4d_cm_has_pending = bpy.props.BoolProperty(name="Has Pending", default=False,
                                                   description="Whether manual-mode edits are waiting to be applied")
+    W.b4d_cm_pending_object = bpy.props.PointerProperty(name="Pending Object", type=bpy.types.Object,
+                                                        description="The object the pending values were captured from")
+    W.b4d_cm_pending_edit = bpy.props.BoolProperty(name="Pending Edit Mode", default=False,
+                                                   description="Whether the pending values were captured in Edit Mode")
     W.b4d_cm_pending_pos = bpy.props.FloatVectorProperty(name="Pending Position", size=3, default=(0.0, 0.0, 0.0))
     W.b4d_cm_pending_rot = bpy.props.FloatVectorProperty(name="Pending Rotation", size=3, default=(0.0, 0.0, 0.0))
     W.b4d_cm_pending_scale = bpy.props.FloatVectorProperty(name="Pending Scale", size=3, default=(1.0, 1.0, 1.0))
@@ -681,7 +737,7 @@ def unregister():
             delattr(bpy.types.Object, n)
     W = bpy.types.WindowManager
     for n in ("b4d_cm_space", "b4d_cm_size_mode", "b4d_cm_pivot_object", "b4d_cm_pivot_edit",
-              "b4d_cm_auto_apply", "b4d_cm_has_pending",
+              "b4d_cm_auto_apply", "b4d_cm_has_pending", "b4d_cm_pending_object", "b4d_cm_pending_edit",
               "b4d_cm_pending_pos", "b4d_cm_pending_rot", "b4d_cm_pending_scale", "b4d_cm_pending_size"):
         if hasattr(W, n):
             delattr(W, n)

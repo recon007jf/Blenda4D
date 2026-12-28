@@ -2,8 +2,10 @@
 #   blender -b --factory-startup --python tools/tests/coordman_engine.py
 #
 # Covers: Object Mode P/R/S round-trips and space conversion, pivot wrapping (Origin vs Cursor),
-# Edit Mode selection centre / apply-delta R and S / bounding-box Size, the Auto/Update pending
-# mechanism, and the Reset (pure) vs Apply (bake) operators' effect on world-space vertex positions.
+# pivot delta (re-setting the same value must not drift), Edit Mode selection centre / apply-delta
+# R and S / bounding-box Size, the Auto/Update pending mechanism (including pending values staying
+# tied to the object they were captured from), and the Reset (pure) vs Apply (bake) operators'
+# effect on world-space vertex positions.
 import math
 import os
 import sys
@@ -224,6 +226,69 @@ check(close(r2(ob4.location), (1.0, 0.0, 0.0), tol=0.02),
       f"Atomic _assign: P-only update translates cleanly, got {r2(ob4.location)}")
 
 wm.b4d_cm_auto_apply = True
+wm.b4d_cm_pivot_object = "ORIGIN"
+bpy.context.scene.cursor.location = (0.0, 0.0, 0.0)
+
+# ---------------------------------------------------------------- Pending values belong to their object
+# Regression: with Auto off, the pending values must not show on (or apply to)
+# a different active object than the one they were captured from.
+wm.b4d_cm_auto_apply = False
+wm.b4d_cm_space = "LOCAL"
+for o in bpy.context.selected_objects:
+    o.select_set(False)
+ob4.select_set(True)
+bpy.context.view_layer.objects.active = ob4
+ob4.location = (0.0, 0.0, 0.0)
+ob4.rotation_euler = (0.0, 0.0, 0.0)
+ob4.scale = (1.0, 1.0, 1.0)
+
+ob4.b4d_cm_pos = (50.0, 0.0, 0.0)          # pending on ob4
+check(close(r2(ob4.b4d_cm_pos), (50.0, 0.0, 0.0)), "Pending: getter shows pending on the edited object")
+
+ob2.select_set(True)
+bpy.context.view_layer.objects.active = ob2
+check(close(r2(ob2.b4d_cm_pos), (0.0, 0.0, 0.0)),
+      f"Pending: other object shows its own values: {r2(ob2.b4d_cm_pos)}")
+check(not bpy.ops.blenda4d.cm_apply.poll(), "Pending: Update disabled while another object is active")
+
+bpy.context.view_layer.objects.active = ob4
+check(close(r2(ob4.b4d_cm_pos), (50.0, 0.0, 0.0)), "Pending: values return with their object")
+check(bpy.ops.blenda4d.cm_apply.poll(), "Pending: Update enabled again on the pending object")
+bpy.ops.blenda4d.cm_apply()
+check(close(r2(ob4.location), (0.5, 0.0, 0.0)), f"Pending: Update applies to the right object: {r2(ob4.location)}")
+check(close(r2(ob2.location), (0.0, 0.0, 0.0)), "Pending: the other object was not touched")
+
+# ---------------------------------------------------------------- Pivot applies the change, not the whole transform
+# Regression: re-entering the same rotation or scale with a pivot other than
+# Object Origin must be a no-op; the old whole-matrix wrapping drifted the object.
+wm.b4d_cm_auto_apply = True
+wm.b4d_cm_pivot_object = "CURSOR"
+bpy.context.scene.cursor.location = (1.0, 0.0, 0.0)
+ob4.location = (0.0, 0.0, 0.0)
+ob4.rotation_euler = (0.0, 0.0, 0.0)
+ob4.scale = (1.0, 1.0, 1.0)
+bpy.context.view_layer.update()
+
+ob4.b4d_cm_rot = (0.0, 0.0, 90.0)
+bpy.context.view_layer.update()
+loc1 = r2(ob4.location)
+check(loc1 != (0.0, 0.0, 0.0), f"Pivot delta: first R edit orbits the cursor: {loc1}")
+for _ in range(3):
+    ob4.b4d_cm_rot = (0.0, 0.0, 90.0)
+    bpy.context.view_layer.update()
+check(close(r2(ob4.location), loc1, tol=0.001),
+      f"Pivot delta: re-setting the same R does not drift: {r2(ob4.location)} vs {loc1}")
+check(close(r2(ob4.b4d_cm_rot), (0.0, 0.0, 90.0), tol=0.1),
+      f"Pivot delta: R still reads 90: {r2(ob4.b4d_cm_rot)}")
+
+ob4.b4d_cm_scale = (2.0, 2.0, 2.0)
+bpy.context.view_layer.update()
+loc2, s2 = r2(ob4.location), r2(ob4.scale)
+ob4.b4d_cm_scale = (2.0, 2.0, 2.0)
+bpy.context.view_layer.update()
+check(close(r2(ob4.location), loc2, tol=0.001) and close(r2(ob4.scale), s2, tol=0.001),
+      f"Pivot delta: re-setting the same S does not drift: {r2(ob4.location)} {r2(ob4.scale)}")
+
 wm.b4d_cm_pivot_object = "ORIGIN"
 bpy.context.scene.cursor.location = (0.0, 0.0, 0.0)
 
