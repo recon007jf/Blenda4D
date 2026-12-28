@@ -2,7 +2,7 @@
 """The picked tool's settings in the Attribute Manager (GH #3, GH #117).
 
 Picking a tool in the tools column, a menu, the command bar or with the modelling keys (M, then a letter) makes
-the Attribute Manager show that tool's settings, as C4D shows a tool's attributes there: the same rows Blender's
+the Attribute Manager show that tool's settings: the same rows Blender's
 own Tool tab draws for the tool (its draw_settings), and for the few tools Blender draws no rows for, the
 settings of the action the tool runs. Every tool is covered — Move and the selection tools included. Clicking an
 object in the Object Manager brings the object's pages back, as it does after a tag or a material; picking a tool
