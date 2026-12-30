@@ -92,7 +92,7 @@ def bake():
 
 
 def test_registered():
-    check(C.TAB in kinds.KINDS["cloner"]["tabs"] and C.points_step in mn.POINT_STEPS and C.signature in fx.GEN_SIG,
+    check(C.TAB in kinds.KINDS["cloner"]["tabs"] and C.effected_step in fx.EFFECTED and C.signature in fx.GEN_SIG,
           "the Cloner has a Cache tab and the hooks are in place")
 
 
@@ -161,7 +161,7 @@ def test_switch():
     e.b4d_fx_pos_on = False
     want = lift(6)
     switch._unregister_mode()
-    check(C.TAB not in kinds.KINDS.get("cloner", {"tabs": []})["tabs"] and not mn.POINT_STEPS and not hasattr(bpy.types.Object, "b4d_cache_on"),
+    check(C.TAB not in kinds.KINDS.get("cloner", {"tabs": []})["tabs"] and C.effected_step not in fx.EFFECTED and not hasattr(bpy.types.Object, "b4d_cache_on"),
           "Blenda mode off: no Cache tab, hooks or settings")
     bpy.context.scene.frame_set(6)
     bpy.context.view_layer.update()
