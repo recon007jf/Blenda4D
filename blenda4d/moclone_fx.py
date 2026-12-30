@@ -91,6 +91,10 @@ def fields_of(eff):
     return [(i, f) for i, f in enumerate(getattr(eff, "b4d_field_list", [])) if is_field(f.obj) and _on(f.obj)]
 
 
+STALE = ["changed"]  # put in b4d_fx_sig: build the nodes again (never a real signature; [] is one, a Cloner with no
+                     # effectors whose children all have materials)
+
+
 def signature(gen):
     """What shapes the Cloner's nodes: its effectors and their fields, in order."""
     out = [f"bare:{c.name}" for c in gen.children if not any(sl.material for sl in getattr(c, "material_slots", []))]

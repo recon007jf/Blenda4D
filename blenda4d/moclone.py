@@ -333,7 +333,8 @@ def make_editable(context, gen):
     """Make Editable on a Cloner: a Null in its place with each clone as its own object (named after the child it
     copies, numbered), each at the clone's place and with the clone's colour as its object colour. True when done."""
     from mathutils import Matrix
-    from . import collapse
+    from . import collapse, moclone_multishader, moclone_nodes
+    moclone_multishader.ready(gen)
     dg = context.evaluated_depsgraph_get()
     geo = gen.evaluated_get(dg).evaluated_geometry()
     pc = geo.instances_pointcloud()
@@ -341,7 +342,7 @@ def make_editable(context, gen):
     if pc is None or not kids:
         return False
     tf = pc.attributes.get("instance_transform")
-    ref = pc.attributes.get(".reference_index")
+    ref = pc.attributes.get(moclone_nodes.PICK)
     col = pc.attributes.get("b4d_color")
     reset = bool(g.gval(gen, "Reset Coordinates"))
     sources = {}
@@ -361,8 +362,8 @@ def make_editable(context, gen):
         null.matrix_world = gen.matrix_world.copy()
         made = []
         for i in range(len(pc.points)):
-            k = ref.data[i].value if ref is not None else 0
-            child = kids[min(max(k, 0), len(kids) - 1)]
+            k, mat = moclone_multishader.picked(gen, ref.data[i].value if ref is not None else 0, len(kids))
+            child = kids[k]
             src = sources.get(child.name)
             if src is None:
                 continue
@@ -370,6 +371,8 @@ def make_editable(context, gen):
             for sl in child.material_slots:
                 if sl.material is not None:
                     ob.data.materials.append(sl.material)
+            if mat is not None:
+                moclone_multishader.wear(ob.data, mat)
             for coll in gen.users_collection:
                 coll.objects.link(ob)
             m = Matrix([list(r) for r in tf.data[i].value]) if tf is not None else Matrix.Identity(4)
