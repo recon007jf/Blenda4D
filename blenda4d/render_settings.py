@@ -818,6 +818,8 @@ class BLENDA4D_OT_render(bpy.types.Operator):
         prime_simulations(scene, scene.frame_end if anim else scene.frame_current)
         keep = scene.b4d_render.save or anim                 # animations are always written
         from . import viewer
+        from . import render_tokens
+        render_tokens.expand_for_render(scene)               # resolve the $tokens before the render starts
         if not bpy.app.background:
             first, last = (scene.frame_start, scene.frame_end) if anim else (scene.frame_current,) * 2
             viewer.begin(scene, first, last, keep)
@@ -826,6 +828,7 @@ class BLENDA4D_OT_render(bpy.types.Operator):
                                         animation=anim, write_still=not anim and (keep or not bpy.app.background))
         except RuntimeError as ex:
             viewer.failed()
+            render_tokens.restore_after_render(scene)        # the render never started; put the tokens back
             _restore()
             self.report({"ERROR"}, str(ex))
             return {"CANCELLED"}
@@ -1162,7 +1165,22 @@ def draw_save(col, scene):
     img = rd.image_settings
     _group(col, "Regular Image")
     col.prop(scene.b4d_render, "save", text="Save")
-    col.prop(rd, "filepath", text="File")
+    # The File row: path field with the Tokens menu beside it. Drawn as a split
+    # of the label column's right side, the way _field() sets a field beside its
+    # unit menu; col.row() would stack the button under the field instead.
+    right = _label_col(col, "File")
+    if _geo.get("narrow"):
+        sub = right.split(factor=_menu_f())
+        sub.prop(rd, "filepath", text="")
+        sub.label(text="")
+        col.menu("BLENDA4D_MT_render_tokens", text="Tokens", icon="FILE_TEXT")
+    else:
+        pair = right.split(factor=_menu_f())
+        pair.prop(rd, "filepath", text="")
+        rest_px = _right_px() * (1 - _menu_f())
+        rest = pair.split(factor=min(1.0, max(0.45, 110 * _s() / max(rest_px, 1))))
+        rest.menu("BLENDA4D_MT_render_tokens", text="Tokens", icon="FILE_TEXT")
+        rest.label(text="")
     col.prop(img, "file_format", text="Format")
     if len(img.bl_rna.properties["color_depth"].enum_items) > 1:
         col.row().prop(img, "color_depth", text="Depth", expand=True)

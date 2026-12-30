@@ -2,9 +2,9 @@
 """The Layer Manager, drawn in the Attribute Manager's area when its Layers tab is picked (Window > Layer Manager,
 Shift+F4).
 
-Top to bottom: a menu bar (Layers, Edit, View), a toolbar (+ makes a layer, the bin on the right deletes the selected
-ones), a heading (Name, then one letter per switch), then the layers as a tree: a fold box, the colour swatch, the name
-and the switches S V R M L A G D E X (layers.SWITCHES says what each does).
+Top to bottom: a menu bar (Layers, Edit, View), a toolbar (+ makes a layer, the layer utilities in between, the bin on
+the right deletes the selected ones), a heading (Name, then one letter per switch), then the layers as a tree: a fold
+box, the colour swatch, the name and the switches S V R M L A G D E X (layers.SWITCHES says what each does).
 
 Clicks:
   name           selects (Shift: a range, Ctrl/Cmd: one more or one less); double-click renames in place
@@ -198,16 +198,53 @@ def _menu_bar(w, top, c):
     return top - bar - 1 * s
 
 
-def _toolbar(w, top, c):
+# The layer utilities as toolbar buttons between New and Delete: argument -> (icon, label, tip, operator, props).
+# The same commands the Utilities menu offers (layer_states.py); "active" swaps its icon with the switch state.
+UTILITIES = (
+    ("active", ("lay_active", "Active Layer", "Keep objects made from now on on the selected layer",
+                "layer_active_toggle", {})),
+    ("mute", ("lay_mute", "Mute", "Turn the selected layers off", "layer_mute", {})),
+    ("reset", ("lay_reset", "Reset", "Put the selected layers' switches back to their defaults", "layer_reset", {})),
+    ("select_active", ("lay_select_active", "Select Active", "Select the layers the active object is on",
+                       "layer_select_active", {})),
+    ("solo_active", ("lay_solo_active", "Solo Active", "Show only the layers the active object is on",
+                     "layer_solo_active", {})),
+    ("solo_prev", ("lay_solo_prev", "Solo Previous", "Solo the layer before the soloed one",
+                   "layer_solo_step", {"next": False})),
+    ("solo_next", ("lay_solo_next", "Solo Next", "Solo the layer after the soloed one",
+                   "layer_solo_step", {"next": True})),
+    ("states", ("lay_states", "Layer States", "Open the Layer States Manager", "layer_state_manager", {})),
+)
+UTIL = dict(UTILITIES)
+
+
+def _toolbar(w, top, c, scene):
     s = _s()
     band = 30 * s
     _rect(0, top - band, w, top, c["back"])
     y0, y1 = top - band + 3 * s, top - 3 * s
+    cy = (y0 + y1) / 2
     for cmd, x in (("new", 6 * s), ("delete", w - 32 * s)):
         _rect(x, y0, x + 26 * s, y1, c["button"])
-        _icon("lay_new__layers" if cmd == "new" else "lay_delete__layers", x + 13 * s, (y0 + y1) / 2, 18 * s,
+        _icon("lay_new__layers" if cmd == "new" else "lay_delete__layers", x + 13 * s, cy, 18 * s,
               "+" if cmd == "new" else "x", c["text"])
         _hit((x, y0, x + 26 * s, y1), ("tool", cmd))
+    # the utilities fit between the two ends and shrink with the panel; on a narrow panel they stay in the menu
+    x0 = 38 * s
+    pitch = ((w - 36 * s) - x0) / len(UTILITIES)
+    if pitch >= 24 * s:
+        pitch = min(pitch, 28 * s)
+        width = pitch - 2 * s
+        on = bool(getattr(scene, "b4d_active_layer", False))
+        for i, (arg, (icon, label, tip, _op, _props)) in enumerate(UTILITIES):
+            if arg == "active":
+                name = "lay_active_%s__layers" % ("on" if on else "off")
+            else:
+                name = icon + "__layers"
+            x = x0 + i * pitch
+            _rect(x, y0, x + width, y1, c["button"])
+            _icon(name, x + width / 2, cy, min(18 * s, width - 8 * s))
+            _hit((x, y0, x + width, y1), ("tool", arg))
     _rect(0, top - band - 1 * s, w, top - band, c["edge"])
     return top - band - 1 * s
 
@@ -297,7 +334,7 @@ def _draw_all():
     S.top = h
     _rect(0, 0, w, h, c["tree"])
     y = _menu_bar(w, h, c)
-    y = _toolbar(w, y, c)
+    y = _toolbar(w, y, c, context.scene)
     cx0 = _col_x(scene, w)
     y = _heading(scene, w, y, c, cx0)
     _tree(scene, w, y, c, cx0)
@@ -325,10 +362,16 @@ def tip_for(action, scene):
         label, tip = sw[key]
         more = "  Ctrl/Cmd-click: the layers under it too. Drag down the column to set more layers." if kind == "switch" else ""
         return label, tip + "." + more
-    return {"tool": ("New Layer", "Make a new layer") if arg == "new" else ("Delete", "Delete the selected layers"),
-            "swatch": ("Color", "Double-click to pick the layer's colour"),
+    if kind == "tool":
+        if arg == "new":
+            return "New Layer", "Make a new layer"
+        if arg == "delete":
+            return "Delete", "Delete the selected layers"
+        util = UTIL.get(arg)
+        return (util[1], util[2]) if util else None
+    return {"swatch": ("Color", "Double-click to pick the layer's colour"),
             "name": ("Layer", "Click to select, double-click to rename. Drag onto another layer to put it under it, or "
-                              "onto objects in the Object Manager or the viewport to put them on this layer"),
+                             "onto objects in the Object Manager or the viewport to put them on this layer"),
             "fold": ("Fold", "Show or hide the layers under this one"),
             "empty": ("New Layer", "Double-click to make a new layer"),
             "menu": None}.get(kind)
@@ -456,8 +499,11 @@ class BLENDA4D_OT_lm_click(bpy.types.Operator):
         if kind == "tool":
             if arg == "new":
                 _new_layer(context)
-            else:
+            elif arg == "delete":
                 bpy.ops.blenda4d.layer_delete()
+            elif arg in UTIL:
+                icon, label, tip, op, props = UTIL[arg]
+                getattr(bpy.ops.blenda4d, op)(**props)
             redraw()
             return {"FINISHED"}
         if kind == "fold":
@@ -1155,6 +1201,8 @@ class BLENDA4D_MT_lm_edit(bpy.types.Menu):
         lay.menu("BLENDA4D_MT_lm_variations")
         lay.operator("blenda4d.layer_variation", text="Remove from Current Variation").remove = "CURRENT"
         lay.operator("blenda4d.layer_variation", text="Remove from All Variations").remove = "ALL"
+        lay.separator()
+        lay.menu("BLENDA4D_MT_lm_utilities")
 
 
 class BLENDA4D_MT_lm_switches(bpy.types.Menu):
@@ -1181,6 +1229,28 @@ class BLENDA4D_MT_lm_view(bpy.types.Menu):
         lay.menu("BLENDA4D_MT_lm_switches")
 
 
+class BLENDA4D_MT_lm_utilities(bpy.types.Menu):
+    """The layer utilities of layer_states.py"""
+    bl_idname = "BLENDA4D_MT_lm_utilities"
+    bl_label = "Utilities"
+
+    def draw(self, context):
+        lay = self.layout
+        lay.operator("blenda4d.layer_active_toggle",
+                     icon="CHECKBOX_HLT" if getattr(context.scene, "b4d_active_layer", False) else "CHECKBOX_DEHLT")
+        lay.separator()
+        lay.operator("blenda4d.layer_mute", icon="HIDE_OFF")
+        lay.operator("blenda4d.layer_reset", icon="LOOP_BACK")
+        lay.separator()
+        lay.operator("blenda4d.layer_select_active", icon="OBJECT_DATA")
+        lay.operator("blenda4d.layer_solo_active", icon="SOLO_ON")
+        lay.separator()
+        lay.operator("blenda4d.layer_solo_step", text="Solo Next Layer", icon="TRIA_RIGHT").next = True
+        lay.operator("blenda4d.layer_solo_step", text="Solo Previous Layer", icon="TRIA_LEFT").next = False
+        lay.separator()
+        lay.operator("blenda4d.layer_state_manager", icon="BOOKMARKS")
+
+
 class BLENDA4D_MT_lm_context(bpy.types.Menu):
     bl_idname = "BLENDA4D_MT_lm_context"
     bl_label = "Layer"
@@ -1197,6 +1267,8 @@ class BLENDA4D_MT_lm_context(bpy.types.Menu):
         lay.menu("BLENDA4D_MT_lm_variations")
         lay.separator()
         lay.operator("blenda4d.layer_delete", text="Delete", icon="TRASH").what = "SELECTED"
+        lay.separator()
+        lay.menu("BLENDA4D_MT_lm_utilities")
 
 
 class BLENDA4D_PT_layer_color(bpy.types.Panel):
@@ -1254,7 +1326,8 @@ classes = (BLENDA4D_OT_lm_click, BLENDA4D_OT_lm_rename_inline, BLENDA4D_OT_lm_ho
            BLENDA4D_OT_layer_select_items, BLENDA4D_OT_layer_fold, BLENDA4D_OT_layer_show_switch,
            BLENDA4D_OT_layer_preset, BLENDA4D_OT_layer_variation, BLENDA4D_OT_show_layers, BLENDA4D_MT_layer_pick,
            BLENDA4D_MT_material_layer, BLENDA4D_MT_lm_layers, BLENDA4D_MT_lm_variations, BLENDA4D_MT_lm_edit,
-           BLENDA4D_MT_lm_switches, BLENDA4D_MT_lm_view, BLENDA4D_MT_lm_context, BLENDA4D_PT_layer_color)
+           BLENDA4D_MT_lm_switches, BLENDA4D_MT_lm_view, BLENDA4D_MT_lm_context, BLENDA4D_MT_lm_utilities,
+           BLENDA4D_PT_layer_color)
 
 
 def register():

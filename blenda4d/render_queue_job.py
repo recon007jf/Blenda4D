@@ -12,7 +12,7 @@ job.json: {"mode": "probe" | "render", "file", "status", "camera", "rset", "vari
 missing textures to "status". render writes its progress to "status" after every frame and its log to "log"; with
 resume on, frames already on disk are kept, so a stopped animation of single images goes on where it stopped (a movie
 file starts again from its first frame)."""
-import importlib
+import importlib.util
 import json
 import os
 import platform
@@ -66,6 +66,24 @@ def blenda(name):
         mod = None
     _mods[name] = mod
     return mod
+
+
+def tokens_mod():
+    """render_tokens, loaded for its expand() alone. Its handlers are not registered here: the queue renders
+    frame by frame, and the restore handler fires once per frame, putting the token text back between frames
+    so the next frame expands again and an animation mixes token names into its files. Loaded from the file,
+    so it works whatever the folder is called."""
+    if "tokens" not in _mods:
+        mod = None
+        try:
+            spec = importlib.util.spec_from_file_location("b4d_render_tokens", os.path.join(HERE, "render_tokens.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except Exception as ex:                      # no render_tokens.py beside the job: go on without
+            print("Blenda 4D render queue: render tokens not available:", ex)
+            mod = None
+        _mods["tokens"] = mod
+    return _mods["tokens"]
 
 
 def cameras(scene):
@@ -254,6 +272,11 @@ def render():
         stem = os.path.splitext(os.path.basename(JOB["file"]))[0]
         scene.render.filepath = os.path.join(os.path.dirname(JOB["file"]), stem + "_")
     scene.render.use_file_extension = True
+    tok = tokens_mod()
+    if tok is not None:
+        tok.expand_for_render(scene)                         # $tokens in the output path, resolved once for the whole job
+        if JOB.get("multipass"):
+            JOB["multipass"] = tok.expand(JOB["multipass"], scene)   # the Multi-Pass File field takes tokens too
     out = bpy.path.abspath(scene.render.filepath)
     todo = frames(scene, rs)
     if rs is not None and not scene.b4d_render.use_scene_fps:

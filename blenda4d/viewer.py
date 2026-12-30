@@ -1017,11 +1017,14 @@ def resume():
     begin(scene, first, last, seq.kept, seq)
     scene.frame_start, scene.frame_end = first, last
     main = next((w for w in bpy.context.window_manager.windows if roles.areas(w.screen, "OBJECTS")), bpy.context.window)
+    from . import render_tokens
+    render_tokens.expand_for_render(scene)                   # resolve the $tokens before the render starts
     try:
         with bpy.context.temp_override(window=main):
             bpy.ops.render.render("INVOKE_DEFAULT", animation=True)
     except RuntimeError:
         failed()
+        render_tokens.restore_after_render(scene)            # the render never started; put the tokens back
 
 
 def add_file(path):

@@ -74,7 +74,8 @@ MM_MENUS = [menus.simple_menu(n, [I("New Material", "blenda4d.new_material", "AD
 MANAGER_TIPS = {"Objects": "Object Manager: every object in the scene, how they are grouped, and their tags",
                 "Attributes": "Attribute Manager: the settings of what is selected",
                 "Materials": "Material Manager: the scene's materials",
-                "Asset Browser": "Asset Browser: models, materials and more to add to the scene"}
+                "Asset Browser": "Asset Browser: models, materials and more to add to the scene",
+                "Layer States": "Layer States Manager: saved layer switch configurations to recall with one click"}
 
 
 def manager_title(layout, title, right_tabs=None):
@@ -2625,10 +2626,12 @@ def register():
                                             default=0.0, min=0.0, max=100.0, subtype="PERCENTAGE", precision=0,
                                             update=_om_zoom)
     W.b4d_am_tab = bpy.props.EnumProperty(description='The page of settings the Attribute Manager shows', items=_tab_items, name="Page")
-    W.b4d_right_tab = bpy.props.EnumProperty(description='Show the Attribute Manager, the Variations or the Layers', items=[("ATTRIBUTES", "Attributes", "The selected object's, tag's or material's settings"),
+    W.b4d_right_tab = bpy.props.EnumProperty(description='Show the Attribute Manager, the Variations, the Layers or the Layer States', items=[("ATTRIBUTES", "Attributes", "The selected object's, tag's or material's settings"),
                                                 ("VARIATIONS", "Variations", "Versions of the scene to switch between"),
                                                 ("LAYERS", "Layers", "Layer Manager: groups of objects and materials "
-                                                 "to show, hide, lock or switch off together")],
+                                                 "to show, hide, lock or switch off together"),
+                                                ("LAYER_STATES", "Layer States", "Layer States Manager: saved layer "
+                                                 "switch configurations to recall with one click")],
                                              update=lambda wm, ctx: __import__("blenda4d.tabs", fromlist=["x"]).right_tab_changed(wm, ctx))
     W.b4d_material = bpy.props.StringProperty(description='The material selected in the Material Manager', )
     W.b4d_am_subject = bpy.props.StringProperty(description='What the Attribute Manager shows besides the object: a tag or a material', )      # what the Attribute Manager shows besides the object (a tag)

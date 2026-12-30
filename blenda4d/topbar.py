@@ -514,10 +514,13 @@ def _render_selection(context, op):
             _hidden.append(ob)
     bpy.app.handlers.render_complete.append(_put_back)
     bpy.app.handlers.render_cancel.append(_put_back)
+    from . import render_tokens
+    render_tokens.expand_for_render(context.scene)            # resolve the $tokens before the render starts
     try:
         res = bpy.ops.render.render("EXEC_DEFAULT" if bpy.app.background else "INVOKE_DEFAULT")
     except RuntimeError as ex:
         _put_back()
+        render_tokens.restore_after_render(context.scene)     # the render never started; put the tokens back
         op.report({"ERROR"}, str(ex))
         return {"CANCELLED"}
     if bpy.app.background or "RUNNING_MODAL" not in res:
