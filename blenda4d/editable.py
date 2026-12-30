@@ -356,54 +356,7 @@ def _edge_menu(self, context):
     lay.operator("blenda4d.edge_to_spline", icon="CURVE_DATA")
 
 
-# M, then a letter: the modelling commands that have a two-key shortcut (Edit Mode).
-M_KEYS = {"S": ("Bevel", "tool", "builtin.bevel"), "K": ("Knife", "tool", "builtin.knife"),
-          "T": ("Extrude", "tool", "builtin.extrude_region"), "W": ("Inset", "tool", "builtin.inset_faces"),
-          "L": ("Loop Cut", "tool", "builtin.loop_cut"), "B": ("Bridge", "op", "mesh.bridge_edge_loops"),
-          "E": ("Polygon Pen", "tool", "builtin.poly_build")}   # click points to build polygons; snaps to points / edges
-
-
-class BLENDA4D_OT_m_keys(bpy.types.Operator):
-    """M, then a letter: S Bevel, K Knife, T Extrude, W Inset, L Loop Cut, B Bridge, E Polygon Pen"""
-    bl_idname = "blenda4d.m_keys"
-    bl_label = "Modelling Commands (M)"
-    bl_options = {"REGISTER"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.mode == "EDIT_MESH"
-
-    def invoke(self, context, event):
-        hint = "   ".join(f"{k} {v[0]}" for k, v in M_KEYS.items())
-        context.workspace.status_text_set("M:   " + hint + "   (Esc cancels)")
-        context.window_manager.modal_handler_add(self)
-        return {"RUNNING_MODAL"}
-
-    def _done(self, context):
-        context.workspace.status_text_set(None)
-
-    def modal(self, context, event):
-        if event.value != "PRESS" or event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "LEFT_SHIFT", "RIGHT_SHIFT",
-                                                     "LEFT_CTRL", "RIGHT_CTRL", "LEFT_ALT", "RIGHT_ALT", "OSKEY"}:
-            return {"RUNNING_MODAL"}
-        self._done(context)
-        hit = M_KEYS.get(event.type)
-        if hit is None:
-            return {"CANCELLED"}
-        _label, kind, ident = hit
-        try:
-            if kind == "tool":
-                bpy.ops.wm.tool_set_by_id(name=ident)
-            else:
-                mod, name = ident.split(".")
-                getattr(getattr(bpy.ops, mod), name)("INVOKE_DEFAULT")
-        except RuntimeError as ex:
-            self.report({"INFO"}, str(ex).split("Error: ")[-1].strip())
-            return {"CANCELLED"}
-        return {"FINISHED"}
-
-
-classes = (BLENDA4D_OT_make_editable, BLENDA4D_OT_copy_for_drag, BLENDA4D_OT_m_keys, BLENDA4D_OT_edge_to_spline, BLENDA4D_OT_copy, BLENDA4D_OT_paste, BLENDA4D_OT_delete, BLENDA4D_OT_move_along_normal)
+classes = (BLENDA4D_OT_make_editable, BLENDA4D_OT_copy_for_drag, BLENDA4D_OT_edge_to_spline, BLENDA4D_OT_copy, BLENDA4D_OT_paste, BLENDA4D_OT_delete, BLENDA4D_OT_move_along_normal)
 
 
 def register():

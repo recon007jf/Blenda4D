@@ -133,6 +133,8 @@ tabs of which, floating windows, splits, and sizes.
 |---|---|
 | C | Make the selected object editable (polygons) |
 | Ctrl+drag (Move tool) | Copy as you move |
+| M, then a letter | The Modeling menu: modeling tools and commands |
+| N, then a letter | The Display menu: how the viewport draws the scene |
 | F | Frame the selection |
 | Middle-click in a view | Switch between one view and four |
 | F1 to F4 | Bring back each of the four views |

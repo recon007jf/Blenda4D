@@ -54,12 +54,14 @@ KEYS = [
     ("3D View", "wm.tool_set_by_id", {"type": "NINE", "value": "PRESS"}, [("name", "builtin.select_circle")]),
     ("3D View", "wm.tool_set_by_id", {"type": "ZERO", "value": "PRESS"}, [("name", "builtin.select_box")]),
     ("3D View", "wm.tool_set_by_id", {"type": "EIGHT", "value": "PRESS"}, [("name", "builtin.select_lasso")]),
-    # --- modelling (Edit Mode): K Knife, D Extrude, I Inset, B Bridge, M then a letter for the rest
+    # --- modelling (Edit Mode): K Knife, D Extrude, I Inset, B Bridge
     ("Mesh", "wm.tool_set_by_id", {"type": "K", "value": "PRESS"}, [("name", "builtin.knife")]),
     ("Mesh", "wm.tool_set_by_id", {"type": "D", "value": "PRESS"}, [("name", "builtin.extrude_region")]),
     ("Mesh", "wm.tool_set_by_id", {"type": "I", "value": "PRESS"}, [("name", "builtin.inset_faces")]),
     ("Mesh", "mesh.bridge_edge_loops", {"type": "B", "value": "PRESS"}, None),
-    ("Mesh", "blenda4d.m_keys", {"type": "M", "value": "PRESS"}, None),
+    # a menu at the pointer, a letter picks from it (letter_menus.py): M Modeling
+    ("Mesh", "wm.call_menu", {"type": "M", "value": "PRESS"}, [("name", "BLENDA4D_MT_modeling")]),
+    ("Object Mode", "wm.call_menu", {"type": "M", "value": "PRESS"}, [("name", "BLENDA4D_MT_modeling")]),
     # Enter: between the object and its points / edges / polygons (Edit Mode)
     ("3D View", "object.editmode_toggle", {"type": "RET", "value": "PRESS"}, None),
     # Alt+G: group the selected objects under a null; F5: four views
