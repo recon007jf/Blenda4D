@@ -30,7 +30,18 @@ KEYS = [
     ("3D View", "view3d.rotate", {"type": "MIDDLEMOUSE", "value": "CLICK_DRAG"}, None),
     ("3D View", "blenda4d.quad_view", {"type": "MIDDLEMOUSE", "value": "CLICK"}, None),
     ("3D View", "view3d.zoom", {"type": "RIGHTMOUSE", "value": "PRESS", "alt": True}, None),
-    # Alt+wheel zooms like the wheel alone; Ctrl+Alt+wheel (Cmd+Option on a Mac) magnifies the picture around the
+    # the wheel moves the view up and down, with Shift left and right, with Ctrl it zooms. A Mac turns Shift+wheel into a
+    # sideways wheel by itself
+    *(("3D View", f"blenda4d.scroll_{way}", {"type": key, "value": "PRESS", **mods}, None) for key, mods, way in (
+        ("WHEELUPMOUSE", {}, "up"), ("WHEELDOWNMOUSE", {}, "down"),
+        ("WHEELUPMOUSE", {"shift": True}, "left"), ("WHEELDOWNMOUSE", {"shift": True}, "right"),
+        ("WHEELLEFTMOUSE", {}, "left"), ("WHEELRIGHTMOUSE", {}, "right"),
+        ("WHEELLEFTMOUSE", {"shift": True}, "left"), ("WHEELRIGHTMOUSE", {"shift": True}, "right"))),
+    ("3D View", "view3d.zoom", {"type": "WHEELINMOUSE", "value": "PRESS", "ctrl": True}, [("delta", 1)]),
+    ("3D View", "view3d.zoom", {"type": "WHEELOUTMOUSE", "value": "PRESS", "ctrl": True}, [("delta", -1)]),
+    # two fingers on a trackpad move the view (Blender alone turns it); pinching zooms, as in Blender
+    ("3D View", "view3d.move", {"type": "TRACKPADPAN", "value": "ANY"}, None),
+    # Alt+wheel zooms like Ctrl+wheel; Ctrl+Alt+wheel (Cmd+Option on a Mac) magnifies the picture around the
     # pointer without moving the camera, and Ctrl+Alt+middle drag moves the magnified picture
     ("3D View", "view3d.zoom", {"type": "WHEELINMOUSE", "value": "PRESS", "alt": True}, [("delta", 1)]),
     ("3D View", "view3d.zoom", {"type": "WHEELOUTMOUSE", "value": "PRESS", "alt": True}, [("delta", -1)]),
@@ -132,7 +143,10 @@ ADD_FIRST = [
 #   Space no longer plays everywhere (it picks the selection tool in the viewport; it still plays in the timeline).
 #   Orbiting while Alt is held must not snap the view to the nearest side view.
 #   Alt+wheel zooms the viewport instead of changing the frame.
+#   The wheel alone moves the view instead of zooming (Ctrl+wheel zooms).
 REMOVE = [
+    ("3D View", {"type": "WHEELINMOUSE", "value": "PRESS"}),
+    ("3D View", {"type": "WHEELOUTMOUSE", "value": "PRESS"}),
     ("Frames", {"type": "WHEELUPMOUSE", "value": "PRESS", "alt": True}),
     ("Frames", {"type": "WHEELDOWNMOUSE", "value": "PRESS", "alt": True}),
     ("Frames", {"type": "SPACE", "value": "PRESS"}),

@@ -1061,26 +1061,6 @@ def draw_create(col, group_gap=0.8, strip=False):
 NAV_ICONS = ("VIEW_PAN", "VIEW_ZOOM", "ORIENTATION_GIMBAL")     # Move, Zoom, Rotate; then the four-views button
 
 
-def _nav_at(context, event):
-    """Which navigation icon is under the mouse in a viewport's icon row: "PAN", "ZOOM", "ORBIT" or None. The icons sit
-    at the right end of the row, one unit each, in front of the four-views button."""
-    area = context.area
-    if area is None or area.type != "VIEW_3D":
-        return None
-    x, y = event.mouse_x, event.mouse_y
-    quad = bool(roles.areas(context.screen, "VIEW_TABS"))
-    for r in area.regions:
-        if r.type not in {"HEADER", "TOOL_HEADER"} or r.width < 2 or r.height < 2 or not (r.y <= y < r.y + r.height):
-            continue
-        if r.type == "HEADER" and not quad:                  # the tab row
-            return None
-        pr = context.preferences.system
-        unit = round(18 * pr.ui_scale) + 2 * pr.pixel_size       # a button's size; ui_scale has the pixel size in it
-        k = int((r.x + r.width - x - 8 * pr.ui_scale) // unit)
-        return {3: "PAN", 2: "ZOOM", 1: "ORBIT"}.get(k)
-    return None
-
-
 class BLENDA4D_OT_view_nav(bpy.types.Operator):
     """The viewport's Move, Zoom and Rotate icons: press on the icon and drag to move the view."""
     bl_idname = "blenda4d.view_nav"
@@ -1088,9 +1068,10 @@ class BLENDA4D_OT_view_nav(bpy.types.Operator):
     bl_options = {"INTERNAL"}
 
     def invoke(self, context, event):
-        how = _nav_at(context, event)
+        from . import navicons
+        how = navicons.under(context, event)
         area = context.area
-        region = next((r for r in area.regions if r.type == "WINDOW"), None) if how else None
+        region = next((r for r in area.regions if r.type == "WINDOW"), None) if how in {"PAN", "ZOOM", "ORBIT"} else None
         if region is None:
             return {"PASS_THROUGH"}
         if how == "ZOOM":                                # Blender's own zoom jumps when the drag starts outside the view
@@ -1098,12 +1079,14 @@ class BLENDA4D_OT_view_nav(bpy.types.Operator):
             self.x0, self.y0, self.dist, self.steps = event.mouse_x, event.mouse_y, self.r3d.view_distance, 0
             context.window.cursor_modal_set("ZOOM_IN")
             context.window_manager.modal_handler_add(self)
+            navicons.start(area, how)
             return {"RUNNING_MODAL"}
         op = {"PAN": bpy.ops.view3d.move, "ORBIT": bpy.ops.view3d.rotate}[how]
         with context.temp_override(area=area, region=region, space_data=area.spaces.active):
             if not op.poll():                            # a side view of the four stays flat: Rotate does nothing there
                 return {"CANCELLED"}
             op("INVOKE_DEFAULT")
+        navicons.start(area, how)
         return {"FINISHED"}
 
     def modal(self, context, event):
