@@ -30,6 +30,10 @@ CELL_BG = (0.239, 0.239, 0.239, 1.0)
 DIVIDER = (0.19, 0.19, 0.19, 1.0)
 HOVER = (0.33, 0.33, 0.33, 1.0)
 PRESSED = (0.294, 0.294, 0.427, 1.0)   # 4b4b6d, Blenda's selection colour
+# the foot button is a manager switch like the command bar's Material and Asset buttons (bars.py), so it wears their
+# fills (theme.py), not a create cell's: FIELD grey when off, PRESSED 585a94 when on (Modern: M_PUSH, M_PILL below)
+FOOT_BG = (0.235, 0.235, 0.235, 1.0)
+FOOT_ON = (0.345, 0.353, 0.580, 1.0)
 MARK = (0.70, 0.70, 0.70, 1.0)
 DIM = 0.35                             # alpha of a button with nothing behind it yet
 HOLD_SECONDS = 0.28
@@ -42,7 +46,8 @@ TIP_COLOR = (0.88, 0.88, 0.88, 1.0)
 
 BAND = 0               # px: the width of the dark column inside the strip (0: the whole strip). The rest is painted
 PANEL = BG             # in the panel colour, as the strip's own width is Blender's to set
-CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED, "MARK": MARK,
+CLASSIC = {"BG": BG, "CELL_BG": CELL_BG, "DIVIDER": DIVIDER, "HOVER": HOVER, "PRESSED": PRESSED,
+           "FOOT_BG": FOOT_BG, "FOOT_ON": FOOT_ON, "FOOT_HOVER": HOVER, "MARK": MARK,
            "RADIUS": RADIUS, "CELL": CELL, "SIDE": SIDE, "TOP": TOP, "GAP": GAP, "ICON": ICON, "BAND": BAND, "PANEL": PANEL,
            "EDGE": None, "GRIP": 0}
 GRIP = 0               # px: the gripper above the first button (Modern: palettes.py)
@@ -51,6 +56,9 @@ MODERN = {"BG": (0.082, 0.082, 0.082, 1.0),          # the Modern style (style.p
           "CELL_BG": (0.0, 0.0, 0.0, 0.0),            # around (252525) so the columns stand out; plain icons, no cell
           "DIVIDER": (0.0, 0.0, 0.0, 0.0), "HOVER": (0.19, 0.20, 0.22, 1.0),   # boxes, a steel-blue pill when pressed
           "PRESSED": (0.286, 0.336, 0.394, 1.0),
+          "FOOT_BG": (0.239, 0.239, 0.251, 1.0),        # M_PUSH 3d3d40 (theme.py): the command bar's grey button
+          "FOOT_ON": (0.286, 0.336, 0.394, 1.0),         # M_PILL 495665: the same switch toggled on
+          "FOOT_HOVER": (0.30, 0.30, 0.32, 1.0),         # brighter than FOOT_BG, as the command bar's buttons brighten on hover
           "MARK": (0.53, 0.58, 0.66, 1.0), "RADIUS": 6,
           # sizes measured on the mock-ups (MODERN_UI.md, drawn at 1.25x ours): a 32 px column of 30 px cells, 16 px
           # icons, 6 px between groups
@@ -81,17 +89,30 @@ def _rect(x0, y0, x1, y1, color):
 
 
 def _round_rect(x0, y0, x1, y1, r, color):
-    pts = []
-    for cx, cy, a0 in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):
-        for i in range(5):
-            a = math.radians(a0 + i * 22.5)
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    """A filled rounded rectangle with anti-aliased edges: a soft outer rim, then the solid fill.
+
+    The rim is the same shape 1 px larger at 45% alpha, which softens the boundary against the
+    background the way Blender's own buttons are smoothed. 16 segments per corner arc (was 5)
+    keep the curve itself from showing straight segments.
+    """
+    SEG = 16
+
+    def _pts(x0, y0, x1, y1, r):
+        pts = []
+        for cx, cy, a0 in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):
+            for i in range(SEG + 1):
+                a = math.radians(a0 + i * 90.0 / SEG)
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        return pts
+
     sh = gpu.shader.from_builtin("UNIFORM_COLOR")
     gpu.state.blend_set("ALPHA")
-    batch = batch_for_shader(sh, "TRI_FAN", {"pos": pts})
     sh.bind()
+    rim = _pts(x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0, r + 1.0)
+    sh.uniform_float("color", color[:3] + (color[3] * 0.45,))
+    batch_for_shader(sh, "TRI_FAN", {"pos": rim}).draw(sh)
     sh.uniform_float("color", color)
-    batch.draw(sh)
+    batch_for_shader(sh, "TRI_FAN", {"pos": _pts(x0, y0, x1, y1, r)}).draw(sh)
     gpu.state.blend_set("NONE")
 
 
@@ -197,6 +218,20 @@ def _default_items():
     return out
 
 
+def _foot():
+    """The Coordinate Manager show/hide button, pinned at the foot of the column (issue #29). Modern draws the
+    designer set's picture, as the Material Manager's button does; Classic falls back to the tinted axis icon."""
+    from . import icon_map
+    path = style.pic_path(icon_map.COMMAND["coords"])
+    if path is None:
+        for name in ("empty_axis__null.png", "world__environment.png"):
+            p = os.path.join(icons.DIR, name)
+            if style.file_exists(p):
+                path = p
+                break
+    return {"cm": True, "label": "Coordinate Manager", "members": [None], "op": None, "path": path or ""}
+
+
 def _layout(region):
     """Cells as (x0, y0, x1, y1, item) in region pixels, top down; smaller cells when the strip is short."""
     s = bpy.context.preferences.system.ui_scale
@@ -209,7 +244,9 @@ def _layout(region):
     cell = min(CELL * s, band - 2 * SIDE * s, (same or CELL) * s)   # as big as the tools column's, at every scale; when the
     total = n * cell + gaps * GAP * s + 2 * TOP * s + GRIP * s   # strip is shorter it scrolls, as that column does
     high = region.height - _inset()
-    _state["max_scroll"] = max(0.0, total - high)
+    foot_h = cell + SIDE * s + GAP * s          # the pinned Coordinate Manager button at the foot (issue #29)
+    _state["foot_h"] = foot_h
+    _state["max_scroll"] = max(0.0, total - high + foot_h)
     _state["scroll"] = min(max(_state.get("scroll", 0.0), 0.0), _state["max_scroll"])
     x0 = (band - cell) / 2
     y = high - TOP * s - GRIP * s + _state["scroll"]     # the gripper heads the column
@@ -220,6 +257,8 @@ def _layout(region):
             continue
         boxes.append((x0, y - cell, x0 + cell, y, it))
         y -= cell
+    boxes.append((x0, SIDE * s, x0 + cell, SIDE * s + cell, _foot()))
+    _state["foot"] = boxes[-1]
     return boxes
 
 
@@ -260,17 +299,22 @@ def _draw():
     _rect(0, 0, band, region.height, BG)                  # the column, against the viewport
     if band < region.width:
         _rect(band, 0, region.width, region.height, PANEL)
+    foot = _state.get("foot")
+    cells = boxes[:-1] if foot is not None else boxes      # the foot button is painted outside the clip
+    foot_h = _state.get("foot_h", 0.0)
     runs = []
-    for b in boxes:                                       # touching cells share one rounded button
+    for b in cells:                                        # touching cells share one rounded button
         if runs and abs(runs[-1][-1][1] - b[3]) < 0.5:
             runs[-1].append(b)
         else:
             runs.append([b])
+    gpu.state.scissor_test_set(True)                       # cells never draw into the foot zone
+    gpu.state.scissor_set(0, int(foot_h), region.width, max(0, region.height - int(foot_h)))
     for run in runs:
         _round_rect(run[0][0], run[-1][1], run[0][2], run[0][3], RADIUS * s, CELL_BG)
         for b in run[1:]:
             _rect(b[0], b[3] - 0.5, b[2], b[3] + 0.5, DIVIDER)
-    for i, (x0, y0, x1, y1, it) in enumerate(boxes):
+    for i, (x0, y0, x1, y1, it) in enumerate(cells):
         if i == _state["pressed"]:
             _round_rect(x0, y0, x1, y1, RADIUS * s, PRESSED)
         elif i == _state["hover"]:
@@ -286,6 +330,21 @@ def _draw():
             sh.uniform_float("color", MARK)
             batch.draw(sh)
             gpu.state.blend_set("NONE")
+    gpu.state.scissor_test_set(False)
+    if foot is not None:                                  # the pinned foot button, below the clip
+        dy = foot[3] + GAP * s * 0.5
+        _rect(0, dy, band, dy + max(1.0, s), DIVIDER)
+        cm_on = bool(roles.areas(context.screen, "COORDS"))   # pressed while the strip is shown
+        x0, y0, x1, y1, it = foot
+        i = len(boxes) - 1
+        r = (x1 - x0) * 0.40 if style.is_modern() else RADIUS * s   # Modern: ~12 px on a 30 px button, matching the command bar's 13 px on 32 px
+        _round_rect(x0, y0, x1, y1, r, FOOT_BG)                  # grey when off, as the command bar's switches are
+        if i == _state["pressed"] or cm_on:
+            _round_rect(x0, y0, x1, y1, r, FOOT_ON)
+        elif i == _state["hover"]:
+            _round_rect(x0, y0, x1, y1, r, FOOT_HOVER)
+        size = (x1 - x0) * ICON
+        _icon(it["path"], x0 + (x1 - x0 - size) / 2, y0 + (y1 - y0 - size) / 2, size, 1.0)
     if _state["scroll"] > 0 and _inset():                 # scrolled cells do not show through above the column
         _rect(0, region.height - _inset(), band, region.height, BG)
     if _state.get("max_scroll", 0) > 1:                   # more buttons above or below: an arrow says so, as in
@@ -302,9 +361,10 @@ def _draw():
         if _state["scroll"] > 1:
             _rect(0, top - 11 * s, band, top, BG)
             tri([(mid - aw, top - 9 * s), (mid + aw, top - 9 * s), (mid, top - 3 * s)])
+        fb = _state.get("foot_h", 0.0)               # the bottom arrow sits above the pinned foot button
         if _state["scroll"] < _state["max_scroll"] - 1:
-            _rect(0, 0, band, 11 * s, BG)
-            tri([(mid - aw, 9 * s), (mid + aw, 9 * s), (mid, 3 * s)])
+            _rect(0, fb, band, fb + 11 * s, BG)
+            tri([(mid - aw, fb + 9 * s), (mid + aw, fb + 9 * s), (mid, fb + 3 * s)])
     if GRIP:
         from . import palettes
         y1 = region.height - _inset() - TOP * s + _state["scroll"]
@@ -318,8 +378,13 @@ def _draw():
 def _hit(region, x, y):
     if region.as_pointer() != _state.get("region") or y > region.height - _inset():
         return None, None
-    for i, b in enumerate(_state["boxes"]):
-        if b[0] <= x <= b[2] and b[1] <= y <= b[3]:
+    foot_h = _state.get("foot_h", 0.0)
+    foot = _state.get("foot")
+    if y < foot_h and foot is not None:                   # the foot zone belongs to the pinned button alone
+        hit = foot[0] <= x <= foot[2] and foot[1] <= y <= foot[3]
+        return (len(_state["boxes"]) - 1, foot) if hit else (None, None)
+    for i, b in enumerate(_state["boxes"]):               # cells clipped below the foot zone are not clickable
+        if b[0] <= x <= b[2] and b[1] <= y <= b[3] and (b[1] + b[3]) / 2 >= foot_h:
             return i, b
     return None, None
 
@@ -463,6 +528,9 @@ class BLENDA4D_OT_strip_click(bpy.types.Operator):
     def _run(self, context, it):
         _state["pressed"] = None
         _redraw(context)
+        if it.get("cm"):                                   # the foot button: show or hide the Coordinate Manager
+            bpy.ops.blenda4d.toggle_column(name="COORDS")
+            return {"FINISHED"}
         if it["op"] is None:
             self.report({"INFO"}, it["label"] + ": not available yet")
             return {"CANCELLED"}
