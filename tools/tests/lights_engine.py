@@ -9,7 +9,7 @@ import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-from blenda4d import bars, kinds, lights, lights_ies, managers, menus  # noqa: E402
+from blenda4d import bars, kinds, lights, lights_ies, managers, menus, shading  # noqa: E402
 
 FAIL = []
 
@@ -26,6 +26,7 @@ def setup():
     managers.register()
     bpy.utils.register_class(kinds.BLENDA4D_OT_add_kind)
     lights.register()
+    shading._register_data()                          # the Light Linking tab's b4d_shading lists
 
 
 def clear():
@@ -197,7 +198,8 @@ def test_type_sync_and_plain():
     bpy.context.collection.objects.link(plain)
     check("b4d_type" not in plain and kinds.kind_of(plain) == "area_light", "plain Blender light resolved to a kind")
     tabs = [t[0] for t in managers._page_tabs(plain)]
-    check(tabs == ["BASIC", "COORD", "OBJECT", "DETAILS", "SHADOW"], f"plain light tabs {tabs}")
+    check(tabs == ["BASIC", "COORD", "OBJECT", "DETAILS", "SHADOW", "LIGHT_LINKING"],
+          f"plain light tabs {tabs}")
     check(managers.type_icon(plain) == "LIGHT_AREA", "plain light icon")
 
 
@@ -258,6 +260,7 @@ def main():
             traceback.print_exc()
             FAIL.append(t.__name__)
     lights.unregister()
+    shading._unregister_data()
     check(any(isinstance(i, tuple) and i[1] == "object.light_add" for i in menus.MAIN["Create"]), "unregister restores menu")
     check([m[0] for m in bars.GROUPS["lights"]][0] == "Area Light", "unregister restores the create group")
     print("LIGHTS TEST", "FAILED: " + ", ".join(FAIL) if FAIL else "PASSED", flush=True)

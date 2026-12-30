@@ -32,6 +32,14 @@ his file the same name in `icon_map.py`.
 ## Other pictures
 
 - `switch_on.png`, `switch_off.png`: the on/off switch, drawn for Blenda 4D by `tools/modern_icons.py`.
+- `hierarchy.png` and `shadow_link.png`: the glyphs of the Shading tab's Children toggle and of the Shadow Linking
+  button, supplied by TenPM10-hub on 28 December 2026 (kept as received in `source/lsl/`, from
+  `ASSETS/LSL/Hierarchy_Icon_AE_v01.png` and `ASSETS/LSL/ShadowLinking_Icon_AE_v01.png`). Box-downscaled to
+  128x128 and kept in their original colour, which reads more clearly than the flat greys they replaced.
+  `hierarchy.png` replaces the user-supplied `icon-ref-04.png` picture of 17 December
+  2026, which in turn replaced the `tools/modern_hierarchy.py` drawing. TenPM10-hub confirmed on 28 December
+  2026 that both pictures are their own work, made in After Effects, with the source project file kept. They ship
+  under this add-on's GPL-3.0-or-later like the rest of the folder.
 
 ## Rules
 

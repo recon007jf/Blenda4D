@@ -67,6 +67,7 @@ KEYS = [
     ("Object Mode", "blenda4d.ungroup", {"type": "G", "value": "PRESS", "shift": True}, None),
     ("Property Editor", "blenda4d.group", {"type": "G", "value": "PRESS", "alt": True}, None),
     ("Property Editor", "blenda4d.ungroup", {"type": "G", "value": "PRESS", "shift": True}, None),
+    ("Property Editor", "blenda4d.shading_toggle_row", {"type": "R", "value": "PRESS", "alt": True}, None),
     ("3D View", "blenda4d.quad_view", {"type": "F5", "value": "PRESS"}, None),
     # F9: record a key for the selected objects (I is Inset in Edit Mode)
     ("Object Mode", "anim.keyframe_insert", {"type": "F9", "value": "PRESS"}, None),
