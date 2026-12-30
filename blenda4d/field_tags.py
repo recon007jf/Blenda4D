@@ -3,7 +3,8 @@
 Tags, with Transfer: Off or Fields), MoClone Weightmap and MoClone Selection (MoClone Tags, with Use Fields) and Field
 Driver (Animation Tags, always fields).
 
-Each tag is an entry in the object's b4d_ftags list with its own Fields list. On a mesh, one Geometry Nodes modifier at
+Each tag is an entry in the object's b4d_ftags list with its own Fields list, read as a layer stack like an effector's
+(moclone_field_layers.py: blend modes, Remap, Curve, Step and Time). On a mesh, one Geometry Nodes modifier at
 the top of the stack ("Blenda Field Tags") writes what the tags give, so the modifiers after it and the materials can
 use it:
   Vertex Map         a vertex group named after the tag (its weight per point), for cloth pinning, deformers, masks
@@ -179,19 +180,13 @@ def remove(context, ob, key):
 # --- the nodes -------------------------------------------------------------------------------------------------------
 
 def value(nodes, links, ob, i, t):
-    """The tag's fields combined at each element: the strongest wins (the field-layer stack comes later)."""
-    from . import moclone_fx as fx
-    v = 0.0
-    for j, f in enumerate(t.fields):
-        if f.obj is None or not fx.is_field(f.obj):
-            continue
-        on = fx._driven(nodes, ob, f"b4d_ftags[{i}].fields[{j}].on")
-        op = fx._driven(nodes, ob, f"b4d_ftags[{i}].fields[{j}].opacity", "var*0.01")
-        v = _math(nodes, "MAXIMUM", v, _math(nodes, "MULTIPLY", fx.field_value(nodes, links, f.obj), _math(nodes, "MULTIPLY", on, op, links), links), links)
-    if not hasattr(v, "is_output"):
+    """The tag's Fields list at each element, never below none."""
+    from . import moclone_field_layers as layers
+    v = layers.stack_of(nodes, links, ob, f"b4d_ftags[{i}].fields", t.fields)
+    if v is None:
         n = nodes.new("ShaderNodeValue"); n.outputs[0].default_value = 0.0
-        v = n.outputs[0]
-    return v
+        return n.outputs[0]
+    return _math(nodes, "MAXIMUM", v, 0.0, links)
 
 
 def _store(nodes, links, geo, name, typ, domain, val):
@@ -230,8 +225,29 @@ def _mesh_tag(nodes, links, geo, ob, i, t):
     return geo
 
 
+def _stacked(t):
+    """Layers, or a blend other than Max. A plain list keeps the signature it had before the stack (files made then are
+    not rebuilt until they need to be)."""
+    from . import moclone_field_layers as layers
+    if all(f.b4d_blend == "MAX" and not layers.is_layer(f) for f in t.fields):
+        return ""
+    return ":stack:" + ",".join(layers.sig_of(j, f) for j, f in enumerate(t.fields) if layers.is_layer(f))
+
+
 def signature(ob):
-    return [f"{t.kind}:{t.name}:{using(t)}:" + ",".join(f.obj.name for f in t.fields if f.obj is not None) for _i, t in entries(ob)]
+    return [f"{t.kind}:{t.name}:{using(t)}:" + ",".join(f.obj.name for f in t.fields if f.obj is not None) + _stacked(t)
+            for _i, t in entries(ob)]
+
+
+def settings(t):
+    """Every value in the tag's Fields list, as text (the clone bodies start again when one changes)."""
+    from . import moclone_field_layers as layers
+    out = []
+    for f in t.fields:
+        out.append([f.on, round(f.opacity, 3)] + [str(getattr(f, p)) for p in layers._props() if p != "b4d_curve"])
+        if f.b4d_curve is not None and layers.CURVE_NODE in f.b4d_curve.nodes:
+            out.append([tuple(round(c, 4) for c in p.location) for p in f.b4d_curve.nodes[layers.CURVE_NODE].mapping.curves[0].points])
+    return str(out)
 
 
 def _build(ob):
@@ -301,14 +317,11 @@ def clone_tag_signature(gen):
 
 # --- Field Driver --------------------------------------------------------------------------------------------------
 
-def _drive(ob, t):
+def _drive(ob, t, scene):
     from . import moclone_dyn as dyn
-    from . import moclone_fx as fx
+    from . import moclone_field_layers as layers
     p = ob.matrix_world.translation
-    v = 0.0
-    for f in t.fields:
-        if f.on and f.obj is not None and fx.is_field(f.obj):
-            v = max(v, dyn.field_value(f.obj, f.obj.matrix_world, p) * f.opacity / 100.0)
+    v = layers.value_at(t.fields, lambda f: dyn.field_value(f, f.matrix_world, p), scene.frame_current_final)
     out = t.minimum + (t.maximum - t.minimum) * min(max(v, 0.0), 1.0)
     path = t.custom_path if t.target == "CUSTOM" else t.target
     try:
@@ -348,7 +361,7 @@ def _sync(scene, depsgraph=None):
             if ob.type == "MESH" and ob.get("b4d_type") is None and ob.get("b4d_ftag_sig") != signature(ob):
                 _build(ob)
             for _i, t in entries(ob, "FIELD_DRIVER"):
-                _drive(ob, t)
+                _drive(ob, t, scene)
     finally:
         _busy[0] = False
 
@@ -414,27 +427,47 @@ def page(col, ob, key):
 
 
 def _field_list(col, ob, i, t):
+    """The stack, read from the bottom up: Blend, the field or layer, Opacity, up, down and remove on every row."""
     from . import icons
+    from . import moclone_field_layers as layers
     from . import moclone_fx as fx
+
+    def button(where, op, j, **kw):
+        o = where.operator(op, **kw)
+        o.name, o.tag, o.index = ob.name, i, j
+        return o
     box = col.column(align=True)
     box.use_property_split = False
     if not len(t.fields):
         box.label(text="Drag fields here from the Object Manager", icon="INFO")
-    col.menu("BLENDA4D_MT_field_add", text="Add Field", icon="ADD")
     for j, it in enumerate(t.fields):
         line = box.row(align=True)
-        split = line.split(factor=0.62, align=True)
+        split = line.split(factor=0.55, align=True)
         left, row = split.row(align=True), split.row(align=True)
         left.alignment = "LEFT"
-        if it.obj is None:
+        left.prop(it, "b4d_blend", text="", icon_only=True)
+        if layers.is_layer(it):
+            label, icon, _tip = layers.LAYERS[it.b4d_kind]
+            left.prop(it, "on", text="")
+            button(left, "blenda4d.ftag_layer_show", j, text=label, icon=icon, emboss=False, depress=t.field_index == j)
+            row.prop(it, "opacity", text="")
+        elif it.obj is None:
             left.label(text="(gone)", icon="ERROR")
         else:
             left.prop(it, "on", text="")
             op = left.operator("blenda4d.fx_select", text=it.obj.name, emboss=False, **_style.pic_kw(_icon_map.KIND.get(it.obj.get("b4d_type")), **icons.kw(fx.ICONS.get(it.obj.get("b4d_type"), "DOT"), "fields")))
             op.name = it.obj.name
             row.prop(it, "opacity", text="")
-        r = row.operator("blenda4d.ftag_field_remove", text="", icon="X", emboss=False)
-        r.name, r.tag, r.index = ob.name, i, j
+        for step, icon, ok in ((-1, "TRIA_UP", j > 0), (1, "TRIA_DOWN", j < len(t.fields) - 1)):
+            r = row.row(align=True)
+            r.enabled = ok
+            button(r, "blenda4d.ftag_field_move", j, text="", icon=icon, emboss=False).step = step
+        button(row, "blenda4d.ftag_field_remove", j, text="", icon="X", emboss=False)
+    col.menu("BLENDA4D_MT_field_add", text="Add Field", icon="ADD")
+    o = col.operator_menu_enum("blenda4d.ftag_layer_add", "kind", text="Add Layer", icon="ADD")
+    o.name, o.tag = ob.name, i
+    if 0 <= t.field_index < len(t.fields) and layers.is_layer(t.fields[t.field_index]):
+        layers.settings(col, t.fields[t.field_index])
 
 
 class BLENDA4D_OT_ftag_field_remove(bpy.types.Operator):
@@ -450,9 +483,80 @@ class BLENDA4D_OT_ftag_field_remove(bpy.types.Operator):
         ob = bpy.data.objects.get(self.name)
         if ob is None or not 0 <= self.tag < len(ob.b4d_ftags):
             return {"CANCELLED"}
-        fl = ob.b4d_ftags[self.tag].fields
-        if 0 <= self.index < len(fl):
-            fl.remove(self.index)
+        t = ob.b4d_ftags[self.tag]
+        if 0 <= self.index < len(t.fields):
+            t.fields.remove(self.index)
+            if self.index < t.field_index or t.field_index >= len(t.fields):      # the layer shown stays shown
+                t.field_index = max(t.field_index - 1, 0)
+        _touch(ob)
+        return {"FINISHED"}
+
+
+class _InTag:
+    """An operator on one entry (or the whole) of a tag's Fields list."""
+    bl_options = {"REGISTER", "UNDO"}
+    name: bpy.props.StringProperty(options={"SKIP_SAVE"})
+    tag: bpy.props.IntProperty(options={"SKIP_SAVE"})
+    index: bpy.props.IntProperty(options={"SKIP_SAVE"})
+
+    def find(self):
+        ob = bpy.data.objects.get(self.name)
+        return (ob, ob.b4d_ftags[self.tag]) if ob is not None and 0 <= self.tag < len(ob.b4d_ftags) else (None, None)
+
+
+def _layer_items(self, context):
+    from . import moclone_field_layers as layers
+    return _ITEMS or _ITEMS.extend((k, v[0], v[2], v[1], n) for n, (k, v) in enumerate(layers.LAYERS.items())) or _ITEMS
+
+
+_ITEMS = []
+
+
+class BLENDA4D_OT_ftag_layer_add(_InTag, bpy.types.Operator):
+    """Put a layer on top of the tag's Fields list: it changes the value of everything below it"""
+    bl_idname = "blenda4d.ftag_layer_add"
+    bl_label = "Add Layer"
+    kind: bpy.props.EnumProperty(name="Layer", items=_layer_items, options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        from . import moclone_field_layers as layers
+        ob, t = self.find()
+        if t is None:
+            return {"CANCELLED"}
+        layers.new_layer(t.fields, self.kind)
+        t.field_index = 0
+        _touch(ob)
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_ftag_layer_show(_InTag, bpy.types.Operator):
+    """Show this layer's settings under the list"""
+    bl_idname = "blenda4d.ftag_layer_show"
+    bl_label = "Show Layer"
+    bl_options = {"INTERNAL"}
+
+    def execute(self, context):
+        _ob, t = self.find()
+        if t is None:
+            return {"CANCELLED"}
+        t.field_index = self.index
+        return {"FINISHED"}
+
+
+class BLENDA4D_OT_ftag_field_move(_InTag, bpy.types.Operator):
+    """Move this entry up or down: each one works on what is below it"""
+    bl_idname = "blenda4d.ftag_field_move"
+    bl_label = "Move Field"
+    step: bpy.props.IntProperty(default=1, options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        ob, t = self.find()
+        to = self.index + self.step
+        if t is None or not (0 <= self.index < len(t.fields) and 0 <= to < len(t.fields)):
+            return {"CANCELLED"}
+        t.fields.move(self.index, to)
+        if t.field_index in (self.index, to):                 # the layer shown stays shown
+            t.field_index = to if t.field_index == self.index else self.index
         _touch(ob)
         return {"FINISHED"}
 
@@ -685,6 +789,7 @@ class B4DFieldTag(bpy.types.PropertyGroup):
     transfer: bpy.props.EnumProperty(name="Transfer", items=TRANSFER, default="OFF", update=_changed)
     use_fields: bpy.props.BoolProperty(name="Use Fields", default=False, update=_changed, description="The fields in the list set the values")
     fields: bpy.props.CollectionProperty(type=B4DTagField)
+    field_index: bpy.props.IntProperty(default=0)          # the layer whose settings are shown
     color: bpy.props.FloatVectorProperty(name="Color", size=3, subtype="COLOR", min=0.0, max=1.0, default=(1.0, 1.0, 1.0), update=_live)
     threshold: bpy.props.FloatProperty(name="Threshold", default=50.0, min=0.0, max=100.0, subtype="PERCENTAGE", update=_live,
                                        description="In the selection where the fields reach at least this")
@@ -694,13 +799,18 @@ class B4DFieldTag(bpy.types.PropertyGroup):
     maximum: bpy.props.FloatProperty(name="Maximum", default=1.0, update=_live, description="The setting where the fields give full strength")
 
 
-classes = (B4DTagField, B4DFieldTag, BLENDA4D_OT_ftag_field_remove, BLENDA4D_OT_store_selection, BLENDA4D_OT_ftag_select)
+_stack_props = []
+classes = (B4DTagField, B4DFieldTag, BLENDA4D_OT_ftag_field_remove, BLENDA4D_OT_ftag_layer_add, BLENDA4D_OT_ftag_layer_show,
+           BLENDA4D_OT_ftag_field_move, BLENDA4D_OT_store_selection, BLENDA4D_OT_ftag_select)
 
 
 def register():
-    from . import managers, om_menu, tag_pages, tag_paint
+    from . import managers, moclone_field_layers, om_menu, tag_pages, tag_paint
     for c in classes:
         bpy.utils.register_class(c)
+    for name, prop in moclone_field_layers._props(_live).items():      # blend and layer settings, as on an effector's list
+        setattr(B4DTagField, name, prop)
+        _stack_props.append(name)
     tag_paint.register()
     bpy.types.Object.b4d_ftags = bpy.props.CollectionProperty(type=B4DFieldTag)
     for key, sp in SPECS.items():
@@ -739,5 +849,9 @@ def unregister():
         del bpy.types.Object.b4d_ftags
     from . import tag_paint
     tag_paint.unregister()
+    for name in _stack_props:
+        if hasattr(B4DTagField, name):
+            delattr(B4DTagField, name)
+    _stack_props.clear()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

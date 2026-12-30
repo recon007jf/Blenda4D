@@ -498,7 +498,7 @@ def _signature(gen):
     vals += field_tags.signature(gen)
     for _i, t in field_tags.entries(gen):
         obs += [f.obj for f in t.fields if f.obj is not None]
-        vals.append(str(round(t.threshold, 3)))
+        vals.append(str(round(t.threshold, 3)) + field_tags.settings(t))
     vals.append(gen.b4d_dyn_start + str(round(gen.b4d_dyn_follow, 3)) + str(round(gen.b4d_dyn_mass, 4)))
     for e in gen.b4d_field_list:
         f = e.obj
