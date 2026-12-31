@@ -176,6 +176,7 @@ MAIN = {
              item("Undo History...", "ed.undo_history"), SEP,
              item("Copy", "blenda4d.copy", "COPYDOWN"), item("Paste", "blenda4d.paste", "PASTEDOWN"),
              item("Delete", "blenda4d.delete", "X"), SEP,
+             item("Search...", "blenda4d.search", "VIEW_ZOOM"), SEP,
              item("Select All", "object.select_all", action="SELECT"), item("Deselect All", "object.select_all", action="DESELECT"),
              SEP, item("Preferences...", "screen.userpref_show", "PREFERENCES")],
     "Create": [item("Cube", "blenda4d.add_primitive", "MESH_CUBE", kind="cube"), item("Sphere", "blenda4d.add_primitive", "MESH_UVSPHERE", kind="sphere"),
